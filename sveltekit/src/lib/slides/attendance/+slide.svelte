@@ -167,7 +167,7 @@
 	};
 </script>
 
-{#if !addingGuest}
+{#if !(addingGuest && shownScreen === 'guests')}
 	<NavArrows
 		{classDaily}
 		page={ATTENDANCE_SCREENS.indexOf(shownScreen)}
