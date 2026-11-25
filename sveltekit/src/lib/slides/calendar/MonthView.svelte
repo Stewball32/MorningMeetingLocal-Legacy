@@ -51,19 +51,23 @@
 	let daysInNextMonth: number = $state(
 		getDaysInMonth(nextMonth, nextMonth == 0 ? currentYear + 1 : currentYear)
 	);
-	let startDay = $state(0);
 	let holidayMap: Map<number, Holiday[]> = $state(new Map());
 
-	let weekdays: Weekday[] = startWithSunday
-		? ['Sunday', 'Monday', 'Tuesday', 'Wednesday', 'Thursday', 'Friday', 'Saturday']
-		: ['Monday', 'Tuesday', 'Wednesday', 'Thursday', 'Friday', 'Saturday', 'Sunday'];
-	const weekdayAbrs = $state(weekdays.map((w) => w.slice(0, 3)));
+	// The week start (set on the Settings page) can change while the month is shown: the weekday
+	// headers and where the 1st sits follow it.
+	let weekdays: Weekday[] = $derived(
+		startWithSunday
+			? ['Sunday', 'Monday', 'Tuesday', 'Wednesday', 'Thursday', 'Friday', 'Saturday']
+			: ['Monday', 'Tuesday', 'Wednesday', 'Thursday', 'Friday', 'Saturday', 'Sunday']
+	);
+	const weekdayAbrs = $derived(weekdays.map((w) => w.slice(0, 3)));
 	const getStartDayOfMonth = (month: number, year: number): number => {
 		const jsDay = new Date(year, month, 1).getDay(); // 0 = Sun ... 6 = Sat
 		return startWithSunday
 			? jsDay // no remapping needed
 			: (jsDay + 6) % 7; // remap so Mon = 0, Tue = 1, ..., Sun = 6
 	};
+	let startDay = $derived(getStartDayOfMonth(currentMonth, currentYear));
 
 	// object, Key: day of the month, Value: MoonPhaseData
 	let astronomyData: Record<number, AstronomyData[]> = $state({});
@@ -129,7 +133,6 @@
 
 	const generateCalendar = async () => {
 		// const numDays = getDaysInMonth(currentMonth, currentYear);
-		startDay = getStartDayOfMonth(currentMonth, currentYear);
 		await loadObservances();
 	};
 

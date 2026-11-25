@@ -5,6 +5,7 @@
 	import MonthView from './MonthView.svelte';
 	import type { ClassProps, Month, Weekday } from './_types';
 	import { dateOf } from './dates.ts';
+	import { appSettings } from '#lib/settings/app-settings.svelte.ts';
 
 	interface SlideProps {
 		students: Person[];
@@ -45,7 +46,8 @@
 	let dayGuesses = $derived(calendarProps.dayGuesses ?? []);
 	let yearGuesses = $derived(calendarProps.yearGuesses ?? []);
 	let calendarGuesses = $derived(calendarProps.calendarGuesses ?? []);
-	let startWithSunday = $state(true);
+	// The first day of the week, from the Settings page (it changes live).
+	const startWithSunday = $derived(appSettings.weekStartsOn !== 'monday');
 
 	// The presenter's day (it reloads itself when the date changes).
 	const today = dateOf(classDaily.date) ?? new Date();

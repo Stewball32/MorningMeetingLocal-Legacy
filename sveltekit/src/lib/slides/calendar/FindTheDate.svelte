@@ -130,9 +130,12 @@
 		await updateClassDailySlide('calendar', partial);
 	};
 
-	let weekdayOptions: Weekday[] = startWithSunday
-		? ['Sunday', 'Monday', 'Tuesday', 'Wednesday', 'Thursday', 'Friday', 'Saturday']
-		: ['Monday', 'Tuesday', 'Wednesday', 'Thursday', 'Friday', 'Saturday', 'Sunday'];
+	// follows the week start set on the Settings page
+	let weekdayOptions: Weekday[] = $derived(
+		startWithSunday
+			? ['Sunday', 'Monday', 'Tuesday', 'Wednesday', 'Thursday', 'Friday', 'Saturday']
+			: ['Monday', 'Tuesday', 'Wednesday', 'Thursday', 'Friday', 'Saturday', 'Sunday']
+	);
 	const daysInMonth = $derived(new Date(todayYear, today.getMonth() + 1, 0).getDate());
 	const yearOptions: number[] = $derived(
 		today.getMonth() < 7 // before August
