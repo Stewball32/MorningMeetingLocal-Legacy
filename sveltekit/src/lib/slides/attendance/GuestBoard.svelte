@@ -1,0 +1,341 @@
+<!--
+	@component
+	The meeting's first screen: "Any guests today?" A picture for each regular guest and each
+	recent visitor; one tap checks a guest in, a second tap takes it back. "+ New guest" adds
+	someone who isn't on the board yet. Nobody tapped simply means no guests today.
+-->
+<script module lang="ts">
+	import type { GuestDaily } from '#lib/pb/types.ts';
+
+	// Kept while the presenter is open (it reloads itself on a new day), so the board shows its
+	// pictures right away when it comes back, and keeps them if PocketBase is down by then.
+	/** the earlier check-ins of the school year, for the presenter's date */
+	let earlierCache: { date: string; guests: GuestDaily[] } | undefined;
+	/** today's one-off check-ins seen so far (rememberGuests) */
+	let seenCache: { date: string; guests: readonly GuestDaily[] } | undefined;
+</script>
+
+<script lang="ts">
+	import type { IconRecord, Person } from '#lib/pb/types.ts';
+	import { createGuestDaily, deleteGuestDaily, isNotFound, pb } from '#lib/pb/index.ts';
+	import { clearSaveError, saveStatus } from '#lib/present/saveStatus.svelte.ts';
+	import {
+		BOARD_PAGE_SIZE,
+		boardPageCount,
+		boardPageOf,
+		clampBoardPage,
+		guestBoardError,
+		guestBoardTiles,
+		guestHistoryRange,
+		rememberGuests,
+		type GuestCheckInFields,
+		type GuestTile as Tile
+	} from '#lib/slides/people.ts';
+	import { onMount } from 'svelte';
+	import Plus from '@lucide/svelte/icons/plus';
+	import GuestTile from './GuestTile.svelte';
+	import NewGuest from './NewGuest.svelte';
+
+	interface Props {
+		/** the presenter's day (YYYY-MM-DD): check-ins are saved for it */
+		date: string;
+		/** the regular guests (active is_guest people) */
+		guestPeople: Person[];
+		/** everyone, active or not */
+		peopleById: Map<string, Person>;
+		/** today's check-ins (live) */
+		guestDailies: GuestDaily[];
+		/** every icon by id (live) */
+		guestAvatarMap: Map<string, IconRecord>;
+		/** true while + New guest is open (the slide hides its arrows meanwhile) */
+		addingGuest?: boolean;
+		pageLeft: () => void;
+		pageRight: () => void;
+	}
+
+	let {
+		date,
+		guestPeople,
+		peopleById,
+		guestDailies,
+		guestAvatarMap,
+		addingGuest = $bindable(false),
+		pageLeft,
+		pageRight
+	}: Props = $props();
+
+	// svelte-ignore state_referenced_locally
+	const day = date;
+	let earlier: GuestDaily[] = $state(earlierCache?.date === day ? earlierCache.guests : []);
+	// (not state: it only grows, with every new list of today's check-ins; see `tiles`)
+	let seen: readonly GuestDaily[] = seenCache?.date === day ? seenCache.guests : [];
+	let earlierFailed = false;
+	let loadingEarlier = false;
+
+	const loadEarlier = async () => {
+		if (loadingEarlier) return;
+		loadingEarlier = true;
+		const range = guestHistoryRange(day);
+		try {
+			const guests = await pb.collection('guest_dailies').getFullList<GuestDaily>({
+				filter: pb.filter('date >= {:after} && date <= {:before}', range),
+				sort: '-date,-created',
+				requestKey: null
+			});
+			earlier = guests;
+			earlierCache = { date: day, guests };
+			earlierFailed = false;
+		} catch (error) {
+			// the board still shows the regular guests and today's; tried again below
+			console.error("Couldn't load the earlier guests:", error);
+			earlierFailed = true;
+		} finally {
+			loadingEarlier = false;
+		}
+	};
+	onMount(loadEarlier);
+	// PocketBase couldn't be reached: try again when today's check-ins are reloaded (the presenter
+	// does that when the connection comes back)
+	$effect(() => {
+		void guestDailies;
+		if (earlierFailed) loadEarlier(); // (not state: only today's check-ins start it)
+	});
+
+	let tiles: Tile[] = $derived.by(() => {
+		// one-off guests seen today stay on the board when they are taken back (a tap by mistake)
+		seen = rememberGuests(seen, guestDailies);
+		seenCache = { date: day, guests: seen };
+		return guestBoardTiles({
+			guestPeople,
+			history: [...seen, ...earlier],
+			today: guestDailies,
+			peopleById,
+			icons: guestAvatarMap
+		});
+	});
+
+	// --- Tapping ---------------------------------------------------------------------------------
+
+	/**
+	 * Taps on their way, by tile: what the tile will show once it is saved. More taps on that tile
+	 * wait until the board shows it (so a double tap never saves twice), or a few seconds at most.
+	 */
+	let pending: Record<string, { here: boolean; saved: boolean }> = $state({});
+	const SETTLE_MS = 4000;
+
+	/** The tap on its way for this tile, if any. */
+	const waiting = (tile: Tile) => pending[tile.key];
+	const isHere = (tile: Tile) => waiting(tile)?.here ?? !!tile.checkIn;
+
+	// A tap whose save went through is done once the board shows it (the realtime update can come
+	// before or after the save's answer). Forgotten right then, so a change made on another screen
+	// a moment later shows as it is.
+	$effect(() => {
+		for (const [key, tap] of Object.entries(pending)) {
+			if (!tap.saved) continue;
+			const tile = tiles.find((t) => t.key === key);
+			if (!tile || tap.here === !!tile.checkIn) delete pending[key];
+		}
+	});
+
+	const settle = (key: string) => {
+		const tap = pending[key];
+		if (!tap) return;
+		tap.saved = true;
+		// the update may never come (realtime is down): don't hold the tile for longer than this
+		setTimeout(() => {
+			if (pending[key] === tap) delete pending[key];
+		}, SETTLE_MS);
+	};
+
+	const showProblem = (message: string) => {
+		saveStatus.message = message;
+		saveStatus.source = 'guests';
+	};
+
+	/** Saves a check-in for the presenter's day; resolves to the new record. */
+	const save = (fields: GuestCheckInFields) =>
+		createGuestDaily({
+			...fields,
+			// a regular guest's check-in links to them; a one-off guest's has no person
+			person: fields.person || undefined,
+			date: day
+		});
+
+	/**
+	 * Checks a guest in, or takes it back. Resolves to what went wrong, if anything; the board's
+	 * own taps also say it in the presenter's banner (`report`).
+	 */
+	const tap = async (tile: Tile, report = true): Promise<string | undefined> => {
+		if (waiting(tile)) return undefined; // still on its way: a double tap counts once
+		const checkIn = tile.checkIn;
+		pending[tile.key] = { here: !checkIn, saved: false };
+		try {
+			if (checkIn) {
+				try {
+					await deleteGuestDaily(checkIn);
+				} catch (error) {
+					// already taken back (on another screen): that's what was wanted
+					if (!isNotFound((error as { cause?: unknown }).cause)) throw error;
+				}
+			} else {
+				await save(tile.fields);
+			}
+			clearSaveError('guests');
+			settle(tile.key);
+			return undefined;
+		} catch (error) {
+			console.error(error);
+			delete pending[tile.key];
+			const message = guestBoardError(tile.label, error, checkIn ? 'remove' : 'checkIn');
+			if (report) showProblem(message);
+			return message;
+		}
+	};
+
+	// --- + New guest ------------------------------------------------------------------------------
+
+	let newGuestButton: HTMLButtonElement | undefined = $state();
+	/** the check-in just added: the board shows its page (until another page is turned to) */
+	let showCheckIn = $state<string | undefined>(undefined);
+
+	const addGuest = async (fields: GuestCheckInFields): Promise<string | undefined> => {
+		try {
+			const record = await save(fields);
+			clearSaveError('guests');
+			showCheckIn = record.id;
+			return undefined;
+		} catch (error) {
+			console.error(error);
+			return guestBoardError(fields.name, error, 'add');
+		}
+	};
+
+	/** + New guest found them on the board: check them in there, and show their page. */
+	const checkInInstead = async (tile: Tile) => {
+		if (tile.checkIn) return undefined; // here already
+		const error = await tap(tile, false);
+		if (!error) turnTo(boardPageOf(tiles, tile.key) ?? page);
+		return error;
+	};
+
+	const closeNewGuest = () => {
+		addingGuest = false;
+		// back to the button that opened it (once the board is no longer inert)
+		setTimeout(() => newGuestButton?.focus());
+	};
+
+	// --- Pages of the board ----------------------------------------------------------------------
+
+	let boardPage = $state(0);
+	const pageCount = $derived(boardPageCount(tiles.length));
+	// the page with the guest just added (once the board shows them), else the one turned to
+	const page = $derived.by(() => {
+		const added = showCheckIn ? tiles.findIndex((tile) => tile.checkIn?.id === showCheckIn) : -1;
+		if (added !== -1) return Math.floor(added / BOARD_PAGE_SIZE);
+		return clampBoardPage(boardPage, tiles.length);
+	});
+	const shown = $derived(tiles.slice(page * BOARD_PAGE_SIZE, (page + 1) * BOARD_PAGE_SIZE));
+	const turnTo = (to: number) => {
+		showCheckIn = undefined;
+		boardPage = to;
+	};
+
+	// --- Keys --------------------------------------------------------------------------------------
+
+	const isTextEntry = (target: EventTarget | null) =>
+		target instanceof HTMLElement &&
+		(target.isContentEditable || ['INPUT', 'TEXTAREA', 'SELECT'].includes(target.tagName));
+
+	const onKeydown = (event: KeyboardEvent) => {
+		// while + New guest is open (or a field has the focus) the arrow keys move the caret and
+		// the focus: flipping the slide would lose the guest being entered
+		if (addingGuest || isTextEntry(event.target)) return;
+		if (event.key === 'ArrowLeft') pageLeft();
+		else if (event.key === 'ArrowRight') pageRight();
+	};
+
+	const here = $derived(tiles.filter(isHere).length);
+</script>
+
+<svelte:window onkeydown={onKeydown} />
+
+<div class="flex h-full w-full flex-col items-center" inert={addingGuest}>
+	<header class="flex h-[22%] w-full flex-col items-center justify-center pt-[1%]">
+		<h1 class="text-size-7 text-center font-black">Any guests today?</h1>
+		<p class="text-size-3 text-center font-semibold">
+			Look around the room! Tap each guest who is here.
+		</p>
+	</header>
+
+	<div
+		class="flex h-[61%] w-[94%] flex-wrap content-center items-center justify-center gap-x-[2%] gap-y-[3%]"
+		role="group"
+		aria-label="Guests"
+	>
+		{#each shown as tile (tile.key)}
+			<div class="h-[46%] w-[17.5%]">
+				<GuestTile
+					label={tile.label}
+					picture={tile.picture}
+					here={isHere(tile)}
+					busy={!!waiting(tile)}
+					onclick={() => tap(tile)}
+				/>
+			</div>
+		{:else}
+			<div class="flex flex-col items-center gap-4 text-center">
+				<p class="text-size-4 font-bold">No guests yet.</p>
+				<p class="text-size-2">Is someone visiting? Tap “+ New guest” to add them.</p>
+			</div>
+		{/each}
+	</div>
+
+	<div class="relative flex h-[17%] w-full items-center justify-center">
+		<button
+			bind:this={newGuestButton}
+			type="button"
+			class="btn preset-filled-primary-500 text-size-3 absolute left-[3%] flex h-[62%] items-center gap-[0.4em] rounded-full border-2 px-[1em] font-bold"
+			onclick={() => (addingGuest = true)}
+		>
+			<Plus class="size-[1.1em]" aria-hidden="true" strokeWidth={3} />
+			New guest
+		</button>
+
+		{#if pageCount > 1}
+			<nav class="text-size-2 flex h-[55%] items-center gap-[1em]" aria-label="More guests">
+				<button
+					type="button"
+					class="btn preset-tonal-surface h-full rounded-full border px-[1em] font-semibold disabled:opacity-40"
+					disabled={page === 0}
+					onclick={() => turnTo(page - 1)}
+				>
+					← Back
+				</button>
+				<span class="font-semibold">{page + 1} of {pageCount}</span>
+				<button
+					type="button"
+					class="btn preset-tonal-primary h-full rounded-full border px-[1em] font-semibold disabled:opacity-40"
+					disabled={page === pageCount - 1}
+					onclick={() => turnTo(page + 1)}
+				>
+					More guests →
+				</button>
+			</nav>
+		{/if}
+
+		<p class="text-size-1 absolute right-[11%] font-semibold" aria-live="polite">
+			{here === 0 ? 'No guests checked in' : here === 1 ? '1 guest here' : `${here} guests here`}
+		</p>
+	</div>
+</div>
+
+{#if addingGuest}
+	<NewGuest
+		icons={guestAvatarMap}
+		{tiles}
+		add={addGuest}
+		checkIn={checkInInstead}
+		close={closeNewGuest}
+	/>
+{/if}

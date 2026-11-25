@@ -2,24 +2,35 @@ import { describe, it, expect } from 'vitest';
 import { ClientResponseError } from 'pocketbase';
 import type { GuestDaily, IconRecord, Person } from '#lib/pb/types.ts';
 import {
+	BOARD_PAGE_SIZE,
 	DEFAULT_AVATAR,
+	GUEST_NAME_MAX,
 	applyPersonEvent,
-	checkedInPeople,
+	boardPageCount,
+	boardPageOf,
+	checkNewGuestName,
+	clampBoardPage,
+	cleanGuestName,
+	guestBoardError,
+	guestBoardTiles,
 	guestCheckInError,
 	guestDisplayName,
+	guestHistoryRange,
 	guestIconOptions,
-	guestNameOptions,
 	isGuestIcon,
 	guestPeopleOf,
 	guestPerson,
 	guestPictureUrl,
+	inCheckInOrder,
 	isPerson,
 	lastIconOf,
-	regularGuestProblem,
+	rememberGuests,
 	SMALL_PICTURE,
 	studentsOf,
 	teachersOf,
-	visibleGuestDailies
+	visibleGuestDailies,
+	welcomeLine,
+	type GuestTile
 } from './people.ts';
 
 const person = (id: string, name: string, extra: Partial<Person> = {}): Person => ({
@@ -59,6 +70,9 @@ const icon = (id: string, extra: Partial<IconRecord> = {}) =>
 /** The small copy's URL of a picture stored on a record. */
 const small = (collectionId: string, id: string, file: string) =>
 	`http://pocketbase.invalid/api/files/${collectionId}/${id}/${file}?thumb=100x100`;
+/** The URL of a picture stored on a record, as uploaded. */
+const full = (collectionId: string, id: string, file: string) =>
+	`http://pocketbase.invalid/api/files/${collectionId}/${id}/${file}`;
 
 const ids = (people: { id: string }[]) => people.map((p) => p.id);
 
@@ -139,15 +153,6 @@ describe('guest check-ins', () => {
 		expect(guestDisplayName(guest('g3', 'Visitor'), undefined)).toBe('Visitor');
 	});
 
-	it('lists the people among the check-ins', () => {
-		const dailies = [
-			guest('g1', 'Visitor'),
-			guest('g2', 'Grandma', { person: 'gma' }),
-			guest('g3', 'Old', { person: '' })
-		];
-		expect([...checkedInPeople(dailies)]).toEqual(['gma']);
-	});
-
 	it("shows the person's own picture, else the icon, else the default avatar", () => {
 		const star = icon('star');
 		expect(guestPictureUrl(grandma, star)).toMatch(/\/api\/files\/pbc_1795321340\/gma\/gma\.png$/);
@@ -208,158 +213,6 @@ describe('lastIconOf', () => {
 		];
 		expect(lastIconOf('gst', previous, icons)?.id).toBe('cat');
 		expect(lastIconOf('gst', previous.slice(1), icons)).toBeUndefined();
-	});
-});
-
-describe('guestNameOptions', () => {
-	const peopleById = new Map(everyone.map((p) => [p.id, p]));
-	const icons = new Map([['cat', icon('cat')]]);
-
-	it('lists regular guests first, then earlier one-off guests once each', () => {
-		const previous = [
-			guest('p1', 'Visitor', { avatar: 'cat' }),
-			guest('p2', 'Visitor', { avatar: 'cat' }),
-			guest('p3', 'Mystery', { avatar: 'nope' })
-		];
-		const options = guestNameOptions(guestPeopleOf(everyone), previous, peopleById, icons);
-		expect(options.map(({ label, value }) => [label, value])).toEqual([
-			['Grandma', 'person:gma'],
-			['Gus', 'person:gst'],
-			['Visitor', 'p1'],
-			['Mystery', 'p3']
-		]);
-		expect(options[0].person).toBe(grandma);
-		expect(options[2].person).toBeUndefined();
-	});
-
-	it("shows a regular guest's own picture, else their latest check-in's icon, else the default", () => {
-		const dog = icon('dog');
-		const withDog = new Map([...icons, ['dog', dog]]);
-		const previous = [
-			guest('p1', 'Grandma', { person: 'gma', avatar: 'cat', date: '2026-11-02' }),
-			guest('p2', 'Gus', { person: 'gst', avatar: 'cat', date: '2026-10-01' }),
-			guest('p3', 'Gus', { person: 'gst', avatar: 'dog', date: '2026-11-02' })
-		];
-		const pictures = (list: GuestDaily[], map = withDog) =>
-			guestNameOptions(guestPeopleOf(everyone), list, peopleById, map).map((o) => [
-				o.label,
-				o.picture
-			]);
-		expect(pictures(previous)).toEqual([
-			['Grandma', small('pbc_1795321340', 'gma', 'gma.png')],
-			['Gus', small('pbc_icons', 'dog', 'dog.png')]
-		]);
-		// the icon was deleted on the Icons page: the one before it
-		expect(pictures(previous, icons)).toEqual([
-			['Grandma', small('pbc_1795321340', 'gma', 'gma.png')],
-			['Gus', small('pbc_icons', 'cat', 'cat.png')]
-		]);
-		// never checked in, or its icon has no picture: the default avatar
-		expect(pictures([])[1]).toEqual(['Gus', DEFAULT_AVATAR]);
-		const noPicture = new Map([['dog', icon('dog', { image: '' })]]);
-		expect(pictures([previous[2]], noPicture)[1]).toEqual(['Gus', DEFAULT_AVATAR]);
-	});
-
-	it("shows a one-off guest's icon from the check-in it reuses, else the default", () => {
-		const previous = [
-			guest('p1', 'Visitor', { avatar: 'cat' }),
-			guest('p2', 'Visitor', { avatar: 'dog' }),
-			guest('p3', 'Mystery', { avatar: 'nope' }),
-			guest('p4', 'Nobody'),
-			guest('p5', 'Gone', { person: 'deleted', avatar: 'cat' })
-		];
-		const options = guestNameOptions([], previous, peopleById, icons);
-		expect(options.map((o) => [o.value, o.picture])).toEqual([
-			['p1', small('pbc_icons', 'cat', 'cat.png')],
-			['p3', DEFAULT_AVATAR],
-			['p4', DEFAULT_AVATAR],
-			['p5', small('pbc_icons', 'cat', 'cat.png')]
-		]);
-	});
-
-	it('does not list a one-off guest with the name of a regular guest', () => {
-		const options = guestNameOptions([grandma], [guest('p1', 'Grandma')], peopleById, icons);
-		expect(options.map((o) => o.value)).toEqual(['person:gma']);
-	});
-
-	it("leaves out a regular guest's earlier check-ins (the person is listed instead)", () => {
-		const renamed = guest('p1', 'Granny', { person: 'gma' });
-		const options = guestNameOptions([grandma], [renamed], peopleById, icons);
-		expect(options.map((o) => o.value)).toEqual(['person:gma']);
-	});
-
-	it('leaves out check-ins of people who are no longer active', () => {
-		const options = guestNameOptions(
-			[],
-			[guest('p1', 'Opal', { person: 'ogu' })],
-			peopleById,
-			icons
-		);
-		expect(options).toEqual([]);
-	});
-
-	it('labels regular guests with their display name (title + name)', () => {
-		const officer = person('ofc', 'Dan', { role: 'teacher', title: 'Officer', is_guest: true });
-		const options = guestNameOptions(
-			[officer],
-			[guest('p1', 'Officer Dan', { avatar: 'cat' }), guest('p2', 'Dan', { avatar: 'cat' })],
-			peopleById,
-			icons
-		);
-		expect(options.map((o) => [o.label, o.value])).toEqual([
-			['Officer Dan', 'person:ofc'],
-			['Dan', 'p2']
-		]);
-	});
-
-	it('leaves out regular guests already checked in today, and their names as one-off guests', () => {
-		const previous = [
-			guest('p1', 'Grandma', { avatar: 'cat' }),
-			guest('p2', 'Granny', { person: 'gma' }),
-			guest('p3', 'Visitor', { avatar: 'cat' })
-		];
-		const options = guestNameOptions(
-			guestPeopleOf(everyone),
-			previous,
-			peopleById,
-			icons,
-			new Set(['gma'])
-		);
-		expect(options.map((o) => o.value)).toEqual(['person:gst', 'p3']);
-	});
-
-	it('keeps check-ins whose person was deleted as one-off guests', () => {
-		const options = guestNameOptions(
-			[],
-			[guest('p1', 'Gone', { person: 'deleted' })],
-			peopleById,
-			icons
-		);
-		expect(options.map((o) => o.value)).toEqual(['p1']);
-	});
-});
-
-describe('checking in a regular guest', () => {
-	const officer = person('ofc', 'Dan', { role: 'teacher', title: 'Officer', is_guest: true });
-
-	it('is fine while they are an active regular guest not checked in yet', () => {
-		expect(regularGuestProblem(officer, officer, new Set())).toBeUndefined();
-		expect(regularGuestProblem(officer, { ...officer, name: 'Daniel' }, new Set())).toBeUndefined();
-	});
-
-	it('says why not when the People page changed them since they were picked', () => {
-		expect(regularGuestProblem(officer, undefined, new Set())).toBe(
-			"Officer Dan was deleted on the People page, so they can't be checked in."
-		);
-		expect(regularGuestProblem(officer, { ...officer, active: false }, new Set())).toBe(
-			"Officer Dan is switched off (not Active) on the People page, so they can't be checked in."
-		);
-		expect(regularGuestProblem(officer, { ...officer, is_guest: false }, new Set())).toBe(
-			"Officer Dan is no longer a guest (Guest is off on the People page), so they can't be checked in as one."
-		);
-		expect(regularGuestProblem(officer, { ...officer, name: 'Daniel' }, new Set(['ofc']))).toBe(
-			'Officer Daniel is already checked in today.'
-		);
 	});
 });
 
@@ -469,6 +322,360 @@ describe('guestIconOptions', () => {
 		icons.delete('z');
 		expect(guestIconOptions(icons)).toEqual([]);
 		expect(isGuestIcon(named('x', 'X', true))).toBe(true);
+	});
+
+	it('gives the full pictures for the big + New guest grid', () => {
+		const icons = new Map(
+			[named('a', 'Ant', true), { ...named('o', 'Old', true), image: '' }].map((i) => [i.id, i])
+		);
+		expect(guestIconOptions(icons, 'full').map((option) => option.picture)).toEqual([
+			full('pbc_icons', 'a', 'a.png'),
+			DEFAULT_AVATAR
+		]);
+	});
+});
+
+describe('guestBoardTiles', () => {
+	const peopleById = new Map(everyone.map((p) => [p.id, p]));
+	const icons = new Map(['cat', 'dog', 'owl'].map((id) => [id, icon(id)]));
+	const board = (input: Partial<Parameters<typeof guestBoardTiles>[0]>) =>
+		guestBoardTiles({
+			guestPeople: guestPeopleOf(everyone),
+			history: [],
+			today: [],
+			peopleById,
+			icons,
+			...input
+		});
+	const keys = (tiles: { key: string }[]) => tiles.map((tile) => tile.key);
+	const here = (tiles: { key: string; checkIn?: GuestDaily }[]) =>
+		tiles.filter((tile) => tile.checkIn).map((tile) => `${tile.key}=${tile.checkIn!.id}`);
+
+	it('shows the regular guests first, then the earlier visitors, the most recent first', () => {
+		const history = [
+			guest('h1', 'Coach Carter', { date: '2026-11-02', avatar: 'dog' }),
+			guest('h2', 'Ms. Frizzle', { date: '2026-09-10', avatar: 'cat' }),
+			guest('h3', 'Grandpa Joe', { date: '2026-10-05', avatar: 'owl' }),
+			guest('h4', 'Ms. Frizzle', { date: '2026-11-20', avatar: 'owl' })
+		];
+		const tiles = board({ history });
+		expect(tiles.map((tile) => [tile.key, tile.kind, tile.label])).toEqual([
+			['person:gma', 'regular', 'Grandma'],
+			['person:gst', 'regular', 'Gus'],
+			['visitor:Ms. Frizzle', 'visitor', 'Ms. Frizzle'],
+			['visitor:Coach Carter', 'visitor', 'Coach Carter'],
+			['visitor:Grandpa Joe', 'visitor', 'Grandpa Joe']
+		]);
+		// each name once, with the icon of the latest visit
+		expect(tiles[2].picture).toBe(full('pbc_icons', 'owl', 'owl.png'));
+		expect(tiles[2].fields).toEqual({
+			name: 'Ms. Frizzle',
+			pronoun: '',
+			avatar: 'owl',
+			person: ''
+		});
+		expect(here(tiles)).toEqual([]);
+	});
+
+	it('breaks a tie on the same day by when it was saved', () => {
+		const history = [
+			guest('h1', 'Visitor', { avatar: 'cat', created: '2026-11-20 08:00:00.000Z' }),
+			guest('h2', 'Visitor', { avatar: 'dog', created: '2026-11-20 09:00:00.000Z' })
+		];
+		expect(board({ guestPeople: [], history })[0].fields.avatar).toBe('dog');
+	});
+
+	it("shows a regular guest's own picture, else their latest icon, else the default", () => {
+		const history = [
+			guest('h1', 'Gus', { person: 'gst', avatar: 'cat', date: '2026-10-01' }),
+			guest('h2', 'Gus', { person: 'gst', avatar: 'dog', date: '2026-11-02' }),
+			guest('h3', 'Grandma', { person: 'gma', avatar: 'owl', date: '2026-11-03' })
+		];
+		const [gma, gus] = board({ history });
+		expect(gma.picture).toBe(full('pbc_1795321340', 'gma', 'gma.png'));
+		expect(gma.fields).toEqual({ name: 'Grandma', pronoun: '', avatar: '', person: 'gma' });
+		expect(gus.picture).toBe(full('pbc_icons', 'dog', 'dog.png'));
+		expect(gus.fields).toEqual({ name: 'Gus', pronoun: '', avatar: 'dog', person: 'gst' });
+		const [, newGus] = board({});
+		expect(newGus.picture).toBe(DEFAULT_AVATAR);
+		expect(newGus.fields.avatar).toBe('');
+	});
+
+	it("saves a regular guest's display name and pronoun", () => {
+		const officer = person('ofc', 'Dan', {
+			role: 'teacher',
+			title: 'Officer',
+			is_guest: true,
+			pronoun: 'he'
+		});
+		const [tile] = board({ guestPeople: [officer] });
+		expect(tile.label).toBe('Officer Dan');
+		expect(tile.fields).toEqual({ name: 'Officer Dan', pronoun: 'he', avatar: '', person: 'ofc' });
+	});
+
+	it('marks the guests checked in today, with the picture of their check-in', () => {
+		const history = [guest('h1', 'Visitor', { date: '2026-11-02', avatar: 'cat' })];
+		const today = [
+			guest('t1', 'Gus', { person: 'gst', avatar: 'owl', date: '2026-11-24' }),
+			guest('t2', 'Visitor', { avatar: 'dog', date: '2026-11-24' })
+		];
+		const tiles = board({ history, today });
+		expect(here(tiles)).toEqual(['person:gst=t1', 'visitor:Visitor=t2']);
+		expect(tiles[1].picture).toBe(full('pbc_icons', 'owl', 'owl.png'));
+		expect(tiles[2].picture).toBe(full('pbc_icons', 'dog', 'dog.png'));
+	});
+
+	it('gives every check-in of today one picture, even a second guest with the same name', () => {
+		const today = [
+			guest('t2', 'Mom', { avatar: 'dog', created: '2026-11-24 09:00:00.000Z' }),
+			guest('t1', 'Mom', { avatar: 'cat', created: '2026-11-24 08:00:00.000Z' }),
+			guest('t3', 'New Friend', { avatar: 'owl', created: '2026-11-24 10:00:00.000Z' })
+		];
+		const history = [guest('h1', 'Mom', { avatar: 'cat', date: '2026-11-02' })];
+		const tiles = board({ guestPeople: [], history, today });
+		expect(keys(tiles)).toEqual(['checkin:t2', 'checkin:t3', 'visitor:Mom']);
+		expect(here(tiles)).toEqual(['checkin:t2=t2', 'checkin:t3=t3', 'visitor:Mom=t1']);
+		expect(tiles[0].fields).toEqual({ name: 'Mom', pronoun: '', avatar: 'dog', person: '' });
+	});
+
+	it('keeps a guest added today on the board after they are removed again (rememberGuests)', () => {
+		const added = guest('t1', 'New Friend', { avatar: 'owl', date: '2026-11-24' });
+		const seen = rememberGuests([], [added]);
+		expect(here(board({ guestPeople: [], history: seen, today: [added] }))).toEqual([
+			'visitor:New Friend=t1'
+		]);
+		const removed = board({ guestPeople: [], history: seen, today: [] });
+		expect(keys(removed)).toEqual(['visitor:New Friend']);
+		expect(removed[0].fields).toEqual({
+			name: 'New Friend',
+			pronoun: '',
+			avatar: 'owl',
+			person: ''
+		});
+	});
+
+	it('leaves out check-ins of people, and visitors with the name of a regular guest', () => {
+		const history = [
+			guest('h1', 'Granny', { person: 'gma' }), // Grandma, renamed since
+			guest('h2', 'Ms. Lee', { person: 'lee' }), // no longer a guest: on the teacher page
+			guest('h3', 'Opal', { person: 'ogu' }), // switched off
+			guest('h4', 'Grandma', { avatar: 'cat' }), // a one-off guest called Grandma
+			guest('h5', 'Gone', { person: 'deleted', avatar: 'cat' }) // a person the map doesn't have
+		];
+		expect(keys(board({ history }))).toEqual(['person:gma', 'person:gst', 'visitor:Gone']);
+	});
+
+	it('shows a visitor whose icon is gone with the default picture and saves them without one', () => {
+		const history = [guest('h1', 'Visitor', { avatar: 'deleted' }), guest('h2', 'Nobody')];
+		const tiles = board({ guestPeople: [], history });
+		expect(tiles.map((tile) => [tile.picture, tile.fields.avatar])).toEqual([
+			[DEFAULT_AVATAR, ''],
+			[DEFAULT_AVATAR, '']
+		]);
+	});
+
+	it('keeps the pronoun of the visit it reuses', () => {
+		const history = [
+			guest('h1', 'Visitor', { pronoun: 'she' }),
+			guest('h2', 'Pal', { pronoun: '' })
+		];
+		expect(board({ guestPeople: [], history }).map((tile) => tile.fields.pronoun)).toEqual([
+			'she',
+			''
+		]);
+	});
+
+	it('follows the people and icons maps live', () => {
+		const history = [guest('h1', 'Visitor', { avatar: 'cat' })];
+		const noCat = new Map(icons);
+		noCat.delete('cat');
+		expect(board({ guestPeople: [], history, icons: noCat })[0].picture).toBe(DEFAULT_AVATAR);
+		const renamed = { ...grandma, name: 'Grandma Rose' };
+		expect(board({ guestPeople: [renamed] })[0].label).toBe('Grandma Rose');
+	});
+
+	it('remembers only one-off check-ins, each once, and keeps the same list when nothing is new', () => {
+		const seen = [guest('t1', 'Visitor')];
+		expect(rememberGuests(seen, [seen[0], guest('t2', 'Gus', { person: 'gst' })])).toBe(seen);
+		expect(ids([...rememberGuests(seen, [guest('t3', 'Pal')])])).toEqual(['t1', 't3']);
+	});
+});
+
+describe('the guest board pages', () => {
+	it('shows ten pictures a page, and always at least one page', () => {
+		expect(BOARD_PAGE_SIZE).toBe(10);
+		expect([0, 1, 10, 11, 20, 21].map((n) => boardPageCount(n))).toEqual([1, 1, 1, 2, 2, 3]);
+	});
+
+	it('keeps the page in range when the board gets shorter', () => {
+		expect(clampBoardPage(2, 25)).toBe(2);
+		expect(clampBoardPage(2, 15)).toBe(1);
+		expect(clampBoardPage(2, 0)).toBe(0);
+		expect(clampBoardPage(-1, 15)).toBe(0);
+		expect(clampBoardPage(NaN, 15)).toBe(0);
+	});
+
+	it('finds the page of a picture', () => {
+		const tiles = Array.from({ length: 23 }, (_, i) => ({ key: `k${i}` }) as GuestTile);
+		expect(boardPageOf(tiles, 'k0')).toBe(0);
+		expect(boardPageOf(tiles, 'k9')).toBe(0);
+		expect(boardPageOf(tiles, 'k10')).toBe(1);
+		expect(boardPageOf(tiles, 'k22')).toBe(2);
+		expect(boardPageOf(tiles, 'nope')).toBeUndefined();
+	});
+});
+
+describe('guestHistoryRange', () => {
+	it('starts on August 1st of the school year and ends the day before', () => {
+		expect(guestHistoryRange('2026-11-25')).toEqual({ after: '2026-08-01', before: '2026-11-24' });
+		expect(guestHistoryRange('2027-03-01')).toEqual({ after: '2026-08-01', before: '2027-02-28' });
+		expect(guestHistoryRange('2028-03-01')).toEqual({ after: '2027-08-01', before: '2028-02-29' });
+		expect(guestHistoryRange('2027-01-01')).toEqual({ after: '2026-08-01', before: '2026-12-31' });
+	});
+
+	it('still shows last school year on August 1st (like the old guest list)', () => {
+		expect(guestHistoryRange('2027-08-01')).toEqual({ after: '2026-08-01', before: '2027-07-31' });
+		expect(guestHistoryRange('2027-08-02')).toEqual({ after: '2027-08-01', before: '2027-08-01' });
+	});
+});
+
+describe('the Welcome screen', () => {
+	it('welcomes the guests by name', () => {
+		expect(welcomeLine([])).toBe("Let's welcome our guests!");
+		expect(welcomeLine(['Grandma Rose'])).toBe("Let's welcome Grandma Rose!");
+		expect(welcomeLine(['Grandma Rose', 'Officer Dan'])).toBe(
+			"Let's welcome Grandma Rose and Officer Dan!"
+		);
+		expect(welcomeLine(['Grandma Rose', 'Coach Carter', 'Officer Dan'])).toBe(
+			"Let's welcome Grandma Rose, Coach Carter and Officer Dan!"
+		);
+	});
+
+	it('names them in the order they were checked in', () => {
+		const today = [
+			guest('b', 'B', { created: '2026-11-24 09:00:00.000Z' }),
+			guest('a', 'A', { created: '2026-11-24 08:00:00.000Z' }),
+			guest('c', 'C', { created: '2026-11-24 10:00:00.000Z' })
+		];
+		expect(ids(inCheckInOrder(today))).toEqual(['a', 'b', 'c']);
+		expect(ids(today)).toEqual(['b', 'a', 'c']);
+	});
+});
+
+describe('checkNewGuestName', () => {
+	const peopleById = new Map(everyone.map((p) => [p.id, p]));
+	const officer = person('ofc', 'Dan', { role: 'teacher', title: 'Officer', is_guest: true });
+	const tiles = (today: GuestDaily[] = []) =>
+		guestBoardTiles({
+			guestPeople: [grandma, officer],
+			history: [guest('h1', 'Mom', { avatar: 'cat' })],
+			today,
+			peopleById: new Map([...peopleById, ['ofc', officer]]),
+			icons: new Map([['cat', icon('cat')]])
+		});
+
+	it('needs a name, and not too long a one', () => {
+		expect(checkNewGuestName('', tiles())).toEqual({
+			ok: false,
+			problem: "Type the guest's name first."
+		});
+		expect(checkNewGuestName('   ', tiles()).ok).toBe(false);
+		expect(checkNewGuestName('x'.repeat(GUEST_NAME_MAX), tiles()).ok).toBe(true);
+		expect(checkNewGuestName('x'.repeat(GUEST_NAME_MAX + 1), tiles())).toEqual({
+			ok: false,
+			problem: 'That name is too long. Please keep it to 60 letters or fewer.'
+		});
+		// an emoji counts as one letter, like PocketBase counts it
+		expect(checkNewGuestName('🦊'.repeat(GUEST_NAME_MAX), tiles()).ok).toBe(true);
+	});
+
+	it('saves the name without extra spaces', () => {
+		expect(checkNewGuestName('  Aunt   May ', tiles())).toEqual({ ok: true, name: 'Aunt May' });
+		expect(cleanGuestName('\tAunt \n May ')).toBe('Aunt May');
+	});
+
+	it("points to a regular guest's picture instead (any case, with or without the title)", () => {
+		for (const typed of ['Officer Dan', 'officer dan', ' DAN ']) {
+			const check = checkNewGuestName(typed, tiles());
+			expect(check).toEqual({
+				ok: false,
+				problem: "Officer Dan already has a picture on the board, so there's no need to add them.",
+				tile: expect.objectContaining({ key: 'person:ofc' })
+			});
+		}
+		const checkedIn = tiles([guest('t1', 'Grandma', { person: 'gma' })]);
+		expect(checkNewGuestName('grandma', checkedIn)).toEqual({
+			ok: false,
+			problem: 'Grandma is already here today: their picture on the board is checked in.',
+			tile: expect.objectContaining({ key: 'person:gma' })
+		});
+	});
+
+	it('allows the name of an earlier visitor, and says which picture has it', () => {
+		const check = checkNewGuestName('mom', tiles());
+		expect(check).toEqual({
+			ok: true,
+			name: 'mom',
+			visitor: expect.objectContaining({ key: 'visitor:Mom' })
+		});
+	});
+});
+
+describe('guestBoardError', () => {
+	const offline = new ClientResponseError({ url: 'x', status: 0, isAbort: false });
+	const wrapped = (cause: unknown) => new Error(`Error: ${cause}`, { cause });
+	const refused = (data: Record<string, { code: string; message: string }>) =>
+		wrapped(
+			new ClientResponseError({
+				url: 'http://pb/api/collections/guest_dailies/records',
+				status: 400,
+				data: { data, message: 'Failed to create record.', status: 400 }
+			})
+		);
+
+	it("says PocketBase can't be reached, and what that means", () => {
+		expect(guestBoardError('Mom', wrapped(offline), 'checkIn')).toBe(
+			"Can't reach PocketBase, so Mom wasn't checked in. Please try again in a moment."
+		);
+		expect(guestBoardError('Mom', offline, 'remove')).toBe(
+			"Can't reach PocketBase, so Mom is still checked in. Please try again in a moment."
+		);
+		expect(guestBoardError('Mom', new TypeError('Failed to fetch'), 'add')).toBe(
+			"Can't reach PocketBase, so Mom wasn't added. Please try again in a moment."
+		);
+	});
+
+	it('reports a double check-in in plain words', () => {
+		const notUnique = { code: 'validation_not_unique', message: 'Value must be unique.' };
+		const twice = refused({ date: notUnique, person: notUnique });
+		expect(guestBoardError('Grandma', twice, 'checkIn')).toBe(
+			'Grandma is already checked in today.'
+		);
+		expect(guestBoardError('Mom', twice, 'add')).toBe('Mom is already checked in today.');
+	});
+
+	it('tells a tap apart from + New guest when the icon was just deleted', () => {
+		const iconGone = refused({
+			avatar: { code: 'validation_missing_rel_records', message: 'Failed to find.' }
+		});
+		expect(guestBoardError('Mom', iconGone, 'checkIn')).toBe(
+			"Mom's picture was just deleted on the Icons page. Tap Mom again to check them in with the plain picture."
+		);
+		expect(guestBoardError('Mom', iconGone, 'add')).toBe(
+			'The icon picked for Mom was just deleted on the Icons page. Please pick another one.'
+		);
+	});
+
+	it('says what did not work otherwise', () => {
+		expect(guestBoardError('Mom', new Error('boom'), 'checkIn')).toBe(
+			"Couldn't check in Mom. Please try again."
+		);
+		expect(guestBoardError('Mom', new Error('boom'), 'add')).toBe(
+			"Couldn't add Mom. Please try again."
+		);
+		expect(guestBoardError('Mom', new Error('boom'), 'remove')).toBe(
+			"Couldn't remove Mom. Please try again."
+		);
 	});
 });
 
