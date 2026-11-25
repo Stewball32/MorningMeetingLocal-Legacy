@@ -72,6 +72,7 @@
 	let peopleMath: MathClassProps = $derived(attendanceDaily.peopleMath || ({} as MathClassProps));
 	// while + New guest is open on the guest board, the arrows are hidden (they would lose it)
 	let addingGuest = $state(false);
+	let board: ReturnType<typeof GuestBoard> | undefined = $state();
 
 	onMount(async () => {
 		const personId = attendanceDaily.currentPerson; // id string
@@ -160,7 +161,17 @@
 		if (previous) goTo(previous);
 		else slideLeft();
 	};
-	const pageRight = () => {
+	// → on the guest board waits for a guest just tapped (their save, and its echo), so a tap
+	// followed at once by → goes to Welcome; more presses meanwhile count as that one
+	let waitingForBoard = false;
+	const pageRight = async () => {
+		if (shownScreen === 'guests' && board) {
+			if (waitingForBoard) return;
+			waitingForBoard = true;
+			const ok = await board.settled().finally(() => (waitingForBoard = false));
+			// a tap that failed meanwhile: stay, with its problem shown (or ← was pressed)
+			if (!ok || shownScreen !== 'guests') return;
+		}
 		const next = nextScreen(shownScreen, hasGuests);
 		if (next) goTo(next);
 		else slideRight();
@@ -180,6 +191,7 @@
 
 {#if shownScreen === 'guests'}
 	<GuestBoard
+		bind:this={board}
 		date={classDaily.date}
 		{guestPeople}
 		{peopleById}

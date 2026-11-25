@@ -178,6 +178,9 @@
 			date
 		});
 
+	/** taps whose save failed so far (see settled) */
+	let failures = 0;
+
 	/**
 	 * Checks a guest in, or takes it back (a check-in is saved for `date`, the presenter's day
 	 * unless told otherwise). Resolves to what went wrong, if anything; the board's own taps also
@@ -207,11 +210,33 @@
 			return undefined;
 		} catch (error) {
 			console.error(error);
+			failures++;
 			delete pending[tile.key];
 			const message = guestBoardError(tile.label, error, checkIn ? 'remove' : 'checkIn');
 			if (report) showProblem(message);
 			return message;
 		}
+	};
+
+	/** A tap is on its way: the board doesn't show what it did yet (its save, or its echo). */
+	const onItsWay = () =>
+		Object.entries(pending).some(([key, tap]) => {
+			const tile = tiles.find((t) => t.key === key);
+			return !!tile && tap.here !== !!tile.checkIn;
+		});
+	const SETTLED_MS = 3000;
+
+	/**
+	 * Resolves once every tap on its way shows on the board (saved, and back from PocketBase), or
+	 * after a few seconds: → right after a tap then knows that a guest is here, and goes to
+	 * Welcome. Resolves to false if one of them failed meanwhile (the board then stays, with the
+	 * problem shown).
+	 */
+	export const settled = async () => {
+		const failed = failures;
+		const until = Date.now() + SETTLED_MS;
+		while (onItsWay() && Date.now() < until) await new Promise((done) => setTimeout(done, 30));
+		return failures === failed;
 	};
 
 	// --- + New guest ------------------------------------------------------------------------------
