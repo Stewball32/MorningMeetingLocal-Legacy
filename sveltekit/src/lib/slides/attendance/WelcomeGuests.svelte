@@ -7,6 +7,8 @@
 <script lang="ts">
 	import type { GuestDaily, IconRecord, Person } from '#lib/pb/types.ts';
 	import { appSettings } from '#lib/settings/app-settings.svelte.ts';
+	import { SETTINGS_WAIT_MS, settingsLoad } from '#lib/settings/loaded.svelte.ts';
+	import { onMount } from 'svelte';
 	import {
 		DEFAULT_AVATAR,
 		guestDisplayName,
@@ -42,7 +44,17 @@
 	);
 	const title = $derived(welcomeLine(guests.map((guest) => guest.name)));
 
-	// the Settings page's welcome song (the original one until it is loaded)
+	// The player waits for the settings to be loaded (at most SETTINGS_WAIT_MS, then the original
+	// song), like the calendar: a presenter opened straight on Welcome then loads the class's song
+	// once, instead of the original song first and the class's a moment later.
+	let waited = $state(false);
+	onMount(() => {
+		const timer = setTimeout(() => (waited = true), SETTINGS_WAIT_MS);
+		return () => clearTimeout(timer);
+	});
+	const settingsReady = $derived(settingsLoad.done || waited);
+
+	// the Settings page's welcome song (the original one if it can't be loaded)
 	const clip = $derived({
 		id: appSettings.welcomeClip.id,
 		start: appSettings.welcomeClip.start,
@@ -95,7 +107,9 @@
 	</ul>
 
 	<div class="flex h-[58%] min-h-0 w-full justify-center">
-		{#if embedUrl}
+		{#if !settingsReady}
+			<!-- a moment, until the settings say which song it is -->
+		{:else if embedUrl}
 			<!-- a new player for a new clip (changing the address of the old one would add to the
 			     browser's history, so Back would step through the clips) -->
 			{#key embedUrl}
@@ -114,7 +128,7 @@
 	</div>
 </div>
 
-{#if watchQuery}
+{#if settingsReady && watchQuery}
 	<!-- the same song on YouTube, in a new tab (when the player can't play it here) -->
 	<a
 		href={`https://www.youtube.com/watch${watchQuery}`}
