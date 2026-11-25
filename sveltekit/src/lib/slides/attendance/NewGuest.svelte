@@ -6,7 +6,8 @@
 
 	It covers the slide (so it is scaled with it) and keeps the keyboard: the arrow keys move the
 	caret instead of flipping the slide (the board doesn't listen while this is open), Escape
-	cancels, and Tab stays inside.
+	cancels, and Tab stays inside, wherever the focus is (a tap beside the controls leaves it
+	where it was).
 -->
 <script lang="ts">
 	import type { IconRecord } from '#lib/pb/types.ts';
@@ -152,25 +153,38 @@
 		else close();
 	};
 
+	// (on the window: the focus may be on the page, e.g. after a tap on the backdrop)
 	const onKeydown = (event: KeyboardEvent) => {
 		if (event.key === 'Escape') {
 			event.preventDefault();
 			close();
 		} else if (event.key === 'Tab' && dialog) {
-			// keep Tab inside the dialog (the board behind it is inert)
+			// keep Tab inside the dialog: the board behind it is inert, but the presenter's Home and
+			// fullscreen buttons aren't. From anywhere else (the dialog itself, the page), Tab goes
+			// to the first control and Shift+Tab to the last.
 			const focusable = [
 				...dialog.querySelectorAll<HTMLElement>('button:not(:disabled), input, a[href]')
 			];
-			const first = focusable[0];
-			const last = focusable[focusable.length - 1];
-			if (event.shiftKey && document.activeElement === first) {
-				event.preventDefault();
-				last?.focus();
-			} else if (!event.shiftKey && document.activeElement === last) {
-				event.preventDefault();
-				first?.focus();
-			}
+			if (focusable.length === 0) return;
+			const at = focusable.indexOf(document.activeElement as HTMLElement);
+			const to = event.shiftKey
+				? at <= 0
+					? focusable.length - 1
+					: undefined
+				: at === -1 || at === focusable.length - 1
+					? 0
+					: undefined;
+			if (to === undefined) return;
+			event.preventDefault();
+			focusable[to].focus();
 		}
+	};
+
+	// A tap beside the controls (the backdrop, a title) leaves the focus where it was, so the
+	// on-screen keyboard stays up while the name is typed.
+	const keepFocus = (event: MouseEvent) => {
+		const target = event.target as Element | null;
+		if (!target?.closest('button, input, a[href], label')) event.preventDefault();
 	};
 
 	// a picture that doesn't load (e.g. PocketBase is down) shows the default one instead
@@ -191,9 +205,13 @@
 		'btn text-size-3 rounded-full border-2 px-[1.2em] py-[0.4em] font-bold disabled:opacity-50';
 </script>
 
+<svelte:window onkeydown={onKeydown} />
+
 <!-- covers the whole slide; the backdrop doesn't close it (a slip of the finger would lose the name) -->
 <div
 	class="bg-surface-50/80 absolute inset-0 z-30 flex items-center justify-center backdrop-blur-sm"
+	role="presentation"
+	onmousedown={keepFocus}
 	in:fade={{ duration: 120 }}
 >
 	<div
@@ -203,7 +221,6 @@
 		aria-labelledby="new-guest-title"
 		tabindex="-1"
 		class="card preset-filled-primary-50-950 flex h-[92%] w-[88%] flex-col gap-[2%] rounded-3xl border-2 p-[2.5%] shadow-xl"
-		onkeydown={onKeydown}
 		data-new-guest
 	>
 		<header class="flex items-baseline justify-between gap-4">
