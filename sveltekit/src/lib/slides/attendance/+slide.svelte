@@ -6,20 +6,29 @@
 	import { clearSaveError, reportSaveError } from '#lib/present/saveStatus.svelte.ts';
 	import { onMount } from 'svelte';
 	import WhoIsHere from '#lib/slides/attendance/WhoIsHere.svelte';
+	import {
+		ATTENDANCE_SCREENS,
+		nextScreen,
+		previousScreen,
+		screenToShow,
+		startScreen,
+		type AttendanceScreen
+	} from '#lib/slides/order.ts';
 	import type { ClassProps, MathClassProps } from './_types';
 	import PeopleAddition from './PeopleAddition.svelte';
 	import PeopleSubtraction from './PeopleSubtraction.svelte';
-	import GuestCheck from './GuestCheck.svelte';
+	import GuestBoard from './GuestBoard.svelte';
+	import WelcomeGuests from './WelcomeGuests.svelte';
 	import NavArrows from '../NavArrows.svelte';
 
 	interface SlideProps {
 		students: Person[]; // shown on the student page
 		teachers: Person[]; // shown on the teacher page
-		guestPeople: Person[]; // offered in the Add Guest list
+		guestPeople: Person[]; // the regular guests, on the guest board
 		peopleById: Map<string, Person>; // everyone, active or not
 		classDaily: ClassDaily;
 		personDailyMap: Map<string, PersonDaily>;
-		guestDailies: GuestDaily[];
+		guestDailies: GuestDaily[]; // today's check-ins (the board, Welcome, How Many People?)
 		guestAvatarMap: Map<string, IconRecord>;
 		slideLeft: () => void;
 		slideRight: () => void;
@@ -45,14 +54,25 @@
 
 	let currentPerson: Person | undefined = $state(undefined);
 	let attendanceDaily = $derived(classDaily.attendance ?? ({} as ClassProps));
-	// each screen keeps its own page (a second screen doesn't jump along); it starts on the saved one
-	let page = $state(classDaily?.attendance?.page ?? 0);
+	// Welcome is only shown while a guest is checked in (see #lib/slides/order.ts)
+	let hasGuests = $derived(guestDailies.length > 0);
+	// Each screen keeps its own place (a second screen doesn't jump along); it starts on the saved
+	// one. A day saved before the guests came first starts on the guest board (startScreen).
+	// (The old answers to "Any guests today?" and the old page number are no longer used.)
+	let screen: AttendanceScreen = $state(
+		startScreen(classDaily?.attendance?.screen, guestDailies.length > 0)
+	);
+	// The last guest was taken back while this screen showed Welcome (e.g. on another screen):
+	// it moves on to the students by itself, and stays there if a guest is checked in again.
+	let shownScreen = $derived(screenToShow(screen, hasGuests));
+	$effect.pre(() => {
+		if (shownScreen !== screen) screen = shownScreen;
+	});
 	let studentMath: MathClassProps = $derived(attendanceDaily.studentMath || ({} as MathClassProps));
 	let peopleMath: MathClassProps = $derived(attendanceDaily.peopleMath || ({} as MathClassProps));
-	// the guest page's answers follow the saved state, so they survive page changes (and other
-	// screens show them too)
-	let hasGuests: boolean | undefined = $derived(attendanceDaily.hasGuests ?? undefined);
-	let welcomeGuests: boolean = $derived(attendanceDaily.welcomeGuests ?? false);
+	// while + New guest is open on the guest board, the arrows are hidden (they would lose it)
+	let addingGuest = $state(false);
+	let board: ReturnType<typeof GuestBoard> | undefined = $state();
 
 	onMount(async () => {
 		const personId = attendanceDaily.currentPerson; // id string
@@ -131,26 +151,59 @@
 		if (saving[person.id] === next) delete saving[person.id];
 	};
 
-	let totalSlides = 5; // total number of slides
-	const pageLeft = () => {
-		if (page > 0) {
-			page--;
-			updateClassDailySlide('attendance', { page });
-		} else slideLeft();
+	// the saved place is the screen's name, so a later change of the order can't misread it
+	const goTo = (next: AttendanceScreen) => {
+		screen = next;
+		updateClassDailySlide('attendance', { screen: next });
 	};
-	const pageRight = () => {
-		if (page < totalSlides - 1) {
-			page++;
-			updateClassDailySlide('attendance', { page });
-		} else {
-			slideRight();
+	const pageLeft = () => {
+		const previous = previousScreen(shownScreen, hasGuests);
+		if (previous) goTo(previous);
+		else slideLeft();
+	};
+	// → on the guest board waits for a guest just tapped (their save, and its echo), so a tap
+	// followed at once by → goes to Welcome; more presses meanwhile count as that one
+	let waitingForBoard = false;
+	const pageRight = async () => {
+		if (shownScreen === 'guests' && board) {
+			if (waitingForBoard) return;
+			waitingForBoard = true;
+			const ok = await board.settled().finally(() => (waitingForBoard = false));
+			// a tap that failed meanwhile: stay, with its problem shown (or ← was pressed)
+			if (!ok || shownScreen !== 'guests') return;
 		}
+		const next = nextScreen(shownScreen, hasGuests);
+		if (next) goTo(next);
+		else slideRight();
 	};
 </script>
 
-<NavArrows {classDaily} {page} {totalSlides} leftDisabled={page == 0} {pageLeft} {pageRight} />
+{#if !(addingGuest && shownScreen === 'guests')}
+	<NavArrows
+		{classDaily}
+		page={ATTENDANCE_SCREENS.indexOf(shownScreen)}
+		totalSlides={ATTENDANCE_SCREENS.length}
+		leftDisabled={shownScreen === ATTENDANCE_SCREENS[0]}
+		{pageLeft}
+		{pageRight}
+	/>
+{/if}
 
-{#if page === 0}
+{#if shownScreen === 'guests'}
+	<GuestBoard
+		bind:this={board}
+		date={classDaily.date}
+		{guestPeople}
+		{peopleById}
+		{guestDailies}
+		{guestAvatarMap}
+		bind:addingGuest
+		{pageLeft}
+		{pageRight}
+	/>
+{:else if shownScreen === 'welcome'}
+	<WelcomeGuests {guestDailies} {peopleById} {guestAvatarMap} {pageLeft} {pageRight} />
+{:else if shownScreen === 'students'}
 	<WhoIsHere
 		people={students}
 		dailyMap={personDailyMap}
@@ -163,7 +216,7 @@
 		{pageRight}
 		{updateClassDailySlide}
 	/>
-{:else if page === 1}
+{:else if shownScreen === 'studentMath'}
 	<PeopleSubtraction
 		peopleTogetherName="Students"
 		peopleSubtracted={students.filter((s) => personDailyMap.get(s.id)?.here === 'absent')}
@@ -177,7 +230,7 @@
 		{pageRight}
 		{updateClassDailySlide}
 	/>
-{:else if page === 2}
+{:else if shownScreen === 'teachers'}
 	<WhoIsHere
 		people={teachers}
 		dailyMap={personDailyMap}
@@ -190,19 +243,7 @@
 		{pageRight}
 		{updateClassDailySlide}
 	/>
-{:else if page === 3}
-	<GuestCheck
-		{hasGuests}
-		{guestDailies}
-		{welcomeGuests}
-		{guestAvatarMap}
-		{guestPeople}
-		{peopleById}
-		{pageLeft}
-		{pageRight}
-		{updateClassDailySlide}
-	/>
-{:else if page === 4}
+{:else if shownScreen === 'peopleMath'}
 	<PeopleAddition
 		peopleOne={students.filter((s) => personDailyMap.get(s.id)?.here === 'present')}
 		peopleOneName="Students"

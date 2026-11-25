@@ -1,10 +1,14 @@
+/**
+ * `class_dailies.attendance`. Days saved before the guests came first may also have `page` (that
+ * order's page number) and the guest page's `hasGuests` / `welcomeGuests` answers; they are no
+ * longer used, and are left as they are.
+ */
 export interface ClassProps {
-	page: number;
+	/** the screen last shown (an AttendanceScreen of #lib/slides/order.ts) */
+	screen?: string;
 	currentPerson?: string; // Person.id
 	studentMath?: MathClassProps;
 	peopleMath?: MathClassProps;
-	hasGuests?: boolean;
-	welcomeGuests?: boolean;
 }
 
 export interface MathClassProps {

@@ -28,6 +28,7 @@
 	import { Subscriptions } from '#lib/present/subscriptions.ts';
 	import Attendance from '#lib/slides/attendance/+slide.svelte';
 	import Calendar from '#lib/slides/calendar/+slide.svelte';
+	import { SLIDES, startSlide } from '#lib/slides/order.ts';
 
 	let { data }: { data: PageData } = $props();
 
@@ -45,7 +46,7 @@
 	let people: Person[] = $state(loaded.people);
 	let personDailyMap: Map<string, PersonDaily> = $state(loaded.personDailyMap);
 	let guestDailies: GuestDaily[] = $state(loaded.guestDailies);
-	// every icon by id (the Add Guest list only offers the ones for guests)
+	// every icon by id (+ New guest only offers the ones for guests)
 	let guestAvatarMap: Map<string, IconRecord> = $state(loaded.guestAvatarMap);
 	// let currentPerson: Person | undefined = $state(undefined);
 
@@ -78,7 +79,8 @@
 	});
 
 	// let searchParams: URLSearchParams = $state(data.searchParams);
-	let slide = $state(sync.current.slide ?? 0);
+	// the slide this screen shows: the saved one, if it is one (SLIDES, in #lib/slides/order.ts)
+	let slide = $state(startSlide(sync.current.slide));
 
 	// Bumped by every realtime event, so a refetch that started before an event doesn't undo it.
 	const changes = { people: 0, personDailies: 0, guestDailies: 0, icons: 0 };
@@ -186,7 +188,7 @@
 			})
 		);
 
-		// icons added, changed or removed on the Icons page show up in the guest list and buttons
+		// icons added, changed or removed on the Icons page show up on the guest board right away
 		subscriptions.add('icons/*', () =>
 			pb.collection('icons').subscribe('*', (e: RecordSubscription<IconRecord>) => {
 				changes.icons++;
@@ -223,7 +225,7 @@
 		}
 	};
 	const slideRight = () => {
-		if (slide < 1) {
+		if (slide < SLIDES.length - 1) {
 			slide++;
 			sync.update({ slide });
 		}

@@ -164,5 +164,9 @@ BK=~/mm-backups; mkdir -p "$BK"
 
 - **The admin dashboard:** don't change the fields of `people`, `people_dailies`, `icons`, `calendar_observances` or `class_dailies` there. Add and edit things at `/people`, `/icons` and `/calendar` instead.
 - **The old collections** stay in the database as `legacy_students`, `legacy_teachers`, `legacy_student_dailies` and `legacy_teacher_dailies` (only visible to the admin). They can be deleted later, once the new version has been in use for a while.
+- **The meeting now starts with the guests.** The order is: Guests, Welcome, the students, How Many Students?, the teachers, How Many People?, then the Calendar.
+  - Guests is a board with a picture for each regular guest (People page, Guest on) and each visitor of this school year. Tap a guest who is here; tap again to take it back. "+ New guest" adds someone new: their name, a picture, he or she. Nobody tapped means no guests: → goes on to the students.
+  - Welcome ("Let's welcome …!" and the welcome song) only shows when a guest is checked in; the video starts when someone presses play.
+  - On a day started before the update, the attendance screens start again from the guest board (a day left on the Calendar still opens on the Calendar).
 - **The presenter now always fills its window.** Ctrl+plus/minus no longer changes the slide size, only the corner buttons. Fullscreen (F11 or the button) gives the biggest slide.
 - **Keep at most about 5 Morning Meeting tabs open in one browser.** Each tab keeps a live connection to PocketBase, and browsers allow about 6 per address. With more, the newest tab can't connect and its changes don't save.
