@@ -71,11 +71,12 @@
 	/** The line in the save bar: what just happened. */
 	let message = $state<{ text: string; tone: 'success' | 'error' | 'info' } | null>(null);
 	let messageTimer: ReturnType<typeof setTimeout> | undefined;
-	const MESSAGE_MS = 8000;
+	/** How long a message stays (errors stay until something else happens). */
+	const MESSAGE_MS = { success: 8000, info: 15000 };
 	function tell(text: string, tone: 'success' | 'error' | 'info') {
 		clearTimeout(messageTimer);
 		message = { text, tone };
-		if (tone === 'success') messageTimer = setTimeout(() => (message = null), MESSAGE_MS);
+		if (tone !== 'error') messageTimer = setTimeout(() => (message = null), MESSAGE_MS[tone]);
 	}
 
 	const dirty = $derived(!!values && !!saved && !sameForm(values, saved));
@@ -225,7 +226,8 @@
 			};
 			return;
 		}
-		if (!values || choice !== uploadCount) {
+		// another file chosen meanwhile, or a save started: this one doesn't count
+		if (!values || saving || choice !== uploadCount) {
 			URL.revokeObjectURL(url);
 			return;
 		}
