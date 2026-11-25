@@ -30,6 +30,11 @@ migrate(
 		const SOUNDS = ['present', 'absent', 'bonk', 'correct', 'incorrect'];
 		// What PocketBase can tell from a file's bytes for the usual sound files: MP3, WAV, Ogg
 		// (Vorbis or Opus), M4A/AAC, FLAC and WebM audio.
+		// - An .m4a is an MP4 file. PocketBase calls it audio/x-m4a only when it is marked as iTunes
+		//   audio (iPhone Voice Memos, iTunes). Android's recorder and most converters mark theirs
+		//   as a plain MP4 (video/mp4) or a phone's 3GP (video/3gpp), so those are listed too. A
+		//   video file of that kind is no harm: the slides only play its sound. The Settings page
+		//   checks that the browser can play a file before it is saved.
 		const AUDIO_TYPES = [
 			'audio/mpeg',
 			'audio/wav',
@@ -37,6 +42,8 @@ migrate(
 			'audio/opus',
 			'audio/x-m4a',
 			'audio/mp4',
+			'video/mp4',
+			'video/3gpp',
 			'audio/aac',
 			'audio/flac',
 			'audio/webm'
