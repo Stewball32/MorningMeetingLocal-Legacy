@@ -323,40 +323,124 @@ export function mergeSaved(
 
 const pickVideo = ({ video, start, end }: VideoValues): VideoValues => ({ video, start, end });
 
+/** What the hint under the link box says about the start and end. */
+export type TimesNote =
+	/** nothing to say */
+	| ''
+	/** they come from the link (its t=, start= or end=) */
+	| 'link'
+	/** they were cleared: they were for another video */
+	| 'reset'
+	/** both: the old ones were cleared and the link gave new ones */
+	| 'reset-link'
+	/** the link has a time, but a time set before stays (the box wasn't empty) */
+	| 'unused'
+	/** the time the link gave was taken out of the box: the link has none now */
+	| 'removed';
+
 /**
- * Typing or pasting into the link box. The start and end belong to `timesFor` (the video they were
- * set for, '' when none): a link to another video clears them (`reset`). Then a time in the link
- * (t= or start=, and end=) fills in the start (and end) when it is empty.
+ * Where the start and end came from, for the link box:
+ * - `timesFor`: the video they belong to ('' when none). A link to another video clears them.
+ * - `start`, `end`: what the link put in that box ('' where it put nothing, or where the time was
+ *   typed by hand since). A time the link put there keeps following the link, so typing
+ *   `?t=45` key by key ends on 0:45, not on the 0:04 of `?t=4`.
+ * - `note`: what the hint says about them.
+ */
+export interface TimesState {
+	timesFor: string;
+	start: string;
+	end: string;
+	note: TimesNote;
+}
+
+/** The times as they are loaded (or reset): they belong to the video in `video`, set by hand. */
+export const timesState = (video: string): TimesState => ({
+	timesFor: videoIdOf(video),
+	start: '',
+	end: '',
+	note: ''
+});
+
+/**
+ * Typing or pasting into the link box. A link to another video than the one the times belong to
+ * clears them (`reset`). Then a time in the link (t= or start=, and end=) goes into a box that is
+ * empty or still holds what the link put there; a time set any other way stays (the note says
+ * the link's isn't used). A time the link put there goes again when it is taken out of the link.
+ * While the text isn't a link (half typed), nothing else changes.
  */
 export function withVideoText(
 	values: VideoValues,
 	text: string,
-	timesFor: string
-): { values: VideoValues; timesFor: string; reset: boolean; fromLink: boolean } {
+	state: TimesState
+): { values: VideoValues; state: TimesState } {
 	const next = { ...pickVideo(values), video: text };
 	const parsed = parseYouTube(text);
-	if (parsed.kind !== 'video') return { values: next, timesFor, reset: false, fromLink: false };
+	if (parsed.kind !== 'video') return { values: next, state };
+	const link = { start: state.start, end: state.end };
 	let reset = false;
-	if (timesFor && timesFor !== parsed.id) {
+	if (state.timesFor && state.timesFor !== parsed.id) {
 		reset = !!(next.start.trim() || next.end.trim());
-		next.start = '';
-		next.end = '';
+		next.start = next.end = link.start = link.end = '';
 	}
 	let fromLink = false;
-	if (parsed.start !== undefined && !next.start.trim()) {
-		next.start = formatTime(parsed.start);
-		fromLink = true;
+	let unused = false;
+	let removed = false;
+	for (const field of ['start', 'end'] as const) {
+		const seconds = parsed[field];
+		const current = next[field].trim();
+		const followsLink = !!current && current === link[field];
+		if (seconds !== undefined) {
+			if (!current || followsLink) {
+				next[field] = link[field] = formatTime(seconds);
+				fromLink = true;
+			} else unused = true;
+		} else if (followsLink) {
+			next[field] = link[field] = '';
+			removed = true;
+		}
 	}
-	if (parsed.end !== undefined && !next.end.trim()) {
-		next.end = formatTime(parsed.end);
-		fromLink = true;
-	}
-	return { values: next, timesFor: parsed.id, reset, fromLink };
+	return {
+		values: next,
+		state: {
+			timesFor: parsed.id,
+			...link,
+			note: noteAfter(state.note, reset, fromLink, unused, removed)
+		}
+	};
+}
+
+/** What the hint says after the link changed (a note about something earlier stays). */
+function noteAfter(
+	before: TimesNote,
+	reset: boolean,
+	fromLink: boolean,
+	unused: boolean,
+	removed: boolean
+): TimesNote {
+	const cleared = before === 'reset' || before === 'reset-link';
+	if (reset) return fromLink ? 'reset-link' : 'reset';
+	if (fromLink) return cleared ? 'reset-link' : 'link';
+	if (unused) return 'unused';
+	if (removed) return 'removed';
+	if (cleared) return 'reset';
+	return before === 'removed' ? 'removed' : '';
 }
 
 /**
- * Typing a time by hand: from now on the times belong to the video in the link box ('' when it is
- * empty; a half-typed link keeps the video they belonged to).
+ * Typing a time by hand: it stays when the link changes, and from now on the times belong to the
+ * video in the link box (see timesOwner).
+ */
+export function withTypedTime(
+	state: TimesState,
+	field: 'start' | 'end',
+	videoText: string
+): TimesState {
+	return { ...state, timesFor: timesOwner(videoText, state.timesFor), [field]: '', note: '' };
+}
+
+/**
+ * The video that times typed by hand belong to: the one in the link box ('' when it is empty; a
+ * half-typed link keeps the video they belonged to).
  */
 export function timesOwner(videoText: string, timesFor: string): string {
 	const parsed = parseYouTube(videoText);

@@ -35,17 +35,18 @@
 		soundField,
 		soundFileProblem,
 		SOUNDS,
-		timesOwner,
+		timesState,
 		validateSettings,
-		videoIdOf,
 		weekdayOrder,
+		withTypedTime,
 		withVideoText,
 		type SettingsErrors,
 		type SettingsForm,
-		type SoundChoice
+		type SoundChoice,
+		type TimesState
 	} from '#lib/settings/settings.ts';
 	import SoundRow from '#lib/settings/SoundRow.svelte';
-	import WelcomeSong, { type TimesNote } from '#lib/settings/WelcomeSong.svelte';
+	import WelcomeSong from '#lib/settings/WelcomeSong.svelte';
 	import { playFile, soundMap, stopSound } from '#lib/sounds.ts';
 
 	// --- Loading and live updates ------------------------------------------------------------
@@ -93,17 +94,14 @@
 		if (!saved || !values) {
 			saved = remote;
 			values = copyForm(remote);
-			timesFor = videoIdOf(remote.video);
+			times = timesState(remote.video);
 			return;
 		}
 		if (sameForm(remote, saved)) return;
 		const merged = mergeSaved(saved, values, remote);
 		saved = remote;
 		values = merged.values;
-		if (merged.updated.some((part) => part === 'video')) {
-			timesFor = videoIdOf(values.video);
-			timesNote = '';
-		}
+		if (merged.updated.some((part) => part === 'video')) times = timesState(values.video);
 		// During a save, the change is this page's own: the save says how it went.
 		if (saving) return;
 		if (missing) {
@@ -123,9 +121,8 @@
 
 	// --- The welcome song --------------------------------------------------------------------
 
-	/** The video the start and end were set for (see withVideoText). */
-	let timesFor = '';
-	let timesNote: TimesNote = $state('');
+	/** Where the start and end came from (see withVideoText). */
+	let times: TimesState = $state.raw(timesState(''));
 
 	function clearErrors(...fields: (keyof SettingsErrors)[]) {
 		if (fields.some((field) => errors[field])) {
@@ -138,29 +135,26 @@
 
 	function setVideo(text: string) {
 		if (!values) return;
-		const next = withVideoText(values, text, timesFor);
+		const next = withVideoText(values, text, times);
+		const timesChanged = next.values.start !== values.start || next.values.end !== values.end;
 		values.video = next.values.video;
 		values.start = next.values.start;
 		values.end = next.values.end;
-		timesFor = next.timesFor;
-		if (next.reset) timesNote = next.fromLink ? 'reset-link' : 'reset';
-		else if (next.fromLink) timesNote = 'link';
-		clearErrors('video', ...(next.reset || next.fromLink ? (['start', 'end'] as const) : []));
+		times = next.state;
+		clearErrors('video', ...(timesChanged ? (['start', 'end'] as const) : []));
 	}
 
 	function setTime(field: 'start' | 'end', text: string) {
 		if (!values) return;
 		values[field] = text;
-		timesFor = timesOwner(values.video, timesFor);
-		timesNote = '';
+		times = withTypedTime(times, field, values.video);
 		clearErrors('start', 'end');
 	}
 
 	function useOriginalSong() {
 		if (!values) return;
 		Object.assign(values, originalSong());
-		timesFor = videoIdOf(values.video);
-		timesNote = '';
+		times = timesState(values.video);
 		clearErrors('video', 'start', 'end');
 	}
 
@@ -311,8 +305,7 @@
 			list.upsert(result);
 			saved = formFromRecord(result);
 			values = copyForm(saved);
-			timesFor = videoIdOf(values.video);
-			timesNote = '';
+			times = timesState(values.video);
 			forgetUploads();
 			errors = {};
 			tell('Saved. Every open presenter screen uses these settings now.', 'success');
@@ -347,8 +340,7 @@
 		if (!saved || !dirty || saving) return;
 		if (!confirm('Discard your changes?')) return;
 		values = copyForm(saved);
-		timesFor = videoIdOf(values.video);
-		timesNote = '';
+		times = timesState(values.video);
 		forgetUploads();
 		errors = {};
 		message = null;
@@ -405,7 +397,7 @@
 				<WelcomeSong
 					{values}
 					{errors}
-					{timesNote}
+					timesNote={times.note}
 					{oddSaved}
 					disabled={saving}
 					onVideo={setVideo}

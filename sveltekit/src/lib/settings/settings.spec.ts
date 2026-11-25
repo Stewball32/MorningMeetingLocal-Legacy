@@ -23,12 +23,16 @@ import {
 	soundFileProblem,
 	SOUNDS,
 	timesOwner,
+	timesState,
 	validateSettings,
 	videoIdOf,
 	weekdayOrder,
 	weekStartOf,
+	withTypedTime,
 	withVideoText,
-	type SettingsForm
+	type SettingsForm,
+	type TimesState,
+	type VideoValues
 } from './settings.ts';
 
 const VIDEO = 'dQw4w9WgXcQ';
@@ -423,43 +427,51 @@ describe('mergeSaved (a save in another window)', () => {
 
 describe('withVideoText (typing or pasting a link)', () => {
 	const original = originalSong();
+	const empty: VideoValues = { video: '', start: '', end: '' };
+	/** Types `text` into the link box key by key, after what is in it. */
+	function typeKeys(values: VideoValues, state: TimesState, text: string) {
+		let result = { values, state };
+		for (const key of text)
+			result = withVideoText(result.values, result.values.video + key, result.state);
+		return result;
+	}
 
 	it('takes the start from t= when no start is set', () => {
-		const result = withVideoText(
-			{ video: '', start: '', end: '' },
-			`https://youtu.be/${VIDEO}?t=95`,
-			''
-		);
+		const result = withVideoText(empty, `https://youtu.be/${VIDEO}?t=95`, timesState(''));
 		expect(result.values).toEqual({
 			video: `https://youtu.be/${VIDEO}?t=95`,
 			start: '1:35',
 			end: ''
 		});
-		expect(result).toMatchObject({ timesFor: VIDEO, reset: false, fromLink: true });
+		expect(result.state).toEqual({ timesFor: VIDEO, start: '1:35', end: '', note: 'link' });
 	});
 
-	it('keeps a start that is set for the same video', () => {
+	it('keeps a start that is set for the same video, and says the link’s time isn’t used', () => {
 		const result = withVideoText(
 			{ video: VIDEO, start: '0:10', end: '' },
 			`https://www.youtube.com/watch?v=${VIDEO}&t=1m5s`,
-			VIDEO
+			timesState(VIDEO)
 		);
 		expect(result.values.start).toBe('0:10');
-		expect(result.fromLink).toBe(false);
+		expect(result.state).toMatchObject({ start: '', note: 'unused' });
 	});
 
 	it('clears the times of another video, then takes the link’s', () => {
-		const reset = withVideoText(original, `https://www.youtube.com/shorts/${VIDEO}`, 'batjBLqr8ck');
+		const reset = withVideoText(
+			original,
+			`https://www.youtube.com/shorts/${VIDEO}`,
+			timesState(original.video)
+		);
 		expect(reset.values).toMatchObject({ start: '', end: '' });
-		expect(reset).toMatchObject({ reset: true, fromLink: false, timesFor: VIDEO });
+		expect(reset.state).toEqual({ timesFor: VIDEO, start: '', end: '', note: 'reset' });
 
 		const withTime = withVideoText(
 			original,
 			`https://www.youtube.com/embed/${VIDEO}?start=30&end=45`,
-			'batjBLqr8ck'
+			timesState(original.video)
 		);
 		expect(withTime.values).toMatchObject({ start: '0:30', end: '0:45' });
-		expect(withTime).toMatchObject({ reset: true, fromLink: true });
+		expect(withTime.state.note).toBe('reset-link');
 	});
 
 	it('accepts watch, youtu.be, shorts, embed links and a bare id', () => {
@@ -472,23 +484,132 @@ describe('withVideoText (typing or pasting a link)', () => {
 			`https://m.youtube.com/watch?v=${VIDEO}#t=20`,
 			VIDEO
 		])
-			expect(withVideoText({ video: '', start: '', end: '' }, link, '').timesFor).toBe(VIDEO);
+			expect(withVideoText(empty, link, timesState('')).state.timesFor).toBe(VIDEO);
 	});
 
 	it('leaves the times alone while the link is half typed', () => {
-		const result = withVideoText(original, 'https://youtu', 'batjBLqr8ck');
+		const state = timesState(original.video);
+		const result = withVideoText(original, 'https://youtu', state);
 		expect(result.values).toEqual({ ...original, video: 'https://youtu' });
-		expect(result).toMatchObject({ timesFor: 'batjBLqr8ck', reset: false, fromLink: false });
+		expect(result.state).toBe(state);
+	});
+
+	it('follows a t= typed key by key to its last digit', () => {
+		// the board's on-screen keyboard: t=4 is 0:04 for a moment, t=45 is 0:45
+		const typed = typeKeys(empty, timesState(''), `https://youtu.be/${VIDEO}?t=45`);
+		expect(typed.values.start).toBe('0:45');
+		expect(typed.state).toMatchObject({ start: '0:45', note: 'link' });
+
+		expect(typeKeys(empty, timesState(''), 'youtu.be/9bZkp7q19f0?t=125').values.start).toBe('2:05');
+
+		// over the original song: its times are cleared, then the link's come
+		const over = typeKeys(
+			{ ...original, video: '' },
+			timesState(original.video),
+			`https://youtu.be/${VIDEO}?t=30`
+		);
+		expect(over.values).toMatchObject({ start: '0:30', end: '' });
+		expect(over.state.note).toBe('reset-link');
+
+		// a link pasted, then ?t=45 typed at its end
+		const pasted = withVideoText(
+			original,
+			'https://youtu.be/kJQP7kiw5Fk',
+			timesState(original.video)
+		);
+		const added = typeKeys(pasted.values, pasted.state, '?t=45');
+		expect(added.values.start).toBe('0:45');
+		expect(added.state.note).toBe('reset-link');
+	});
+
+	it('changes the start the link put there when the link’s time is changed, or taken out', () => {
+		const pasted = withVideoText(
+			original,
+			`https://youtu.be/${VIDEO}?t=45`,
+			timesState(original.video)
+		);
+		expect(pasted.values.start).toBe('0:45');
+		const later = withVideoText(pasted.values, `https://youtu.be/${VIDEO}?t=50`, pasted.state);
+		expect(later.values.start).toBe('0:50');
+		const shorter = withVideoText(later.values, `https://youtu.be/${VIDEO}?t=4`, later.state);
+		expect(shorter.values.start).toBe('0:04');
+		// pasting the same video with another time
+		const again = withVideoText(shorter.values, `https://youtu.be/${VIDEO}?t=90`, shorter.state);
+		expect(again.values.start).toBe('1:30');
+		expect(again.state.note).toBe('reset-link');
+		// the time taken out of the link: out of the box too; the old times stay cleared
+		const none = withVideoText(again.values, `https://youtu.be/${VIDEO}`, again.state);
+		expect(none.values.start).toBe('');
+		expect(none.state).toMatchObject({ start: '', note: 'removed' });
+		// and it stays said while the link is edited on
+		expect(
+			withVideoText(none.values, `https://youtu.be/${VIDEO}?si=x`, none.state).state.note
+		).toBe('removed');
+		// backspacing t=45 out of a link key by key: the box doesn't keep the 0:04 of t=4
+		let typed = withVideoText(empty, `https://youtu.be/${VIDEO}?t=45`, timesState(''));
+		for (const text of [`https://youtu.be/${VIDEO}?t=4`, `https://youtu.be/${VIDEO}?t=`])
+			typed = withVideoText(typed.values, text, typed.state);
+		expect(typed.values.start).toBe('');
+		// and an end from the link follows it the same way
+		const end = withVideoText(
+			empty,
+			`https://www.youtube.com/embed/${VIDEO}?end=40`,
+			timesState('')
+		);
+		const end2 = withVideoText(
+			end.values,
+			`https://www.youtube.com/embed/${VIDEO}?end=48`,
+			end.state
+		);
+		expect(end2.values).toMatchObject({ start: '', end: '0:48' });
+	});
+
+	it('keeps a time typed by hand when the link’s time changes, and says so', () => {
+		const pasted = withVideoText(empty, `https://youtu.be/${VIDEO}?t=45`, timesState(''));
+		const values = { ...pasted.values, start: '1:00' };
+		const state = withTypedTime(pasted.state, 'start', values.video);
+		expect(state).toEqual({ timesFor: VIDEO, start: '', end: '', note: '' });
+		const edited = withVideoText(values, `https://youtu.be/${VIDEO}?t=50`, state);
+		expect(edited.values.start).toBe('1:00');
+		expect(edited.state.note).toBe('unused');
+		// without a time in the link there is nothing to say
+		const plain = withVideoText(edited.values, `https://youtu.be/${VIDEO}`, edited.state);
+		expect(plain.values.start).toBe('1:00');
+		expect(plain.state.note).toBe('');
+		// emptied by hand: the link's time is taken again
+		const emptied = withTypedTime(plain.state, 'start', plain.values.video);
+		const taken = withVideoText(
+			{ ...plain.values, start: '' },
+			`https://youtu.be/${VIDEO}?t=50`,
+			emptied
+		);
+		expect(taken.values.start).toBe('0:50');
+		expect(taken.state.note).toBe('link');
 	});
 
 	it('gives times typed by hand to the video in the box', () => {
 		expect(timesOwner(`https://youtu.be/${VIDEO}`, 'batjBLqr8ck')).toBe(VIDEO);
 		expect(timesOwner('', 'batjBLqr8ck')).toBe('');
 		expect(timesOwner('https://youtu', 'batjBLqr8ck')).toBe('batjBLqr8ck');
+		expect(withTypedTime(timesState('batjBLqr8ck'), 'end', '').timesFor).toBe('');
 		// times typed with no video belong to whatever is pasted next: nothing is cleared
-		const next = withVideoText({ video: '', start: '0:05', end: '' }, VIDEO, '');
+		const next = withVideoText(
+			{ video: '', start: '0:05', end: '' },
+			VIDEO,
+			withTypedTime(timesState(''), 'start', '')
+		);
 		expect(next.values.start).toBe('0:05');
-		expect(next.reset).toBe(false);
+		expect(next.state.note).toBe('');
+	});
+
+	it('starts with the times belonging to the shown video, none of them from a link', () => {
+		expect(timesState(`https://youtu.be/${VIDEO}?t=3`)).toEqual({
+			timesFor: VIDEO,
+			start: '',
+			end: '',
+			note: ''
+		});
+		expect(timesState('')).toMatchObject({ timesFor: '' });
 	});
 
 	it('tells the video of a link, and an unreadable saved one', () => {

@@ -4,11 +4,6 @@
 	preview player with those times, and "Use the original song". The page keeps the values (and
 	what a pasted link fills in); this part shows them.
 -->
-<script lang="ts" module>
-	/** Where the times came from: the pasted link, cleared for another video, both, or neither. */
-	export type TimesNote = '' | 'link' | 'reset' | 'reset-link';
-</script>
-
 <script lang="ts">
 	import ExternalLink from '@lucide/svelte/icons/external-link';
 	import RotateCcw from '@lucide/svelte/icons/rotate-ccw';
@@ -24,6 +19,7 @@
 		isOriginalSong,
 		sameClip,
 		type SettingsErrors,
+		type TimesNote,
 		type VideoValues
 	} from './settings.ts';
 
@@ -67,13 +63,23 @@
 		return () => clearTimeout(timer);
 	});
 
+	const TIMES = [
+		{ field: 'start', label: 'Start at', placeholder: '0:00', empty: 'from the start' },
+		{ field: 'end', label: 'End at', placeholder: 'm:ss', empty: 'to the end of the video' }
+	] as const;
+
 	const videoHint = $derived.by(() => {
 		if (parsed.kind === 'video') {
+			const boxes = TIMES.filter(({ field }) => parsed[field] !== undefined)
+				.map(({ label }) => label.replace(' at', ''))
+				.join(' and ');
 			const times = {
 				'': '',
 				link: ', times taken from the link',
 				reset: ', times cleared for the new video',
-				'reset-link': ', times taken from the link (the old ones were for the other video)'
+				'reset-link': ', times taken from the link (the old ones were for the other video)',
+				unused: `. The link's time isn't used: ${boxes || 'the box'} keeps the time set below (empty it to use the link's).`,
+				removed: ', the link has no time now: the time it gave was taken out'
 			}[timesNote];
 			const issues = parsed.issues
 				? `. ${describeTimeIssues(parsed.issues)} Type the time below.`
@@ -91,11 +97,6 @@
 		if (start) return `Plays from ${formatTime(start)} to the end of the video.`;
 		return 'Plays the whole video.';
 	});
-
-	const TIMES = [
-		{ field: 'start', label: 'Start at', placeholder: '0:00', empty: 'from the start' },
-		{ field: 'end', label: 'End at', placeholder: 'm:ss', empty: 'to the end of the video' }
-	] as const;
 
 	/** Under a time: how it reads ("201" is 3:21), or what an empty one means. */
 	function timeHint(text: string, empty: string): string {
