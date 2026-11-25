@@ -182,11 +182,13 @@ const pronounOf = (record: { pronoun?: string }): GuestCheckInFields['pronoun'] 
 export interface GuestBoardInput {
 	/** the regular guests: active is_guest people, in the slides' order (guestPeopleOf) */
 	guestPeople: readonly Person[];
-	/**
-	 * Earlier check-ins (this school year), in any order. Today's one-off check-ins this screen
-	 * has seen can be added too (rememberGuests): a guest removed by mistake keeps their picture.
-	 */
+	/** earlier check-ins (this school year, before today), in any order */
 	history: readonly GuestDaily[];
+	/**
+	 * Today's one-off check-ins this screen has seen (rememberGuests), in any order: a guest
+	 * taken back by mistake keeps their picture.
+	 */
+	seenToday?: readonly GuestDaily[];
 	/** today's check-ins (visibleGuestDailies) */
 	today: readonly GuestDaily[];
 	/** everyone, active or not */
@@ -200,11 +202,12 @@ export interface GuestBoardInput {
  *
  * 1. the regular guests (active is_guest people): their own picture, else the icon of their
  *    latest check-in, else the default avatar;
- * 2. today's other check-ins that no picture stands for (e.g. a second one-off guest with the
- *    same name);
- * 3. the one-off guests (earlier ones, and today's), each name once, the most recent first, with
- *    the icon they had then. Check-ins of people (regular guests now, or no longer guests) are
- *    left out, and so are the names of regular guests.
+ * 2. the one-off guests, each name once: today's new ones (in the order they came), then the
+ *    earlier ones, the most recent first, with the icon of their latest visit. Check-ins of
+ *    people (regular guests now, or no longer guests) are left out, and so are the names of
+ *    regular guests. Checking a guest in or out never moves a picture;
+ * 3. today's other check-ins that no picture stands for (e.g. a second one-off guest with the
+ *    same name).
  *
  * Every check-in of today has exactly one picture, and each picture at most one check-in: a tap
  * on a guest who is here removes that check-in, and a tap on one who isn't saves `fields`.
@@ -212,6 +215,7 @@ export interface GuestBoardInput {
 export const guestBoardTiles = ({
 	guestPeople,
 	history,
+	seenToday = [],
 	today,
 	peopleById,
 	icons
@@ -239,18 +243,34 @@ export const guestBoardTiles = ({
 	});
 
 	const regularNames = new Set(regular.map((tile) => tile.label));
+	const isVisitor = (guest: GuestDaily) =>
+		!(guest.person && peopleById.has(guest.person)) && !regularNames.has(guest.name);
+	// each name's latest visit (today's too): a tap checks them in as they were then
+	const latest = new Map<string, GuestDaily>();
+	for (const guest of newestFirst([...seenToday, ...history]))
+		if (isVisitor(guest) && !latest.has(guest.name)) latest.set(guest.name, guest);
+	// The order only depends on the earlier visits, so a tap never moves a picture: today's new
+	// guests first (in the order they came), then the earlier visitors, the most recent first.
+	const earlierNames = newestFirst(history)
+		.filter(isVisitor)
+		.map((guest) => guest.name);
+	const order = new Set([
+		...oldestFirst(seenToday)
+			.filter((guest) => isVisitor(guest) && !earlierNames.includes(guest.name))
+			.map((guest) => guest.name),
+		...earlierNames
+	]);
 	const visitors = new Map<string, GuestTile>();
-	for (const guest of newestFirst(history)) {
-		if (guest.person && peopleById.has(guest.person)) continue;
-		if (regularNames.has(guest.name) || visitors.has(guest.name)) continue;
+	for (const name of order) {
+		const guest = latest.get(name)!;
 		const icon = icons.get(guest.avatar);
-		visitors.set(guest.name, {
-			key: `visitor:${guest.name}`,
+		visitors.set(name, {
+			key: `visitor:${name}`,
 			kind: 'visitor',
-			label: guest.name,
+			label: name,
 			picture: guestPictureUrl(undefined, icon),
 			fields: {
-				name: guest.name,
+				name,
 				pronoun: pronounOf(guest),
 				avatar: icon ? icon.id : '',
 				person: ''
@@ -284,7 +304,8 @@ export const guestBoardTiles = ({
 			}
 		});
 	}
-	return [...regular, ...others, ...visitors.values()];
+	// (the others last: a second guest of the same name doesn't move the pictures there are)
+	return [...regular, ...visitors.values(), ...others];
 };
 
 /**

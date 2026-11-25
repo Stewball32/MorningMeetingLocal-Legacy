@@ -433,18 +433,19 @@ describe('guestBoardTiles', () => {
 		];
 		const history = [guest('h1', 'Mom', { avatar: 'cat', date: '2026-11-02' })];
 		const tiles = board({ guestPeople: [], history, today });
-		expect(keys(tiles)).toEqual(['checkin:t2', 'checkin:t3', 'visitor:Mom']);
-		expect(here(tiles)).toEqual(['checkin:t2=t2', 'checkin:t3=t3', 'visitor:Mom=t1']);
-		expect(tiles[0].fields).toEqual({ name: 'Mom', pronoun: '', avatar: 'dog', person: '' });
+		// (this screen hasn't seen them yet: today's others come last)
+		expect(keys(tiles)).toEqual(['visitor:Mom', 'checkin:t2', 'checkin:t3']);
+		expect(here(tiles)).toEqual(['visitor:Mom=t1', 'checkin:t2=t2', 'checkin:t3=t3']);
+		expect(tiles[1].fields).toEqual({ name: 'Mom', pronoun: '', avatar: 'dog', person: '' });
 	});
 
 	it('keeps a guest added today on the board after they are removed again (rememberGuests)', () => {
 		const added = guest('t1', 'New Friend', { avatar: 'owl', date: '2026-11-24' });
 		const seen = rememberGuests([], [added]);
-		expect(here(board({ guestPeople: [], history: seen, today: [added] }))).toEqual([
+		expect(here(board({ guestPeople: [], history: [], seenToday: seen, today: [added] }))).toEqual([
 			'visitor:New Friend=t1'
 		]);
-		const removed = board({ guestPeople: [], history: seen, today: [] });
+		const removed = board({ guestPeople: [], history: [], seenToday: seen, today: [] });
 		expect(keys(removed)).toEqual(['visitor:New Friend']);
 		expect(removed[0].fields).toEqual({
 			name: 'New Friend',
@@ -452,6 +453,49 @@ describe('guestBoardTiles', () => {
 			avatar: 'owl',
 			person: ''
 		});
+	});
+
+	it('puts the guests new today first among the visitors, in the order they came', () => {
+		const history = [guest('h1', 'Aunt May', { avatar: 'cat', date: '2026-11-02' })];
+		const seenToday = [
+			guest('t2', 'Zed', { avatar: 'dog', created: '2026-11-24 09:00:00.000Z' }),
+			guest('t1', 'Bea', { avatar: 'owl', created: '2026-11-24 08:00:00.000Z' })
+		];
+		expect(keys(board({ guestPeople: [], history, seenToday, today: seenToday }))).toEqual([
+			'visitor:Bea',
+			'visitor:Zed',
+			'visitor:Aunt May'
+		]);
+	});
+
+	it('never moves a picture when a guest is checked in or taken back', () => {
+		const history = [
+			guest('h1', 'Aunt May', { avatar: 'cat', date: '2026-10-20' }),
+			guest('h2', 'Mom', { avatar: 'dog', date: '2026-11-10' }),
+			guest('h3', 'Visitor', { avatar: 'owl', date: '2026-09-01' })
+		];
+		const before = keys(board({ history }));
+		// Aunt May and Grandma checked in today, then Aunt May taken back
+		const may = guest('t1', 'Aunt May', { avatar: 'cat', date: '2026-11-24' });
+		const gma = guest('t2', 'Grandma', { person: 'gma', date: '2026-11-24' });
+		const seenToday = rememberGuests([], [may, gma]);
+		expect(keys(board({ history, seenToday, today: [may, gma] }))).toEqual(before);
+		expect(keys(board({ history, seenToday, today: [gma] }))).toEqual(before);
+		expect(before).toEqual([
+			'person:gma',
+			'person:gst',
+			'visitor:Mom',
+			'visitor:Aunt May',
+			'visitor:Visitor'
+		]);
+	});
+
+	it("checks a visitor in again with today's icon, after they were taken back", () => {
+		const history = [guest('h1', 'Mom', { avatar: 'cat', date: '2026-11-10' })];
+		const seenToday = [guest('t1', 'Mom', { avatar: 'dog', date: '2026-11-24' })];
+		const [mom] = board({ guestPeople: [], history, seenToday, today: [] });
+		expect(mom.fields.avatar).toBe('dog');
+		expect(mom.picture).toBe(full('pbc_icons', 'dog', 'dog.png'));
 	});
 
 	it('leaves out check-ins of people, and visitors with the name of a regular guest', () => {
