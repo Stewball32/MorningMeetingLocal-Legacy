@@ -384,6 +384,44 @@
 		if (!confirm('Discard your changes?')) navigation.cancel();
 	});
 
+	// --- The save bar and the keyboard -------------------------------------------------------
+
+	// The save bar stays at the bottom of the window: what the keyboard focuses (or an error
+	// scrolls to) is kept clear of it, whatever height it has (it wraps on narrow screens).
+	let bar: HTMLElement | undefined = $state();
+	let barHeight = $state(0);
+	$effect(() => {
+		const root = document.documentElement;
+		root.style.scrollPaddingBottom = barHeight ? `${barHeight + 16}px` : '';
+		return () => {
+			root.style.scrollPaddingBottom = '';
+		};
+	});
+
+	/** When Tab was last pressed: the focus it moves is checked against the save bar. */
+	let tabbedAt = 0;
+	/**
+	 * After a Tab: the control that got the focus, moved up if the save bar still covers part of
+	 * it. (Firefox doesn't scroll a control that is partly in view, and no browser moves the
+	 * preview player for the focus going into it.) Not for a click or tap: that must not move the
+	 * control under the pointer.
+	 */
+	function keepClearOfBar() {
+		if (Date.now() - tabbedAt > 500) return;
+		requestAnimationFrame(() => {
+			const control = document.activeElement;
+			if (!(control instanceof HTMLElement) || !bar || bar.contains(control)) return;
+			if (!control.closest('[data-settings]')) return;
+			// a choice's radio button is hidden: its segment is what shows
+			const shown = control.matches('input[type="radio"]')
+				? (control.closest('label') ?? control)
+				: control;
+			const box = shown.getBoundingClientRect();
+			const covered = box.bottom - (bar.getBoundingClientRect().top - 8);
+			if (covered > 0) window.scrollBy({ top: Math.min(covered, box.top - 8) });
+		});
+	}
+
 	onDestroy(() => {
 		list.stop();
 		clearTimeout(messageTimer);
@@ -391,6 +429,13 @@
 		forgetUploads();
 	});
 </script>
+
+<svelte:window
+	onkeydown={(event) => {
+		if (event.key === 'Tab') tabbedAt = Date.now();
+	}}
+	onblur={keepClearOfBar}
+/>
 
 <div class="mx-auto max-w-5xl space-y-4 px-4 pt-10 pb-10">
 	<EditorHeader
@@ -413,7 +458,7 @@
 			onRetry={list.load}
 		/>
 	{:else if values && saved}
-		<form class="space-y-4" novalidate onsubmit={save} data-settings>
+		<form class="space-y-4" novalidate onsubmit={save} onfocusin={keepClearOfBar} data-settings>
 			{#if !record}
 				<p class="card preset-tonal-warning p-4" role="status" data-no-record>
 					Nothing is saved yet, so the slides use these defaults. Saving here keeps them.
@@ -520,6 +565,8 @@
 			<div
 				class="card bg-surface-50-950 border-surface-200-800 sticky bottom-2 z-10 flex flex-wrap items-center gap-3 border p-3 shadow-xl"
 				data-save-bar
+				bind:this={bar}
+				bind:offsetHeight={barHeight}
 			>
 				<p
 					class="min-w-48 flex-1 text-sm {message?.tone === 'error'
