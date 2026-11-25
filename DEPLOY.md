@@ -3,7 +3,8 @@
 This version adds the People, Icons, Calendar Observances and Settings pages, the Home page, the
 zoom-proof presenter and the presenter fixes. The calendar also shows birthdays, built-in holidays
 can show under another name, and the class's own days can move (e.g. the 4th Thursday in November).
-Icons no longer have an emoji: an icon is a picture with a name of its own. The Settings page sets
+Icons no longer have an emoji: an icon is a picture with a name of its own. The meeting now starts
+with a guest board and a Welcome screen for the guests (see "Afterwards"). The Settings page sets
 the guests' welcome song, the first day of the week, and the sounds. It changes the database with
 six migrations:
 1. `1795321340_created_people.js`: students and teachers move into one `people` collection.
@@ -96,7 +97,7 @@ BK=~/mm-backups; mkdir -p "$BK"
    - **Expected on the classroom Pi:**
      - ` M` for `sveltekit/src/lib/slides/attendance/GuestCheck.svelte` and for `sveltekit/src/lib/slides/calendar/DayInMonth.svelte`, `FindTheDate.svelte` and `MonthView.svelte`;
      - `??` for `pocketbase/pb_migrations/1758729111_updated_icons.js` and `1758729159_updated_icons.js`.
-     - These classroom hotfixes are already in this version and in `origin/class`.
+     - These classroom hotfixes are already in this version and in `origin/class`. (`GuestCheck.svelte` itself is gone: the guest board and the Welcome screen replace it, with the same welcome song.)
    - Ask first about any other ` M` line: the next step overwrites it.
 3. **Get the new code:**
    ```bash
@@ -136,7 +137,9 @@ BK=~/mm-backups; mkdir -p "$BK"
    - /calendar has a Birthdays section that says "No birthdays yet" ("Can't load the birthdays" means migration 4 is missing: go to C1).
      Birthdays are set on /people. One set there shows in that section and on the calendar slide, and like the mark below, it counts as using the new version.
    - /settings shows the welcome song (from 3:21 to 3:43, "This is the original song"), the week starting on Sunday, and five sounds on Default. Press ▶ on "Right answer": it plays. Change nothing there for now.
-   - The presenter starts with the guests ("Any guests today?"). With no guest tapped, → goes straight to the students' attendance. Tap a guest: → now shows the Welcome screen with the welcome song first, then the students. Tap the guest again to take the check-in back.
+   - The presenter starts with the guests ("Any guests today?"). With no guest tapped, → goes straight to the students' attendance.
+     - Go back with the ← on the screen and tap a guest (or add one with "+ New guest"). → now shows the Welcome screen ("Let's welcome …!" and the welcome song, which waits for a tap on play), and → again goes to the students.
+     - Go back to the guests and tap that guest again to take the check-in back. A regular guest's check-in that is left in place counts as using the new version, like the mark below.
    - Mark one student here and reload: it stays. That counts as using the new version: from then on, going back means C1 (or C2 with `MM_PEOPLE_FORCE_DOWN=1`, which throws that mark away).
    - Keep `$BK` for a few weeks.
 
