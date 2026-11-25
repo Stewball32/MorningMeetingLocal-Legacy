@@ -98,7 +98,8 @@
 	// does that when the connection comes back)
 	$effect(() => {
 		void guestDailies;
-		if (earlierFailed) loadEarlier(); // (not state: only today's check-ins start it)
+		// (earlierFailed isn't state: only a new list of today's check-ins tries again)
+		if (earlierFailed) loadEarlier();
 	});
 
 	let tiles: Tile[] = $derived.by(() => {
@@ -107,7 +108,8 @@
 		seenCache = { date: day, guests: seen };
 		return guestBoardTiles({
 			guestPeople,
-			history: [...seen, ...earlier],
+			history: earlier,
+			seenToday: seen,
 			today: guestDailies,
 			peopleById,
 			icons: guestAvatarMap
@@ -117,22 +119,25 @@
 	// --- Tapping ---------------------------------------------------------------------------------
 
 	/**
-	 * Taps on their way, by tile: what the tile will show once it is saved. More taps on that tile
-	 * wait until the board shows it (so a double tap never saves twice), or a few seconds at most.
+	 * Taps on their way, by tile: what the tile will show once it is saved (`here`). More taps on
+	 * that tile are ignored until the board shows it, and for 0.4 seconds at least: a double tap
+	 * (or a child's quick taps) checks a guest in once and never takes it straight back. A few
+	 * seconds at most, if the board never shows it.
 	 */
-	let pending: Record<string, { here: boolean; saved: boolean }> = $state({});
+	let pending: Record<string, { here: boolean; saved: boolean; held: boolean }> = $state({});
+	const DOUBLE_TAP_MS = 400;
 	const SETTLE_MS = 4000;
 
-	/** The tap on its way for this tile, if any. */
-	const waiting = (tile: Tile) => pending[tile.key];
-	const isHere = (tile: Tile) => waiting(tile)?.here ?? !!tile.checkIn;
+	const isHere = (tile: Tile) => pending[tile.key]?.here ?? !!tile.checkIn;
+	/** the tile's save is on its way */
+	const isSaving = (tile: Tile) => !!pending[tile.key] && !pending[tile.key].saved;
 
 	// A tap whose save went through is done once the board shows it (the realtime update can come
-	// before or after the save's answer). Forgotten right then, so a change made on another screen
-	// a moment later shows as it is.
+	// before or after the save's answer) and the double-tap time is over. Forgotten right then, so
+	// a change made on another screen a moment later shows as it is.
 	$effect(() => {
 		for (const [key, tap] of Object.entries(pending)) {
-			if (!tap.saved) continue;
+			if (!tap.saved || tap.held) continue;
 			const tile = tiles.find((t) => t.key === key);
 			if (!tile || tap.here === !!tile.checkIn) delete pending[key];
 		}
@@ -167,9 +172,13 @@
 	 * own taps also say it in the presenter's banner (`report`).
 	 */
 	const tap = async (tile: Tile, report = true): Promise<string | undefined> => {
-		if (waiting(tile)) return undefined; // still on its way: a double tap counts once
+		if (pending[tile.key]) return undefined; // still on its way: a double tap counts once
 		const checkIn = tile.checkIn;
-		pending[tile.key] = { here: !checkIn, saved: false };
+		pending[tile.key] = { here: !checkIn, saved: false, held: true };
+		const started = pending[tile.key];
+		setTimeout(() => {
+			if (pending[tile.key] === started) started.held = false;
+		}, DOUBLE_TAP_MS);
 		try {
 			if (checkIn) {
 				try {
@@ -263,7 +272,7 @@
 <div class="flex h-full w-full flex-col items-center" inert={addingGuest}>
 	<header class="flex h-[22%] w-full flex-col items-center justify-center pt-[1%]">
 		<h1 class="text-size-7 text-center font-black">Any guests today?</h1>
-		<p class="text-size-3 text-center font-semibold">
+		<p class="text-size-3 hidden text-center font-semibold sm:block">
 			Look around the room! Tap each guest who is here.
 		</p>
 	</header>
@@ -279,7 +288,7 @@
 					label={tile.label}
 					picture={tile.picture}
 					here={isHere(tile)}
-					busy={!!waiting(tile)}
+					busy={isSaving(tile)}
 					onclick={() => tap(tile)}
 				/>
 			</div>
@@ -291,11 +300,12 @@
 		{/each}
 	</div>
 
-	<div class="relative flex h-[17%] w-full items-center justify-center">
+	<!-- (the slide's arrows are in the bottom right corner) -->
+	<div class="flex h-[17%] w-full items-center gap-[3%] pr-[11%] pl-[3%]">
 		<button
 			bind:this={newGuestButton}
 			type="button"
-			class="btn preset-filled-primary-500 text-size-3 absolute left-[3%] flex h-[62%] items-center gap-[0.4em] rounded-full border-2 px-[1em] font-bold"
+			class="btn preset-filled-primary-500 text-size-3 flex h-[62%] shrink-0 items-center gap-[0.4em] rounded-full border-2 px-[1em] font-bold"
 			onclick={() => (addingGuest = true)}
 		>
 			<Plus class="size-[1.1em]" aria-hidden="true" strokeWidth={3} />
@@ -303,30 +313,34 @@
 		</button>
 
 		{#if pageCount > 1}
-			<nav class="text-size-2 flex h-[55%] items-center gap-[1em]" aria-label="More guests">
+			<nav
+				class="flex h-[55%] flex-1 items-center justify-center gap-[3%]"
+				aria-label="More guests"
+			>
 				<button
 					type="button"
-					class="btn preset-tonal-surface h-full rounded-full border px-[1em] font-semibold disabled:opacity-40"
+					class="btn preset-tonal-surface text-size-2 h-full rounded-full border px-[1em] font-semibold disabled:opacity-40"
 					disabled={page === 0}
 					onclick={() => turnTo(page - 1)}
 				>
 					← Back
 				</button>
-				<span class="font-semibold">{page + 1} of {pageCount}</span>
+				<span class="text-size-2 shrink-0 font-semibold">{page + 1} of {pageCount}</span>
 				<button
 					type="button"
-					class="btn preset-tonal-primary h-full rounded-full border px-[1em] font-semibold disabled:opacity-40"
+					class="btn preset-tonal-primary text-size-2 h-full rounded-full border px-[1em] font-semibold disabled:opacity-40"
 					disabled={page === pageCount - 1}
 					onclick={() => turnTo(page + 1)}
 				>
 					More guests →
 				</button>
 			</nav>
+		{:else}
+			<!-- (with more pages, the page buttons take its place) -->
+			<p class="text-size-1 ml-auto hidden font-semibold sm:block" aria-live="polite">
+				{here === 0 ? 'No guests checked in' : here === 1 ? '1 guest here' : `${here} guests here`}
+			</p>
 		{/if}
-
-		<p class="text-size-1 absolute right-[11%] font-semibold" aria-live="polite">
-			{here === 0 ? 'No guests checked in' : here === 1 ? '1 guest here' : `${here} guests here`}
-		</p>
 	</div>
 </div>
 

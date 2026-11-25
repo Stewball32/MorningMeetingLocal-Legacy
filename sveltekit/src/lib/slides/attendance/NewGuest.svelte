@@ -160,6 +160,11 @@
 		}
 	};
 
+	// a picture that doesn't load (e.g. PocketBase is down) shows the default one instead
+	const showDefault = (event: Event) => {
+		const img = event.currentTarget as HTMLImageElement;
+		if (!img.src.endsWith(DEFAULT_AVATAR)) img.src = DEFAULT_AVATAR;
+	};
 	const PRONOUNS: [GuestCheckInFields['pronoun'], string][] = [
 		['he', 'He'],
 		['she', 'She'],
@@ -176,7 +181,7 @@
 <!-- covers the whole slide; the backdrop doesn't close it (a slip of the finger would lose the name) -->
 <div
 	class="bg-surface-50/80 absolute inset-0 z-30 flex items-center justify-center backdrop-blur-sm"
-	transition:fade={{ duration: 120 }}
+	in:fade={{ duration: 120 }}
 >
 	<div
 		bind:this={dialog}
@@ -240,6 +245,7 @@
 							class="aspect-square h-[5em] rounded-full object-cover"
 							src={boardTile.picture || DEFAULT_AVATAR}
 							alt=""
+							onerror={showDefault}
 						/>
 						<div class="flex flex-col gap-2">
 							{#if boardTile.checkIn}
@@ -324,6 +330,7 @@
 									src={choice.picture}
 									alt=""
 									draggable={false}
+									onerror={showDefault}
 								/>
 								<span class="text-size-0 line-clamp-1 w-full text-center font-semibold break-all">
 									{choice.label}
@@ -358,6 +365,7 @@
 						class="aspect-square h-full shrink-0 rounded-full border-4 object-cover"
 						src={picked?.picture ?? DEFAULT_AVATAR}
 						alt=""
+						onerror={showDefault}
 					/>
 					<div class="flex min-w-0 flex-col gap-2">
 						<p class="text-size-5 font-black break-words">{name}</p>

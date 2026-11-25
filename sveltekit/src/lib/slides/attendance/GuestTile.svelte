@@ -36,16 +36,22 @@
 	data-guest-tile
 	{onclick}
 >
-	<img
-		class="aspect-square h-[68%] max-w-full shrink-0 rounded-full object-cover"
-		{src}
-		alt=""
-		draggable={false}
-		onerror={() => {
-			if (src !== DEFAULT_AVATAR) failed = src;
-		}}
-	/>
-	<span class="text-size-1 line-clamp-2 w-full text-center leading-tight font-bold break-words">
+	<!-- the picture takes the room the name leaves (a long name gets a second line) -->
+	<span class="flex min-h-0 w-full flex-1 justify-center">
+		<img
+			class="aspect-square h-full max-w-full rounded-full object-cover"
+			{src}
+			alt=""
+			draggable={false}
+			onerror={() => {
+				if (src !== DEFAULT_AVATAR) failed = src;
+			}}
+		/>
+	</span>
+	<span
+		class="text-size-1 line-clamp-2 w-full shrink-0 text-center leading-tight font-bold break-words"
+		data-guest-name
+	>
 		{label}
 	</span>
 	{#if here}
