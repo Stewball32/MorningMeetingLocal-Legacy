@@ -11,7 +11,7 @@ export const CHECK_EVERY_MS = 60_000;
 export const RELOAD_JITTER_MS = 3_000;
 /** Input that could save something: checked for a changed date before any slide sees it. */
 export const GUARDED_EVENTS = ['pointerdown', 'mousedown', 'click', 'keydown'] as const;
-/** While a dialog is open (e.g. Add Guest), check again this often. */
+/** While a dialog is open (e.g. + New guest), check again this often. */
 export const BUSY_RETRY_MS = 5_000;
 
 /** True when the local date (YYYY-MM-DD) is no longer the page's date. */

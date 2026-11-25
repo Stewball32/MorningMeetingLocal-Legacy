@@ -24,7 +24,7 @@ export interface Person extends RecordModel {
 	video_start?: number; // seconds
 	video_end?: number; // seconds
 	avatar?: string; // file name in this record's storage
-	is_guest: boolean; // only offered in the guest list, never on the student/teacher pages
+	is_guest: boolean; // only on the guest board (a picture each), never on the student/teacher pages
 	active: boolean; // false hides the person everywhere on the slides
 	/** 'MM-DD' (no year), shown on the calendar every year while active; '' for none. */
 	birthday?: string;
@@ -49,9 +49,9 @@ export interface PersonDaily extends DailyRecord {
  * (the icons_without_emoji migration). The `for_*` switches say where it is offered.
  */
 export interface IconRecord extends RecordModel {
-	name: string; // shown next to the picture in the Add Guest lists and the Calendar's icon picker
+	name: string; // shown with the picture in + New guest's pictures and the Calendar's icon picker
 	image: string; // file name in this record's storage; '' when it has no picture
-	for_guests: boolean; // offered to one-off guests (Add Guest)
+	for_guests: boolean; // offered to one-off guests (+ New guest, on the guest board)
 	for_calendar: boolean; // offered to calendar observances
 }
 

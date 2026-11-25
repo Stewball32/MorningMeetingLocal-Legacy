@@ -115,7 +115,7 @@ describe('flagMessage', () => {
 
 	it('says where someone now shows up', () => {
 		expect(flagMessage(ms({ is_guest: true }), 'is_guest')).toBe(
-			'Ms. Smith is now a guest: only offered in the guest list.'
+			'Ms. Smith is now a guest: only on the guest board.'
 		);
 		expect(flagMessage(ms({}), 'is_guest')).toBe(
 			'Ms. Smith is no longer a guest and is back on the teacher attendance page.'
@@ -124,10 +124,12 @@ describe('flagMessage', () => {
 		expect(flagMessage(ms({}), 'active')).toMatch(/active again/);
 	});
 
-	it("doesn't promise the guest list for someone inactive", () => {
+	it("doesn't promise the guest board for someone inactive", () => {
 		const message = flagMessage(ms({ is_guest: true, active: false }), 'is_guest');
-		expect(message).not.toMatch(/only offered in the guest list/);
-		expect(message).toMatch(/inactive/);
+		expect(message).not.toMatch(/only on the guest board/);
+		expect(message).toBe(
+			'Ms. Smith is now a guest, but inactive: the guest board only shows them once Active is turned back on.'
+		);
 		expect(flagMessage(ms({ active: false }), 'is_guest')).toBe('Ms. Smith is no longer a guest.');
 	});
 });

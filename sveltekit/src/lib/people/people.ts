@@ -74,8 +74,8 @@ export function flagMessage(
 			: `${name} is now inactive: hidden from the slides, history kept.`;
 	if (person.is_guest)
 		return person.active
-			? `${name} is now a guest: only offered in the guest list.`
-			: `${name} is now a guest, but inactive: the guest list only offers them once Active is turned back on.`;
+			? `${name} is now a guest: only on the guest board.`
+			: `${name} is now a guest, but inactive: the guest board only shows them once Active is turned back on.`;
 	return person.active
 		? `${name} is no longer a guest and is back on the ${person.role} attendance page.`
 		: `${name} is no longer a guest.`;

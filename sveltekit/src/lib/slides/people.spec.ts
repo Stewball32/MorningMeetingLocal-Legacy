@@ -97,7 +97,7 @@ describe('who the attendance pages show', () => {
 		expect(ids(teachersOf(everyone))).toEqual(['lee']);
 	});
 
-	it('offers active regular guests (students or teachers) in the guest list', () => {
+	it('offers active regular guests (students or teachers) on the guest board', () => {
 		expect(ids(guestPeopleOf(everyone))).toEqual(['gma', 'gst']);
 	});
 

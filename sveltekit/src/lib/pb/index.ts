@@ -75,7 +75,7 @@ export const getGuestAvatar = async (id: string): Promise<IconRecord | null> => 
 };
 
 /**
- * Every icon by id, sorted by name. The Add Guest list only offers the ones for guests (see
+ * Every icon by id, sorted by name. + New guest only offers the ones for guests (see
  * guestIconOptions), but earlier check-ins may use any of them. Throws if PocketBase can't be
  * reached.
  */

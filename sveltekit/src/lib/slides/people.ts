@@ -141,7 +141,10 @@ export const guestIconOptions = (
 
 // --- The guest board -------------------------------------------------------------------------
 
-/** What a guest's check-in saves (with the presenter's date): the fields Add Guest saved. */
+/**
+ * What a guest's check-in saves (with the presenter's date): the fields the old Add Guest dialog
+ * saved, so earlier check-ins and new ones read the same.
+ */
 export interface GuestCheckInFields {
 	name: string;
 	pronoun: 'he' | 'she' | '';
