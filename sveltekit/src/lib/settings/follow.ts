@@ -5,6 +5,7 @@ import { watchCollection } from '#lib/pb/live.ts';
 import { findSettings, SettingsMissingError, SETTINGS, soundFileUrl } from '#lib/pb/settings.ts';
 import type { SettingsRecord } from '#lib/pb/types.ts';
 import { appSettings, defaultSettings, type AppSettings } from './app-settings.svelte.ts';
+import { settingsLoad } from './loaded.svelte.ts';
 import { applySettings, SETTINGS_KEY, settingsFromRecord } from './settings.ts';
 
 /** While the live updates can't be set up (PocketBase down), they are tried again this often. */
@@ -20,8 +21,13 @@ const fromRecord = (record: SettingsRecord | null) => settingsFromRecord(record,
  * - When PocketBase can't be reached, `target` keeps what it has: the defaults until the settings
  *   could be loaded once. When the live connection comes back, the settings are loaded again.
  * - Without a settings collection (the migration isn't applied yet), the defaults stay.
+ * - `load.done` (settingsLoad) is set once the first load is done or has failed, or a change came
+ *   in: the calendar waits for it.
  */
-export function followSettings(target: AppSettings = appSettings): () => void {
+export function followSettings(
+	target: AppSettings = appSettings,
+	load: { done: boolean } = settingsLoad
+): () => void {
 	let stopped = false;
 	/** Counts loads and live events: a load only counts when nothing newer came in meanwhile. */
 	let latest = 0;
@@ -38,12 +44,14 @@ export function followSettings(target: AppSettings = appSettings): () => void {
 			if (error instanceof SettingsMissingError) console.warn(error.message);
 			else console.error("Couldn't load the settings; the slides keep the ones they have", error);
 		}
+		if (!stopped && !load.done) load.done = true;
 	};
 
 	const onChange = (event: RecordSubscription<SettingsRecord>) => {
 		if (stopped || event.record.key !== SETTINGS_KEY) return;
 		latest++; // a load still on its way is older than this
 		applySettings(target, event.action === 'delete' ? defaultSettings() : fromRecord(event.record));
+		if (!load.done) load.done = true;
 	};
 
 	const watch = () => {

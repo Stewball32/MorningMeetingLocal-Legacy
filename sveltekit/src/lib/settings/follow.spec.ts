@@ -191,6 +191,44 @@ describe('followSettings', () => {
 		expect(target.weekStartsOn).toBe('sunday');
 	});
 
+	it('says when the first load is done, so the calendar can wait for the week start', async () => {
+		let resolve: (value: SettingsRecord | null) => void = () => {};
+		answers = [() => new Promise((r) => (resolve = r))];
+		const target = defaultSettings();
+		const load = { done: false };
+		const stop = followSettings(target, load);
+		await vi.advanceTimersByTimeAsync(100);
+		expect(load.done).toBe(false);
+		resolve(record({ week_start: 'monday' }));
+		await vi.advanceTimersByTimeAsync(0);
+		// done once appSettings has the class's week start
+		expect(load).toEqual({ done: true });
+		expect(target.weekStartsOn).toBe('monday');
+		stop();
+	});
+
+	it('says the first load is done when it failed too (the defaults stay), or a change came first', async () => {
+		answers = [offline];
+		watchFails = true;
+		const failed = { done: false };
+		const stopFailed = followSettings(defaultSettings(), failed);
+		await vi.advanceTimersByTimeAsync(0);
+		expect(failed.done).toBe(true);
+		stopFailed();
+
+		watchFails = false;
+		answers = [() => new Promise(() => {})]; // never answers
+		const live = { done: false };
+		const target = defaultSettings();
+		const stopLive = followSettings(target, live);
+		await vi.advanceTimersByTimeAsync(0);
+		expect(live.done).toBe(false);
+		watches[0].watch.onChange({ action: 'update', record: record({ week_start: 'monday' }) });
+		expect(live.done).toBe(true);
+		expect(target.weekStartsOn).toBe('monday');
+		stopLive();
+	});
+
 	it('stops trying again once it is stopped', async () => {
 		watchFails = true;
 		const stop = followSettings(defaultSettings());
