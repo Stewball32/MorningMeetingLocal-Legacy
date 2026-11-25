@@ -18,7 +18,13 @@
 <script lang="ts">
 	import { getCurrentISOString } from '#lib';
 	import type { IconRecord, Person } from '#lib/pb/types.ts';
-	import { createGuestDaily, deleteGuestDaily, isNotFound, pb } from '#lib/pb/index.ts';
+	import {
+		createGuestDaily,
+		deleteGuestDaily,
+		isNotFound,
+		listGuestDailies,
+		pb
+	} from '#lib/pb/index.ts';
 	import { dayChanged } from '#lib/present/dayWatch.ts';
 	import { clearSaveError, saveStatus } from '#lib/present/saveStatus.svelte.ts';
 	import {
@@ -80,11 +86,10 @@
 		loadingEarlier = true;
 		const range = guestHistoryRange(day);
 		try {
-			const guests = await pb.collection('guest_dailies').getFullList<GuestDaily>({
-				filter: pb.filter('date >= {:after} && date <= {:before}', range),
-				sort: '-date,-created',
-				requestKey: null
-			});
+			const guests = await listGuestDailies(
+				pb.filter('date >= {:after} && date <= {:before}', range),
+				'-date,-created'
+			);
 			earlier = guests;
 			earlierCache = { date: day, guests };
 			earlierFailed = false;
@@ -125,7 +130,8 @@
 	 * Taps on their way, by tile: what the tile will show once it is saved (`here`). More taps on
 	 * that tile are ignored until the board shows it, and for 0.4 seconds at least: a double tap
 	 * (or a child's quick taps) checks a guest in once and never takes it straight back. A few
-	 * seconds at most, if the board never shows it.
+	 * seconds at most, if the board never shows it; a save that gets no answer gives up after 15
+	 * seconds (see #lib/pb/index.ts), and the tile then shows what it was, with the problem said.
 	 */
 	let pending: Record<string, { here: boolean; saved: boolean; held: boolean }> = $state({});
 	const DOUBLE_TAP_MS = 400;
@@ -182,13 +188,12 @@
 		// A one-off guest without an icon: another screen may have tapped them at the same moment.
 		// Both screens keep the older check-in (see olderTwin), so they are checked in once.
 		try {
-			const same = await pb.collection('guest_dailies').getFullList<GuestDaily>({
-				filter: pb.filter("date = {:date} && name = {:name} && avatar = '' && person = ''", {
+			const same = await listGuestDailies(
+				pb.filter("date = {:date} && name = {:name} && avatar = '' && person = ''", {
 					date: record.date,
 					name: record.name
-				}),
-				requestKey: null
-			});
+				})
+			);
 			const older = olderTwin(record, same);
 			if (!older) return record;
 			await deleteGuestDaily(record);

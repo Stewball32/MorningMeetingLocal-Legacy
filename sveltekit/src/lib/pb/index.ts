@@ -26,8 +26,13 @@ export const getPbImageUrl = (collectionId: string, recordId: string, fileId: st
 const PEOPLE_DAILIES = 'people_dailies';
 /** The presenter's state for a day (slide, pages, answers): one record per date. */
 const CLASS_DAILIES = 'class_dailies';
+/** The guests' check-ins: one record per guest and date. */
+const GUEST_DAILIES = 'guest_dailies';
 
-/** Saves give up after this long, so a request that never gets an answer ends as an error. */
+/**
+ * Saves give up after this long, so a request that never gets an answer ends as an error (and the
+ * presenter says it), instead of leaving a button waiting forever. So do the guest board's lookups.
+ */
 const WRITE_TIMEOUT_MS = 15_000;
 const writeOptions = () => ({ requestKey: null, signal: AbortSignal.timeout(WRITE_TIMEOUT_MS) });
 
@@ -296,8 +301,7 @@ export const createGuestDaily = async (daily: Partial<GuestDaily>) => {
 	daily = { ...daily, date: dateString };
 
 	try {
-		const record = (await pb.collection('guest_dailies').create(daily)) as GuestDaily;
-		return record;
+		return await pb.collection(GUEST_DAILIES).create<GuestDaily>(daily, writeOptions());
 	} catch (error) {
 		throw new Error(`Error creating guest daily: ${error}`, { cause: error });
 	}
@@ -325,11 +329,24 @@ export const updateGuestDaily = async (daily: Partial<GuestDaily>) => {
 	}
 };
 
+/**
+ * Deletes a guest check-in. Throws if that fails, with PocketBase's error as the cause (a 404:
+ * it was already deleted, e.g. on another screen).
+ */
 export const deleteGuestDaily = async (daily: GuestDaily) => {
 	try {
-		const record = await pb.collection('guest_dailies').delete(daily.id);
-		return record;
+		return await pb.collection(GUEST_DAILIES).delete(daily.id, writeOptions());
 	} catch (error) {
 		throw Error(`Error deleting guest daily: ${error}`, { cause: error });
 	}
 };
+
+/**
+ * The guest check-ins that match a filter (e.g. `pb.filter('date = {:date}', { date })`), sorted
+ * by `sort` if given. Gives up like a save (the guest board waits on it). Throws if PocketBase
+ * can't be reached.
+ */
+export const listGuestDailies = async (filter: string, sort?: string) =>
+	await pb
+		.collection(GUEST_DAILIES)
+		.getFullList<GuestDaily>({ filter, ...(sort && { sort }), ...writeOptions() });
