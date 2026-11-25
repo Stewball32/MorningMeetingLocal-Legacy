@@ -15,4 +15,19 @@ Object.defineProperty(window, 'matchMedia', {
 	}))
 });
 
+// jsdom has no Web Animations: Svelte's transitions (e.g. a dialog's fade) finish at once
+if (!Element.prototype.animate) {
+	Element.prototype.animate = function () {
+		const animation = {
+			onfinish: null as (() => void) | null,
+			cancel: () => {},
+			finish: () => {},
+			currentTime: 0,
+			playState: 'finished'
+		};
+		queueMicrotask(() => animation.onfinish?.());
+		return animation as unknown as Animation;
+	};
+}
+
 // add more mocks here if you need them

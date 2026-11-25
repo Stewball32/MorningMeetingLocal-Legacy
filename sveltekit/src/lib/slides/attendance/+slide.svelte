@@ -153,6 +153,9 @@
 
 	// the saved place is the screen's name, so a later change of the order can't misread it
 	const goTo = (next: AttendanceScreen) => {
+		// + New guest belongs to the board: it is gone with it, and doesn't open again by itself
+		// when the board comes back
+		if (next !== 'guests') addingGuest = false;
 		screen = next;
 		updateClassDailySlide('attendance', { screen: next });
 	};
@@ -169,8 +172,9 @@
 			if (waitingForBoard) return;
 			waitingForBoard = true;
 			const ok = await board.settled().finally(() => (waitingForBoard = false));
-			// a tap that failed meanwhile: stay, with its problem shown (or ← was pressed)
-			if (!ok || shownScreen !== 'guests') return;
+			// a tap that failed meanwhile: stay, with its problem shown; + New guest was opened
+			// meanwhile: stay, so what is typed in it isn't lost (or ← was pressed)
+			if (!ok || addingGuest || shownScreen !== 'guests') return;
 		}
 		const next = nextScreen(shownScreen, hasGuests);
 		if (next) goTo(next);

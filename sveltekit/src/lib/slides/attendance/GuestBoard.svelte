@@ -253,17 +253,21 @@
 		});
 	const SETTLED_MS = 3000;
 
+	/** times + New guest was opened (see settled) */
+	let opened = 0;
+
 	/**
 	 * Resolves once every tap on its way shows on the board (saved, and back from PocketBase), or
 	 * after a few seconds: → right after a tap then knows that a guest is here, and goes to
 	 * Welcome. Resolves to false if one of them failed meanwhile (the board then stays, with the
-	 * problem shown).
+	 * problem shown), or if + New guest was opened meanwhile (→ would lose what is typed in it).
 	 */
 	export const settled = async () => {
 		const failed = failures;
+		const opens = opened;
 		const until = Date.now() + SETTLED_MS;
 		while (onItsWay() && Date.now() < until) await new Promise((done) => setTimeout(done, 30));
-		return failures === failed;
+		return failures === failed && opened === opens;
 	};
 
 	// --- + New guest ------------------------------------------------------------------------------
@@ -290,6 +294,11 @@
 		const error = await tap(tile, false, dialogDay());
 		if (!error) turnTo(boardPageOf(tiles, tile.key) ?? page);
 		return error;
+	};
+
+	const openNewGuest = () => {
+		opened++;
+		addingGuest = true;
 	};
 
 	const closeNewGuest = () => {
@@ -374,7 +383,7 @@
 			bind:this={newGuestButton}
 			type="button"
 			class="btn preset-filled-primary-500 text-size-3 flex h-[62%] shrink-0 items-center gap-[0.4em] rounded-full border-2 px-[1em] font-bold"
-			onclick={() => (addingGuest = true)}
+			onclick={openNewGuest}
 		>
 			<Plus class="size-[1.1em]" aria-hidden="true" strokeWidth={3} />
 			New guest
