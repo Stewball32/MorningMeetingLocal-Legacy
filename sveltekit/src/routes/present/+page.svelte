@@ -26,6 +26,7 @@
 	import { isUnreachable } from '#lib/present/saveError.ts';
 	import { clearSaveError, reportSaveError, saveStatus } from '#lib/present/saveStatus.svelte.ts';
 	import { Subscriptions } from '#lib/present/subscriptions.ts';
+	import { followSettings } from '#lib/settings/follow.ts';
 	import Attendance from '#lib/slides/attendance/+slide.svelte';
 	import Calendar from '#lib/slides/calendar/+slide.svelte';
 
@@ -205,8 +206,11 @@
 		if (!sync.current.id) sync.flush();
 
 		const stopWatchingDay = watchDay({ pageDate: todayISOString });
+		// the Settings page's welcome video, week start and sounds, live
+		const stopFollowingSettings = followSettings();
 		return () => {
 			stopWatchingDay();
+			stopFollowingSettings();
 			// sounds multiply if not removed (mainly in dev mode)
 			subscriptions.stop();
 		};
