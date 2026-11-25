@@ -29,6 +29,7 @@
 		guestBoardError,
 		guestBoardTiles,
 		guestHistoryRange,
+		olderTwin,
 		rememberGuests,
 		type GuestCheckInFields,
 		type GuestTile as Tile
@@ -167,16 +168,37 @@
 	const dialogDay = () => (dayChanged(day) ? getCurrentISOString() : day);
 
 	/**
-	 * Saves a check-in (for the presenter's day, unless told another one); resolves to the new
-	 * record.
+	 * Saves a check-in (for the presenter's day, unless told another one); resolves to the record
+	 * that stands for it.
 	 */
-	const save = (fields: GuestCheckInFields, date = day) =>
-		createGuestDaily({
+	const save = async (fields: GuestCheckInFields, date = day) => {
+		const record = await createGuestDaily({
 			...fields,
 			// a regular guest's check-in links to them; a one-off guest's has no person
 			person: fields.person || undefined,
 			date
 		});
+		if (record.avatar || record.person) return record; // the database allows one of those a day
+		// A one-off guest without an icon: another screen may have tapped them at the same moment.
+		// Both screens keep the older check-in (see olderTwin), so they are checked in once.
+		try {
+			const same = await pb.collection('guest_dailies').getFullList<GuestDaily>({
+				filter: pb.filter("date = {:date} && name = {:name} && avatar = '' && person = ''", {
+					date: record.date,
+					name: record.name
+				}),
+				requestKey: null
+			});
+			const older = olderTwin(record, same);
+			if (!older) return record;
+			await deleteGuestDaily(record);
+			return older;
+		} catch (error) {
+			// (then they are checked in twice, which a tap on one of them undoes)
+			console.error("Couldn't check for a second check-in:", error);
+			return record;
+		}
+	};
 
 	/** taps whose save failed so far (see settled) */
 	let failures = 0;

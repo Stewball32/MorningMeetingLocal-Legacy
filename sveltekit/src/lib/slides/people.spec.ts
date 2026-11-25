@@ -24,6 +24,7 @@ import {
 	inCheckInOrder,
 	isPerson,
 	lastIconOf,
+	olderTwin,
 	rememberGuests,
 	samePictureProblem,
 	SMALL_PICTURE,
@@ -788,6 +789,42 @@ describe('samePictureProblem', () => {
 		expect(samePictureProblem('Mom', 'cat', tiles)).toBeUndefined();
 		expect(samePictureProblem('Abuela', '', tiles)).toBeUndefined();
 		expect(samePictureProblem('Aunt May', 'cat', tiles)).toBeUndefined();
+	});
+});
+
+describe('olderTwin', () => {
+	const at = (ms: number, id: string, extra: Partial<GuestDaily> = {}) =>
+		guest(id, 'Mom', {
+			date: '2026-11-24',
+			created: `2026-11-24 08:00:00.${String(ms).padStart(3, '0')}Z`,
+			...extra
+		});
+
+	it('keeps the check-in saved first when another screen saved the same guest too', () => {
+		const mine = at(20, 'b');
+		const theirs = at(10, 'z');
+		expect(olderTwin(mine, [mine, theirs])).toBe(theirs);
+		expect(olderTwin(theirs, [mine, theirs])).toBeUndefined();
+	});
+
+	it('breaks a tie by the id, so both screens keep the same one', () => {
+		const [a, b] = [at(10, 'a'), at(10, 'b')];
+		expect(olderTwin(b, [a, b])).toBe(a);
+		expect(olderTwin(a, [a, b])).toBeUndefined();
+	});
+
+	it('only counts the same day, name, and no icon or person', () => {
+		const mine = at(50, 'm');
+		const others = [
+			at(1, 'x', { date: '2026-11-23' }),
+			at(2, 'y', { name: 'mom' }),
+			at(3, 'w', { avatar: 'cat' }),
+			at(4, 'v', { person: 'gma' })
+		];
+		expect(olderTwin(mine, others)).toBeUndefined();
+		expect(olderTwin(at(60, 'n', { avatar: 'cat' }), [at(1, 'o', { avatar: 'cat' })])).toBe(
+			undefined
+		);
 	});
 });
 

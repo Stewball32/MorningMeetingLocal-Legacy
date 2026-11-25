@@ -438,6 +438,28 @@ export const samePictureProblem = (
 		: `The other ${other.label} has the plain picture too. Tap ← Back and add something to the name (like “${cleanGuestName(name)} B.”), so the two can be told apart.`;
 };
 
+/**
+ * The check-in to keep instead of `record` (one just saved for a one-off guest without an icon),
+ * if one of `others` is the same: the same day, name, and no icon or person, saved before it (or
+ * at the same moment, with a smaller id). Two screens that tap such a guest at the same moment
+ * both save one (the database only stops that for guests with an icon); each then keeps the
+ * oldest, so only one is left.
+ */
+export const olderTwin = (
+	record: GuestDaily,
+	others: readonly GuestDaily[]
+): GuestDaily | undefined => {
+	if (record.avatar || record.person) return undefined;
+	let first = record;
+	for (const other of others) {
+		if (other.id === record.id || other.avatar || other.person) continue;
+		if (other.date !== record.date || other.name !== record.name) continue;
+		const [a, b] = [other.created ?? '', first.created ?? ''];
+		if (a < b || (a === b && other.id < first.id)) first = other;
+	}
+	return first === record ? undefined : first;
+};
+
 type FieldErrors = Record<string, { code?: string } | undefined>;
 
 /**
