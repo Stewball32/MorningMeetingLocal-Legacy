@@ -4,6 +4,7 @@
 	import Images from '@lucide/svelte/icons/images';
 	import Presentation from '@lucide/svelte/icons/presentation';
 	import RefreshCw from '@lucide/svelte/icons/refresh-cw';
+	import SettingsIcon from '@lucide/svelte/icons/settings';
 	import Users from '@lucide/svelte/icons/users';
 	import WifiOff from '@lucide/svelte/icons/wifi-off';
 	import { onMount } from 'svelte';
@@ -23,7 +24,9 @@
 	import { getActiveObservances, observancesForMonth } from '#lib/pb/calendar.ts';
 	import { pb } from '#lib/pb/index.ts';
 	import { POCKETBASE_URL } from '#lib/pb/requests.ts';
+	import { findSettings, soundFileUrl } from '#lib/pb/settings.ts';
 	import type { IconRecord, Person } from '#lib/pb/types.ts';
+	import { settingsFromRecord, settingsSummary } from '#lib/settings/settings.ts';
 
 	// --- Live summaries ----------------------------------------------------------------------
 	// Each tile works as a plain link whatever happens here; a summary that can't be loaded just
@@ -51,6 +54,12 @@
 			.collection('icons')
 			.getFullList<IconRecord>({ fields: 'id,for_guests,for_calendar', ...readOptions() });
 		return iconsSummary(icons);
+	}
+
+	/** What the slides use: the saved settings, or the defaults when there is no record. */
+	async function describeSettings(): Promise<string> {
+		const record = await findSettings(timeout());
+		return settingsSummary(settingsFromRecord(record, soundFileUrl));
 	}
 
 	interface CalendarSummary {
@@ -88,8 +97,11 @@
 	let people = $state<Summary<string>>({ state: 'loading' });
 	let icons = $state<Summary<string>>({ state: 'loading' });
 	let calendar = $state<Summary<CalendarSummary>>({ state: 'loading' });
+	let settings = $state<Summary<string>>({ state: 'loading' });
 	const offline = $derived(
-		[people, icons, calendar].some((summary) => summary.state === 'failed' && summary.offline)
+		[people, icons, calendar, settings].some(
+			(summary) => summary.state === 'failed' && summary.offline
+		)
 	);
 
 	async function summarize<T>(what: string, get: () => Promise<T>, set: (s: Summary<T>) => void) {
@@ -112,7 +124,8 @@
 		await Promise.all([
 			summarize('people', countPeople, (s) => (people = s)),
 			summarize('icons', countIcons, (s) => (icons = s)),
-			summarize('calendar', nextObservances, (s) => (calendar = s))
+			summarize('calendar', nextObservances, (s) => (calendar = s)),
+			summarize('settings', describeSettings, (s) => (settings = s))
 		]);
 		loading = false;
 	}
@@ -133,16 +146,17 @@
 
 	// --- Tiles -------------------------------------------------------------------------------
 
-	type EditorPath = 'people' | 'icons' | 'calendar';
+	type EditorPath = 'people' | 'icons' | 'calendar' | 'settings';
 	const EDITOR_ROUTES = {
 		people: '/(editor)/people',
 		icons: '/(editor)/icons',
-		calendar: '/(editor)/calendar'
+		calendar: '/(editor)/calendar',
+		settings: '/(editor)/settings'
 	} as const;
 	const editorHref = (path: EditorPath) => resolve(EDITOR_ROUTES[path]);
 
 	interface Tile {
-		key: 'people' | 'icons' | 'calendar';
+		key: EditorPath;
 		title: string;
 		icon: typeof Users;
 		summary: Summary<string> | Summary<CalendarSummary>;
@@ -150,8 +164,17 @@
 	const tiles: Tile[] = $derived([
 		{ key: 'people', title: 'People', icon: Users, summary: people },
 		{ key: 'icons', title: 'Icons', icon: Images, summary: icons },
-		{ key: 'calendar', title: 'Calendar Observances', icon: CalendarDays, summary: calendar }
+		{ key: 'calendar', title: 'Calendar Observances', icon: CalendarDays, summary: calendar },
+		{ key: 'settings', title: 'Settings', icon: SettingsIcon, summary: settings }
 	]);
+	/**
+	 * The calendar tile lists days: on two columns it gets a row of its own, and on three it takes
+	 * the right column next to the other three (Settings under People and Icons).
+	 */
+	const TILE_CLASS: Partial<Record<EditorPath, string>> = {
+		calendar: 'md:max-lg:col-span-2 lg:row-span-2',
+		settings: 'md:col-span-2'
+	};
 	const BADGE_CLASS = {
 		none: 'preset-filled-error-500',
 		short: 'preset-filled-warning-500',
@@ -210,8 +233,7 @@
 			<ul class="grid gap-3 md:grid-cols-2 lg:grid-cols-[1fr_1fr_1.6fr]">
 				{#each tiles as tile (tile.key)}
 					{@const Icon = tile.icon}
-					<!-- The calendar tile lists days: on two columns it gets a row of its own. -->
-					<li class={tile.key === 'calendar' ? 'md:max-lg:col-span-2' : ''}>
+					<li class={TILE_CLASS[tile.key] ?? ''}>
 						<a
 							href={editorHref(tile.key)}
 							class="card preset-tonal-primary hover:preset-filled-primary-500 flex h-full flex-col gap-2 p-4 transition-colors"
