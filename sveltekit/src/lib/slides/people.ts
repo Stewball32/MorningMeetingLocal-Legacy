@@ -155,7 +155,8 @@ export interface GuestCheckInFields {
 export interface GuestTile {
 	/**
 	 * Stays the same while the board changes: 'person:<id>' for a regular guest, 'visitor:<name>'
-	 * for a one-off guest (earlier or today), 'checkin:<id>' for another of today's check-ins.
+	 * for a one-off guest (earlier or today), 'visitor+<icon id>:<name>' for another one-off guest
+	 * with that name (and another picture), 'checkin:<id>' for another of today's check-ins.
 	 */
 	key: string;
 	kind: 'regular' | 'visitor';
@@ -202,12 +203,18 @@ export interface GuestBoardInput {
  *
  * 1. the regular guests (active is_guest people): their own picture, else the icon of their
  *    latest check-in, else the default avatar;
- * 2. the one-off guests, each name once: today's new ones (in the order they came), then the
- *    earlier ones, the most recent first, with the icon of their latest visit. Check-ins of
+ * 2. the one-off guests, each name once: today's new ones (as they came first today, in that
+ *    order), then the earlier ones, the most recent first, as they came last. Check-ins of
  *    people (regular guests now, or no longer guests) are left out, and so are the names of
- *    regular guests. Checking a guest in or out never moves a picture;
- * 3. today's other check-ins that no picture stands for (e.g. a second one-off guest with the
- *    same name).
+ *    regular guests;
+ * 3. the other one-off guests seen today with one of those names and another picture (e.g. a
+ *    second Mom), in the order they came; they stay when they are taken back, like 2.;
+ * 4. today's other check-ins that no picture stands for (e.g. a one-off guest with a regular
+ *    guest's name, or the same name and picture twice).
+ *
+ * A one-off guest is told apart by their name and picture (+ New guest doesn't give two guests
+ * with the same name the same picture): a check-in is on the picture with its name and icon, so
+ * checking one guest in or out never moves another one's check-in, nor a picture.
  *
  * Every check-in of today has exactly one picture, and each picture at most one check-in: a tap
  * on a guest who is here removes that check-in, and a tap on one who isn't saves `fields`.
@@ -245,48 +252,55 @@ export const guestBoardTiles = ({
 	const regularNames = new Set(regular.map((tile) => tile.label));
 	const isVisitor = (guest: GuestDaily) =>
 		!(guest.person && peopleById.has(guest.person)) && !regularNames.has(guest.name);
-	// each name's latest visit (today's too): a tap checks them in as they were then
-	const latest = new Map<string, GuestDaily>();
-	for (const guest of newestFirst([...seenToday, ...history]))
-		if (isVisitor(guest) && !latest.has(guest.name)) latest.set(guest.name, guest);
-	// The order only depends on the earlier visits, so a tap never moves a picture: today's new
-	// guests first (in the order they came), then the earlier visitors, the most recent first.
-	const earlierNames = newestFirst(history)
-		.filter(isVisitor)
-		.map((guest) => guest.name);
-	const order = new Set([
-		...oldestFirst(seenToday)
-			.filter((guest) => isVisitor(guest) && !earlierNames.includes(guest.name))
-			.map((guest) => guest.name),
-		...earlierNames
-	]);
-	const visitors = new Map<string, GuestTile>();
-	for (const name of order) {
-		const guest = latest.get(name)!;
-		const icon = icons.get(guest.avatar);
-		visitors.set(name, {
-			key: `visitor:${name}`,
-			kind: 'visitor',
-			label: name,
-			picture: guestPictureUrl(undefined, icon),
-			fields: {
-				name,
-				pronoun: pronounOf(guest),
-				avatar: icon ? icon.id : '',
-				person: ''
-			}
-		});
-	}
+	// the icon a one-off guest has on the board ('' when they have none, or it was deleted)
+	const avatarOf = (guest: GuestDaily) => (icons.has(guest.avatar) ? guest.avatar : '');
+	// a one-off guest's name and picture (an icon id has no ':')
+	const identityOf = (guest: GuestDaily) => `${avatarOf(guest)}:${guest.name}`;
+	const visitorTile = (key: string, guest: GuestDaily): GuestTile => ({
+		key,
+		kind: 'visitor',
+		label: guest.name,
+		picture: guestPictureUrl(undefined, icons.get(avatarOf(guest))),
+		// a tap checks them in as they came
+		fields: { name: guest.name, pronoun: pronounOf(guest), avatar: avatarOf(guest), person: '' }
+	});
+
+	// each earlier visitor's latest visit, the most recent first
+	const earlier = new Map<string, GuestDaily>();
+	for (const guest of newestFirst(history))
+		if (isVisitor(guest) && !earlier.has(guest.name)) earlier.set(guest.name, guest);
+	// today's one-off guests this screen has seen (taken back too) and those here now (their
+	// latest version), in the order they came
+	const seenById = new Map(seenToday.map((guest) => [guest.id, guest]));
+	for (const guest of today) seenById.set(guest.id, guest);
+	const todays = oldestFirst([...seenById.values()]).filter(isVisitor);
+	// each name new today, as it came first
+	const newToday = new Map<string, GuestDaily>();
+	for (const guest of todays)
+		if (!earlier.has(guest.name) && !newToday.has(guest.name)) newToday.set(guest.name, guest);
+	// The order only depends on the visits, never on who is here, so a tap never moves a picture:
+	// today's new names (in the order they came), the earlier visitors (the most recent first),
+	// then the other guests with one of those names (another picture), in the order they came.
+	const visitors: GuestTile[] = [];
+	const byIdentity = new Map<string, GuestTile>();
+	const addVisitor = (key: string, guest: GuestDaily) => {
+		const tile = visitorTile(key, guest);
+		visitors.push(tile);
+		byIdentity.set(identityOf(guest), tile);
+	};
+	for (const [name, guest] of [...newToday, ...earlier]) addVisitor(`visitor:${name}`, guest);
+	for (const guest of todays)
+		if (!byIdentity.has(identityOf(guest))) addVisitor(`visitor+${identityOf(guest)}`, guest);
 
 	const others: GuestTile[] = [];
 	for (const guest of oldestFirst(today)) {
 		if (shown.has(guest.id)) continue;
 		const person = guest.person ? peopleById.get(guest.person) : undefined;
 		const picture = guestPictureUrl(person, icons.get(guest.avatar));
-		const tile = person ? undefined : visitors.get(guest.name);
+		// (the same name and picture twice: the oldest one is on the picture, the rest below)
+		const tile = isVisitor(guest) ? byIdentity.get(identityOf(guest)) : undefined;
 		if (tile && !tile.checkIn) {
 			tile.checkIn = guest;
-			tile.picture = picture;
 			continue;
 		}
 		others.push({
@@ -304,8 +318,8 @@ export const guestBoardTiles = ({
 			}
 		});
 	}
-	// (the others last: a second guest of the same name doesn't move the pictures there are)
-	return [...regular, ...visitors.values(), ...others];
+	// (the others last: they don't move the pictures there are)
+	return [...regular, ...visitors, ...others];
 };
 
 /**
@@ -399,8 +413,29 @@ export const checkNewGuestName = (text: string, tiles: readonly GuestTile[]): Ne
 				: `${regular.label} already has a picture on the board, so there's no need to add them.`,
 			tile: regular
 		};
-	const visitor = tiles.find((tile) => tile.kind === 'visitor' && sameName(tile.label, name));
-	return { ok: true, name, visitor };
+	// a one-off guest with that name: the first one who isn't here, if there is one (the same
+	// person, checked in with a tap?)
+	const visitors = tiles.filter((tile) => tile.kind === 'visitor' && sameName(tile.label, name));
+	return { ok: true, name, visitor: visitors.find((tile) => !tile.checkIn) ?? visitors[0] };
+};
+
+/**
+ * What is wrong with giving a new guest this picture (`avatar`: an icon id, or '' for the plain
+ * one), if anything: a guest with the same name has it on the board. Two guests with the same name
+ * need different pictures, so the board (and a tap) can tell them apart.
+ */
+export const samePictureProblem = (
+	name: string,
+	avatar: string,
+	tiles: readonly GuestTile[]
+): string | undefined => {
+	const other = tiles.find(
+		(tile) => tile.kind === 'visitor' && sameName(tile.label, name) && tile.fields.avatar === avatar
+	);
+	if (!other) return undefined;
+	return avatar
+		? `The other ${other.label} has this picture. Please pick a different one, so the two can be told apart.`
+		: `The other ${other.label} has the plain picture too. Tap ← Back and add something to the name (like “${cleanGuestName(name)} B.”), so the two can be told apart.`;
 };
 
 type FieldErrors = Record<string, { code?: string } | undefined>;
@@ -449,6 +484,12 @@ export const guestBoardError = (
 	}
 	if (action === 'remove') return `Couldn't remove ${name}. Please try again.`;
 	const fields = fieldErrors(error);
+	// (+ New guest saves a one-off guest: the database only allows the same name and icon once)
+	if (
+		action === 'add' &&
+		Object.values(fields).some((field) => field?.code === 'validation_not_unique')
+	)
+		return `${name} with this picture is already checked in today. If this is someone else, tap ← Back and pick a different picture.`;
 	if (action === 'checkIn' && fields.avatar?.code === 'validation_missing_rel_records')
 		return `${name}'s picture was just deleted on the Icons page. Tap ${name} again to check them in with the plain picture.`;
 	const message = guestCheckInError(name, error);

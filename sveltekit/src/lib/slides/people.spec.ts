@@ -25,6 +25,7 @@ import {
 	isPerson,
 	lastIconOf,
 	rememberGuests,
+	samePictureProblem,
 	SMALL_PICTURE,
 	studentsOf,
 	teachersOf,
@@ -417,15 +418,15 @@ describe('guestBoardTiles', () => {
 		const history = [guest('h1', 'Visitor', { date: '2026-11-02', avatar: 'cat' })];
 		const today = [
 			guest('t1', 'Gus', { person: 'gst', avatar: 'owl', date: '2026-11-24' }),
-			guest('t2', 'Visitor', { avatar: 'dog', date: '2026-11-24' })
+			guest('t2', 'Visitor', { avatar: 'cat', date: '2026-11-24' })
 		];
 		const tiles = board({ history, today });
 		expect(here(tiles)).toEqual(['person:gst=t1', 'visitor:Visitor=t2']);
 		expect(tiles[1].picture).toBe(full('pbc_icons', 'owl', 'owl.png'));
-		expect(tiles[2].picture).toBe(full('pbc_icons', 'dog', 'dog.png'));
+		expect(tiles[2].picture).toBe(full('pbc_icons', 'cat', 'cat.png'));
 	});
 
-	it('gives every check-in of today one picture, even a second guest with the same name', () => {
+	it('gives a second guest with the same name a picture of their own', () => {
 		const today = [
 			guest('t2', 'Mom', { avatar: 'dog', created: '2026-11-24 09:00:00.000Z' }),
 			guest('t1', 'Mom', { avatar: 'cat', created: '2026-11-24 08:00:00.000Z' }),
@@ -433,10 +434,65 @@ describe('guestBoardTiles', () => {
 		];
 		const history = [guest('h1', 'Mom', { avatar: 'cat', date: '2026-11-02' })];
 		const tiles = board({ guestPeople: [], history, today });
-		// (this screen hasn't seen them yet: today's others come last)
-		expect(keys(tiles)).toEqual(['visitor:Mom', 'checkin:t2', 'checkin:t3']);
-		expect(here(tiles)).toEqual(['visitor:Mom=t1', 'checkin:t2=t2', 'checkin:t3=t3']);
-		expect(tiles[1].fields).toEqual({ name: 'Mom', pronoun: '', avatar: 'dog', person: '' });
+		// (a second Mom after the pictures there are)
+		expect(keys(tiles)).toEqual(['visitor:New Friend', 'visitor:Mom', 'visitor+dog:Mom']);
+		expect(here(tiles)).toEqual(['visitor:New Friend=t3', 'visitor:Mom=t1', 'visitor+dog:Mom=t2']);
+		expect(tiles[2].picture).toBe(full('pbc_icons', 'dog', 'dog.png'));
+		expect(tiles[2].fields).toEqual({ name: 'Mom', pronoun: '', avatar: 'dog', person: '' });
+	});
+
+	it('gives someone new with the name of an earlier visitor a picture of their own', () => {
+		// "No, someone new": the earlier Abuela keeps her picture, and isn't here
+		const history = [guest('h1', 'Abuela', { avatar: 'cat', date: '2026-11-18' })];
+		const today = [guest('t1', 'Abuela', { avatar: 'dog', date: '2026-11-24' })];
+		const tiles = board({ guestPeople: [], history, seenToday: today, today });
+		expect(keys(tiles)).toEqual(['visitor:Abuela', 'visitor+dog:Abuela']);
+		expect(here(tiles)).toEqual(['visitor+dog:Abuela=t1']);
+		expect(tiles[0].picture).toBe(full('pbc_icons', 'cat', 'cat.png'));
+		expect(tiles[0].fields.avatar).toBe('cat');
+		// a tap on the earlier Abuela checks her in as she came last time: then both are here
+		const again = guest('t2', 'Abuela', { avatar: 'cat', date: '2026-11-24' });
+		const both = board({ guestPeople: [], history, seenToday: today, today: [...today, again] });
+		expect(here(both)).toEqual(['visitor:Abuela=t2', 'visitor+dog:Abuela=t1']);
+	});
+
+	it('keeps each of two guests with the same name on their picture when one is taken back', () => {
+		const at = (hour: number) => `2026-11-24 0${hour}:00:00.000Z`;
+		for (const history of [[guest('h1', 'Mom', { avatar: 'cat', date: '2026-11-10' })], []]) {
+			const first = guest('t1', 'Mom', { avatar: 'cat', created: at(8) });
+			const second = guest('t2', 'Mom', { avatar: 'dog', created: at(9) });
+			const seenToday = rememberGuests([], [first, second]);
+			const tiles = (today: GuestDaily[]) => board({ guestPeople: [], history, seenToday, today });
+			const before = tiles([first, second]);
+			expect(keys(before)).toEqual(['visitor:Mom', 'visitor+dog:Mom']);
+			expect(here(before)).toEqual(['visitor:Mom=t1', 'visitor+dog:Mom=t2']);
+			// the first one taken back: the second one stays on her own picture
+			const withoutFirst = tiles([second]);
+			expect(keys(withoutFirst)).toEqual(keys(before));
+			expect(here(withoutFirst)).toEqual(['visitor+dog:Mom=t2']);
+			expect(withoutFirst[0].fields.avatar).toBe('cat');
+			// the second one taken back: her picture stays, so a tap checks her in again
+			const withoutSecond = tiles([first]);
+			expect(keys(withoutSecond)).toEqual(keys(before));
+			expect(here(withoutSecond)).toEqual(['visitor:Mom=t1']);
+			expect(withoutSecond[1].fields).toEqual({
+				name: 'Mom',
+				pronoun: '',
+				avatar: 'dog',
+				person: ''
+			});
+			expect(keys(tiles([]))).toEqual(keys(before));
+		}
+	});
+
+	it('gives the same name and picture twice (two screens at the same moment) two pictures', () => {
+		const history = [guest('h1', 'Mom', { date: '2026-11-10' })];
+		const twice = [
+			guest('t1', 'Mom', { created: '2026-11-24 08:00:00.000Z' }),
+			guest('t2', 'Mom', { created: '2026-11-24 08:00:00.010Z' })
+		];
+		const tiles = board({ guestPeople: [], history, seenToday: twice, today: twice });
+		expect(here(tiles)).toEqual(['visitor:Mom=t1', 'checkin:t2=t2']);
 	});
 
 	it('keeps a guest added today on the board after they are removed again (rememberGuests)', () => {
@@ -490,12 +546,23 @@ describe('guestBoardTiles', () => {
 		]);
 	});
 
-	it("checks a visitor in again with today's icon, after they were taken back", () => {
+	it('checks an earlier visitor in as they came last time, not as a guest of today', () => {
 		const history = [guest('h1', 'Mom', { avatar: 'cat', date: '2026-11-10' })];
 		const seenToday = [guest('t1', 'Mom', { avatar: 'dog', date: '2026-11-24' })];
-		const [mom] = board({ guestPeople: [], history, seenToday, today: [] });
-		expect(mom.fields.avatar).toBe('dog');
-		expect(mom.picture).toBe(full('pbc_icons', 'dog', 'dog.png'));
+		const [mom, otherMom] = board({ guestPeople: [], history, seenToday, today: [] });
+		expect(mom.fields.avatar).toBe('cat');
+		expect(mom.picture).toBe(full('pbc_icons', 'cat', 'cat.png'));
+		expect(otherMom.fields.avatar).toBe('dog');
+	});
+
+	it("checks a guest new today in as they came first (a second one's picture is their own)", () => {
+		const seenToday = [
+			guest('t2', 'Nana', { avatar: 'dog', created: '2026-11-24 09:00:00.000Z' }),
+			guest('t1', 'Nana', { avatar: 'cat', created: '2026-11-24 08:00:00.000Z', pronoun: 'she' })
+		];
+		const [nana, otherNana] = board({ guestPeople: [], seenToday, today: [] });
+		expect(nana.fields).toEqual({ name: 'Nana', pronoun: 'she', avatar: 'cat', person: '' });
+		expect(otherNana.key).toBe('visitor+dog:Nana');
 	});
 
 	it('leaves out check-ins of people, and visitors with the name of a regular guest', () => {
@@ -663,6 +730,65 @@ describe('checkNewGuestName', () => {
 			visitor: expect.objectContaining({ key: 'visitor:Mom' })
 		});
 	});
+
+	it("points to a guest with that name who isn't here yet, if there is one", () => {
+		const icons = new Map(['cat', 'dog'].map((id) => [id, icon(id)]));
+		const board = (seenToday: GuestDaily[], today: GuestDaily[]) =>
+			guestBoardTiles({
+				guestPeople: [],
+				history: [guest('h1', 'Mom', { avatar: 'cat' })],
+				seenToday,
+				today,
+				peopleById,
+				icons
+			});
+		const catMom = guest('t1', 'Mom', { avatar: 'cat', date: '2026-11-24' });
+		const dogMom = guest('t2', 'Mom', { avatar: 'dog', date: '2026-11-24' });
+		const visitorOf = (tiles: GuestTile[]) => {
+			const check = checkNewGuestName('Mom', tiles);
+			return check.ok ? check.visitor?.key : undefined;
+		};
+		// the earlier Mom isn't here, the other one is
+		expect(visitorOf(board([dogMom], [dogMom]))).toBe('visitor:Mom');
+		// the earlier Mom is here, the other one was taken back
+		expect(visitorOf(board([catMom, dogMom], [catMom]))).toBe('visitor+dog:Mom');
+		// both are here
+		expect(visitorOf(board([catMom, dogMom], [catMom, dogMom]))).toBe('visitor:Mom');
+	});
+});
+
+describe('samePictureProblem', () => {
+	const icons = new Map(['cat', 'dog'].map((id) => [id, icon(id)]));
+	const tiles = guestBoardTiles({
+		guestPeople: [],
+		history: [
+			guest('h1', 'Abuela', { avatar: 'cat' }),
+			guest('h2', 'Mom'),
+			guest('h3', 'Pal', { avatar: 'dog' })
+		],
+		today: [guest('t1', 'Abuela', { avatar: 'dog', date: '2026-11-24' })],
+		peopleById: new Map(),
+		icons
+	});
+
+	it('refuses a picture a guest with the same name has (here or not), in any case', () => {
+		const problem =
+			'The other Abuela has this picture. Please pick a different one, so the two can be told apart.';
+		expect(samePictureProblem('Abuela', 'cat', tiles)).toBe(problem);
+		expect(samePictureProblem(' abuela ', 'dog', tiles)).toBe(problem);
+	});
+
+	it('refuses the plain picture when a guest with the same name has it', () => {
+		expect(samePictureProblem('mom', '', tiles)).toBe(
+			'The other Mom has the plain picture too. Tap ← Back and add something to the name (like “mom B.”), so the two can be told apart.'
+		);
+	});
+
+	it('allows any other picture, and any picture for another name', () => {
+		expect(samePictureProblem('Mom', 'cat', tiles)).toBeUndefined();
+		expect(samePictureProblem('Abuela', '', tiles)).toBeUndefined();
+		expect(samePictureProblem('Aunt May', 'cat', tiles)).toBeUndefined();
+	});
 });
 
 describe('guestBoardError', () => {
@@ -695,7 +821,11 @@ describe('guestBoardError', () => {
 		expect(guestBoardError('Grandma', twice, 'checkIn')).toBe(
 			'Grandma is already checked in today.'
 		);
-		expect(guestBoardError('Mom', twice, 'add')).toBe('Mom is already checked in today.');
+		// + New guest: the same name and picture as a guest who is here
+		const clash = refused({ date: notUnique, name: notUnique, avatar: notUnique });
+		expect(guestBoardError('Mom', clash, 'add')).toBe(
+			'Mom with this picture is already checked in today. If this is someone else, tap ← Back and pick a different picture.'
+		);
 	});
 
 	it('tells a tap apart from + New guest when the icon was just deleted', () => {

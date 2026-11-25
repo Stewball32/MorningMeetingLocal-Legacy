@@ -244,6 +244,10 @@
 		if (added !== -1) return Math.floor(added / BOARD_PAGE_SIZE);
 		return clampBoardPage(boardPage, tiles.length);
 	});
+	// ... and stays there (e.g. when they are taken back at once, so a tap checks them in again)
+	$effect(() => {
+		if (showCheckIn && page !== boardPage) boardPage = page;
+	});
 	const shown = $derived(tiles.slice(page * BOARD_PAGE_SIZE, (page + 1) * BOARD_PAGE_SIZE));
 	const turnTo = (to: number) => {
 		showCheckIn = undefined;

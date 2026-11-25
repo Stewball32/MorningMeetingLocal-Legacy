@@ -16,6 +16,7 @@
 		DEFAULT_AVATAR,
 		guestIconOptions,
 		GUEST_NAME_MAX,
+		samePictureProblem,
 		type GuestCheckInFields,
 		type GuestTile
 	} from '#lib/slides/people.ts';
@@ -102,6 +103,12 @@
 	};
 
 	const pick = (id: string) => {
+		// a guest with the same name has this picture: the two couldn't be told apart
+		const clash = samePictureProblem(name, id, tiles);
+		if (clash) {
+			problem = clash;
+			return;
+		}
 		iconId = id;
 		go('pronoun');
 	};
@@ -132,6 +139,12 @@
 			return;
 		}
 		if (pickedGone) return;
+		const clash = samePictureProblem(check.name, iconId, tiles);
+		if (clash) {
+			step = 'picture';
+			problem = clash;
+			return;
+		}
 		saving = true;
 		const error = await add({ name: check.name, pronoun, avatar: iconId, person: '' });
 		saving = false;
