@@ -56,6 +56,17 @@
 	let saving = $state(false);
 
 	const name = $derived(cleanGuestName(typed));
+	// A long name is shown once, beside its picture: the buttons (and step 4's title) then say
+	// "her" (or him, them), so it all fits on a small screen.
+	const LONG_NAME = 24;
+	const isLong = (text: string) => [...text].length > LONG_NAME;
+	const whom = (value: string) => (value === 'he' ? 'him' : value === 'she' ? 'her' : 'them');
+	const longName = $derived(isLong(name));
+	const addWhom = $derived(longName ? whom(pronoun) : name);
+	/** "check in Grandma Rose", or "check her in" for a long name */
+	const checkInWords = (tile: GuestTile) =>
+		isLong(tile.label) ? `check ${whom(tile.fields.pronoun)} in` : `check in ${tile.label}`;
+	const capitalized = (text: string) => text.charAt(0).toUpperCase() + text.slice(1);
 	// follows the Icons page live
 	const choices = $derived(guestIconOptions(icons, 'full'));
 	const picked = $derived(choices.find((choice) => choice.value === iconId));
@@ -201,8 +212,9 @@
 		value === 'he' ? 'he' : value === 'she' ? 'she' : 'they';
 	const footerButton =
 		'btn preset-tonal-surface text-size-2 rounded-full border px-[1.2em] py-[0.4em] font-semibold';
+	// (a long name wraps inside the dialog, at its spaces, or anywhere if it has none)
 	const bigButton =
-		'btn text-size-3 rounded-full border-2 px-[1.2em] py-[0.4em] font-bold disabled:opacity-50';
+		'btn text-size-3 max-w-full rounded-full border-2 px-[1.2em] py-[0.4em] text-center leading-tight font-bold [overflow-wrap:anywhere] whitespace-normal disabled:opacity-50';
 </script>
 
 <svelte:window onkeydown={onKeydown} />
@@ -224,7 +236,8 @@
 		data-new-guest
 	>
 		<header class="flex items-baseline justify-between gap-4">
-			<h2 id="new-guest-title" class="text-size-4 font-black">
+			<!-- (a long name wraps: at its spaces, or anywhere if it has none) -->
+			<h2 id="new-guest-title" class="text-size-4 min-w-0 font-black [overflow-wrap:anywhere]">
 				{#if step === 'name'}
 					Who is visiting?
 				{:else if step === 'picture'}
@@ -232,7 +245,7 @@
 				{:else if step === 'pronoun'}
 					Do we say “he” or “she” for {name}?
 				{:else}
-					Ready to add {name}?
+					Ready to add {addWhom}?
 				{/if}
 			</h2>
 			<p class="text-size-1 shrink-0 opacity-80" aria-live="polite">
@@ -240,7 +253,10 @@
 			</p>
 		</header>
 
-		<div class="flex min-h-0 flex-1 flex-col items-center justify-center gap-[3%]">
+		<!-- (on a small screen, what doesn't fit scrolls: it never covers the title) -->
+		<div
+			class="flex min-h-0 flex-1 flex-col items-center justify-center-safe gap-[3%] overflow-y-auto"
+		>
 			{#if step === 'name'}
 				<label class="flex w-[80%] flex-col gap-2" for="new-guest-name">
 					<span class="text-size-2 font-semibold">Their name</span>
@@ -266,58 +282,60 @@
 							}
 						}}
 					/>
-					<span class="text-size-0 opacity-70">Up to {GUEST_NAME_MAX} letters.</span>
+					<!-- (while typing: it gives way to a question or a problem, for room) -->
+					{#if !boardTile && !problem}
+						<span class="text-size-0 opacity-70">Up to {GUEST_NAME_MAX} letters.</span>
+					{/if}
 				</label>
 				{#if boardTile && !problem}
-					<!-- an earlier visitor with this name -->
-					<div class="flex w-[80%] items-center gap-[3%]" role="status">
-						<img
-							class="aspect-square h-[5em] rounded-full object-cover"
-							src={boardTile.picture || DEFAULT_AVATAR}
-							alt=""
-							onerror={showDefault}
-						/>
-						<div class="flex flex-col gap-2">
+					<!-- a guest with this name is on the board: the question beside their picture, then the
+					     answers in a row (so it fits on a small screen) -->
+					<div class="flex w-full flex-col items-center gap-[0.6em]" role="status">
+						<div class="flex max-w-full items-center gap-[0.6em]">
+							<img
+								class="aspect-square h-[3.5em] shrink-0 rounded-full object-cover"
+								src={boardTile.picture || DEFAULT_AVATAR}
+								alt=""
+								onerror={showDefault}
+							/>
+							<p class="text-size-2 min-w-0 [overflow-wrap:anywhere]">
+								<b>{boardTile.label}</b>
+								{boardTile.checkIn
+									? 'is already here today. Is this someone else with the same name?'
+									: 'has visited before. Is it the same person?'}
+							</p>
+						</div>
+						<div class="flex flex-wrap justify-center gap-3">
 							{#if boardTile.checkIn}
-								<p class="text-size-2">
-									<b>{boardTile.label}</b> is already here today. Is this someone else with the same name?
-								</p>
-								<div class="flex flex-wrap gap-3">
-									<button
-										type="button"
-										class="{bigButton} preset-filled-primary-500"
-										onclick={() => {
-											someoneNew = true;
-											nameDone();
-										}}
-									>
-										Yes, someone else
-									</button>
-								</div>
+								<button
+									type="button"
+									class="{bigButton} preset-filled-primary-500"
+									onclick={() => {
+										someoneNew = true;
+										nameDone();
+									}}
+								>
+									Yes, someone else
+								</button>
 							{:else}
-								<p class="text-size-2">
-									<b>{boardTile.label}</b> has visited before. Is it the same person?
-								</p>
-								<div class="flex flex-wrap gap-3">
-									<button
-										type="button"
-										class="{bigButton} preset-filled-success-500"
-										disabled={saving}
-										onclick={() => checkInInstead(boardTile)}
-									>
-										Yes, check in {boardTile.label}
-									</button>
-									<button
-										type="button"
-										class="{bigButton} preset-tonal-surface"
-										onclick={() => {
-											someoneNew = true;
-											nameDone();
-										}}
-									>
-										No, someone new
-									</button>
-								</div>
+								<button
+									type="button"
+									class="{bigButton} preset-filled-success-500"
+									disabled={saving}
+									onclick={() => checkInInstead(boardTile)}
+								>
+									Yes, {checkInWords(boardTile)}
+								</button>
+								<button
+									type="button"
+									class="{bigButton} preset-tonal-surface"
+									onclick={() => {
+										someoneNew = true;
+										nameDone();
+									}}
+								>
+									No, someone new
+								</button>
 							{/if}
 						</div>
 					</div>
@@ -398,7 +416,11 @@
 						onerror={showDefault}
 					/>
 					<div class="flex min-w-0 flex-col gap-2">
-						<p class="text-size-5 font-black break-words">{name}</p>
+						<p
+							class="{longName ? 'text-size-4' : 'text-size-5'} font-black [overflow-wrap:anywhere]"
+						>
+							{name}
+						</p>
 						<p class="text-size-2">The slides say “{pronounWord(pronoun)}”.</p>
 					</div>
 				</div>
@@ -414,14 +436,21 @@
 					data-autofocus
 					onclick={addGuest}
 				>
-					{saving ? `Adding ${name}…` : `Add ${name}`}
+					{saving ? `Adding ${addWhom}…` : `Add ${addWhom}`}
 				</button>
 			{/if}
 
 			<!-- what went wrong (always there, so screen readers hear it when it appears) -->
-			<div id="new-guest-problem" class="flex flex-col items-center gap-2" aria-live="assertive">
+			<div
+				id="new-guest-problem"
+				class="flex max-w-full flex-col items-center gap-2"
+				aria-live="assertive"
+			>
 				{#if problem}
-					<p class="text-size-2 text-error-700 text-center font-semibold" role="alert">
+					<p
+						class="text-size-2 text-error-700 max-w-full text-center font-semibold [overflow-wrap:anywhere]"
+						role="alert"
+					>
 						{problem}
 					</p>
 					{#if step === 'name' && boardTile?.kind === 'regular' && !boardTile.checkIn}
@@ -431,7 +460,7 @@
 							disabled={saving}
 							onclick={() => checkInInstead(boardTile)}
 						>
-							Check in {boardTile.label}
+							{capitalized(checkInWords(boardTile))}
 						</button>
 					{/if}
 				{/if}

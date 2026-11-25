@@ -68,7 +68,10 @@
 <svelte:window onkeydown={onKeydown} onblur={releaseVideoFocus} />
 
 <div class="flex h-full w-full flex-col items-center justify-around py-[1%]">
-	<h1 class="text-size-6 w-[92%] text-center font-bold text-pretty" data-welcome-title>
+	<h1
+		class="text-size-6 w-[92%] text-center font-bold text-pretty [overflow-wrap:anywhere]"
+		data-welcome-title
+	>
 		{title}
 	</h1>
 
