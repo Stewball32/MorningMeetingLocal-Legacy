@@ -16,8 +16,10 @@
 </script>
 
 <script lang="ts">
+	import { getCurrentISOString } from '#lib';
 	import type { IconRecord, Person } from '#lib/pb/types.ts';
 	import { createGuestDaily, deleteGuestDaily, isNotFound, pb } from '#lib/pb/index.ts';
+	import { dayChanged } from '#lib/present/dayWatch.ts';
 	import { clearSaveError, saveStatus } from '#lib/present/saveStatus.svelte.ts';
 	import {
 		BOARD_PAGE_SIZE,
@@ -158,20 +160,30 @@
 		saveStatus.source = 'guests';
 	};
 
-	/** Saves a check-in for the presenter's day; resolves to the new record. */
-	const save = (fields: GuestCheckInFields) =>
+	/**
+	 * The day + New guest saves for: the presenter's, or the real one once it has changed (a dialog
+	 * left open overnight; the presenter reloads for the new day as soon as it is closed).
+	 */
+	const dialogDay = () => (dayChanged(day) ? getCurrentISOString() : day);
+
+	/**
+	 * Saves a check-in (for the presenter's day, unless told another one); resolves to the new
+	 * record.
+	 */
+	const save = (fields: GuestCheckInFields, date = day) =>
 		createGuestDaily({
 			...fields,
 			// a regular guest's check-in links to them; a one-off guest's has no person
 			person: fields.person || undefined,
-			date: day
+			date
 		});
 
 	/**
-	 * Checks a guest in, or takes it back. Resolves to what went wrong, if anything; the board's
-	 * own taps also say it in the presenter's banner (`report`).
+	 * Checks a guest in, or takes it back (a check-in is saved for `date`, the presenter's day
+	 * unless told otherwise). Resolves to what went wrong, if anything; the board's own taps also
+	 * say it in the presenter's banner (`report`).
 	 */
-	const tap = async (tile: Tile, report = true): Promise<string | undefined> => {
+	const tap = async (tile: Tile, report = true, date = day): Promise<string | undefined> => {
 		if (pending[tile.key]) return undefined; // still on its way: a double tap counts once
 		const checkIn = tile.checkIn;
 		pending[tile.key] = { here: !checkIn, saved: false, held: true };
@@ -188,7 +200,7 @@
 					if (!isNotFound((error as { cause?: unknown }).cause)) throw error;
 				}
 			} else {
-				await save(tile.fields);
+				await save(tile.fields, date);
 			}
 			clearSaveError('guests');
 			settle(tile.key);
@@ -210,7 +222,7 @@
 
 	const addGuest = async (fields: GuestCheckInFields): Promise<string | undefined> => {
 		try {
-			const record = await save(fields);
+			const record = await save(fields, dialogDay());
 			clearSaveError('guests');
 			showCheckIn = record.id;
 			return undefined;
@@ -223,7 +235,7 @@
 	/** + New guest found them on the board: check them in there, and show their page. */
 	const checkInInstead = async (tile: Tile) => {
 		if (tile.checkIn) return undefined; // here already
-		const error = await tap(tile, false);
+		const error = await tap(tile, false, dialogDay());
 		if (!error) turnTo(boardPageOf(tiles, tile.key) ?? page);
 		return error;
 	};
