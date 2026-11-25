@@ -77,11 +77,28 @@ export const MAX_SOUND_BYTES = 5 * 1024 * 1024;
 export const SOUND_ACCEPT = 'audio/*,.mp3,.wav,.ogg,.oga,.opus,.m4a,.aac,.flac,.webm';
 const SOUND_EXTENSIONS = /\.(mp3|wav|ogg|oga|opus|m4a|aac|flac|webm)$/i;
 
-/** "1.2 MB", "340 KB". */
+/**
+ * "1.2 MB", "340 KB". Rounded up, so a file over the 5 MB limit never reads as "5.0 MB" (it is
+ * "5.1 MB"), and every file that fits reads as 5.0 MB or less.
+ */
 export function fileSize(bytes: number): string {
-	if (bytes >= 1024 * 1024) return `${(bytes / (1024 * 1024)).toFixed(1)} MB`;
-	return `${Math.max(1, Math.round(bytes / 1024))} KB`;
+	const kb = Math.ceil(bytes / 1024);
+	if (kb >= 1024) return `${(Math.ceil((bytes * 10) / (1024 * 1024)) / 10).toFixed(1)} MB`;
+	return `${Math.max(1, kb)} KB`;
 }
+
+/**
+ * A saved sound file's name as the teacher knows it: without the random part PocketBase adds to
+ * it ("tune_o8hz8pfkf3.mp3" is "tune.mp3"). PocketBase also writes the name in lower case with _
+ * between words ("My Yay Sound!.mp3" is stored as "my_yay_sound_c65bfh3n6h.mp3").
+ */
+export function savedFileName(stored: string): string {
+	return stored.replace(/^(.+)_[a-z0-9]{10}(\.[^.]*)?$/, '$1$2');
+}
+
+/** PocketBase refused a sound file by what is in it (the browser could play it). */
+export const REFUSED_SOUND =
+	"PocketBase couldn't tell that this file is a sound, so it wasn't saved. MP3 and WAV files always work: please convert it to one of those and choose it again.";
 
 /**
  * Why a chosen file can't be used as a sound ('' when it can): empty, more than 5 MB, or not a

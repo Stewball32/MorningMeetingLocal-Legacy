@@ -29,6 +29,7 @@
 		oddVideo,
 		originalSong,
 		partName,
+		REFUSED_SOUND,
 		sameForm,
 		SETTINGS_FIELD_OF,
 		SETTINGS_KEY,
@@ -232,17 +233,21 @@
 		clearErrors(field);
 	}
 
+	/** Forgets the file chosen here for a sound (it isn't sent when saving). */
+	function dropUpload(name: SoundName) {
+		const upload = uploads[name];
+		if (upload) URL.revokeObjectURL(upload.url);
+		const { [name]: _dropped, ...rest } = uploads;
+		void _dropped;
+		uploads = rest;
+		if (values) values.sounds[name] = { ...values.sounds[name], upload: '' };
+	}
+
 	function setChoice(name: SoundName, choice: SoundChoice) {
 		if (!values) return;
 		values.sounds[name] = { ...values.sounds[name], choice };
-		if (choice === 'default' && uploads[name]) {
-			// back to the built-in sound: the file chosen here is dropped
-			URL.revokeObjectURL(uploads[name].url);
-			const { [name]: _dropped, ...rest } = uploads;
-			void _dropped;
-			uploads = rest;
-			values.sounds[name].upload = '';
-		}
+		// back to the built-in sound: the file chosen here is dropped
+		if (choice === 'default' && uploads[name]) dropUpload(name);
 		clearErrors(soundField(name));
 	}
 
@@ -337,11 +342,11 @@
 			const fileErrors: SettingsErrors = {};
 			for (const { name } of SOUNDS) {
 				const code = codes[soundField(name)];
-				if (code === 'validation_invalid_mime_type')
-					fileErrors[soundField(name)] =
-						"PocketBase didn't take that file as a sound. Please choose an MP3, WAV, OGG, M4A or FLAC file.";
+				if (code === 'validation_invalid_mime_type') fileErrors[soundField(name)] = REFUSED_SOUND;
 				else if (code === 'validation_file_size_limit')
 					fileErrors[soundField(name)] = 'That file is too big: a sound can be at most 5 MB.';
+				// the refused file is dropped, so the row doesn't say it will be saved
+				if (fileErrors[soundField(name)]) dropUpload(name);
 			}
 			if (hasErrors(fileErrors)) {
 				errors = fileErrors;

@@ -12,6 +12,7 @@
 	import { formatTime } from '#lib/people/youtube.ts';
 	import {
 		fileSize,
+		savedFileName,
 		SOUND_ACCEPT,
 		type SoundChoice,
 		type SoundInfo,
@@ -72,7 +73,7 @@
 			const length = upload.duration ? `, ${formatTime(Math.round(upload.duration))} long` : '';
 			return `${upload.file.name} (${fileSize(upload.file.size)}${length}): new, saved when you press Save.`;
 		}
-		if (value.file) return `Your own file: ${value.file}.`;
+		if (value.file) return `Your own file: ${savedFileName(value.file)}.`;
 		return 'Choose a sound file to use.';
 	});
 </script>

@@ -16,7 +16,9 @@ import {
 	oddVideo,
 	originalSong,
 	partName,
+	REFUSED_SOUND,
 	sameForm,
+	savedFileName,
 	settingsFromRecord,
 	settingsSummary,
 	SOUND_NAMES,
@@ -84,18 +86,46 @@ describe('the sounds', () => {
 		expect(soundFileProblem(file('clip.m4a', 20_000, ''))).toBe('');
 		expect(soundFileProblem(file('clip.webm', 20_000, 'video/webm'))).toBe('');
 		expect(soundFileProblem(file('song.wav', 5 * 1024 * 1024, 'audio/wav'))).toBe('');
+		// a file over the limit never reads as 5.0 MB (as the biggest that fit do)
 		expect(soundFileProblem(file('song.wav', 5 * 1024 * 1024 + 1, 'audio/wav'))).toMatch(
-			/5\.0 MB; a sound can be at most 5 MB/
+			/5\.1 MB; a sound can be at most 5 MB/
+		);
+		expect(soundFileProblem(file('over5mb.wav', 5_247_978, 'audio/wav'))).toMatch(
+			/^That file is 5\.1 MB;/
 		);
 		expect(soundFileProblem(file('cat.png', 2000, 'image/png'))).toMatch(/isn't a sound file/);
 		expect(soundFileProblem(file('notes.txt', 2000, 'text/plain'))).toMatch(/isn't a sound file/);
 		expect(soundFileProblem(file('empty.mp3', 0, 'audio/mpeg'))).toMatch(/empty/);
 	});
 
-	it('says file sizes in KB or MB', () => {
+	it('says file sizes in KB or MB, rounded up', () => {
 		expect(fileSize(300)).toBe('1 KB');
+		expect(fileSize(1024)).toBe('1 KB');
+		expect(fileSize(1025)).toBe('2 KB');
 		expect(fileSize(52_998)).toBe('52 KB');
-		expect(fileSize(8_820_078)).toBe('8.4 MB');
+		expect(fileSize(1024 * 1024 - 1)).toBe('1.0 MB');
+		expect(fileSize(8_820_078)).toBe('8.5 MB');
+		// at the 5 MB limit: what fits reads 5.0 MB at most, what doesn't reads 5.1 MB or more
+		expect(fileSize(5_203_878)).toBe('5.0 MB');
+		expect(fileSize(5 * 1024 * 1024)).toBe('5.0 MB');
+		expect(fileSize(5 * 1024 * 1024 + 1)).toBe('5.1 MB');
+	});
+
+	it('shows a saved file by the name it was chosen with, without PocketBase’s random part', () => {
+		expect(savedFileName('tune_o8hz8pfkf3.mp3')).toBe('tune.mp3');
+		expect(savedFileName('my_yay_sound_c65bfh3n6h.mp3')).toBe('my_yay_sound.mp3');
+		expect(savedFileName('android_like_5ofx1lcvm8.m4a')).toBe('android_like.m4a');
+		expect(savedFileName('noext_abcdefghij')).toBe('noext');
+		// not PocketBase's pattern: as it is
+		expect(savedFileName('tune.mp3')).toBe('tune.mp3');
+		expect(savedFileName('song_2024.mp3')).toBe('song_2024.mp3');
+		expect(savedFileName('_o8hz8pfkf3.mp3')).toBe('_o8hz8pfkf3.mp3');
+	});
+
+	it('says plainly what to do when PocketBase refuses a file the browser plays', () => {
+		// not "choose an M4A", which may be just what was chosen
+		expect(REFUSED_SOUND).not.toMatch(/M4A/);
+		expect(REFUSED_SOUND).toMatch(/MP3 and WAV/);
 	});
 });
 
