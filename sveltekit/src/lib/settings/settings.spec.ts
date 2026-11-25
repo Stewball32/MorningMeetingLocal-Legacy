@@ -665,6 +665,23 @@ describe('clipFromValues (the preview) and the original song', () => {
 		});
 	});
 
+	it('plays an end of 0:00 to the end of the video, and Save takes it the same way', () => {
+		const values = (start: string, end: string) => ({
+			...formFromRecord(null),
+			video: VIDEO,
+			start,
+			end
+		});
+		expect(clipFromValues(values('', '0:00'))).toEqual({ id: VIDEO });
+		expect(validateSettings(values('', '0:00'))).toEqual({});
+		expect(fieldsFromForm(values('', '0:00')).welcome_end).toBe(0);
+		expect(clipFromValues(values('1:00', '0'))).toEqual({ id: VIDEO, start: 60 });
+		expect(validateSettings(values('1:00', '0'))).toEqual({});
+		// an end before the start: no preview, and Save says why
+		expect(clipFromValues(values('1:00', '0:30'))).toBeNull();
+		expect(validateSettings(values('1:00', '0:30')).end).toMatch(/after the start \(1:00\)/);
+	});
+
 	it('has none while the link or a time can’t be used', () => {
 		expect(clipFromValues({ video: 'nope', start: '', end: '' })).toBeNull();
 		expect(clipFromValues({ video: VIDEO, start: 'soon', end: '' })).toBeNull();
@@ -705,9 +722,8 @@ describe('validateSettings', () => {
 		expect(validateSettings(form({ start: '3:21', end: '3:00' })).end).toBe(
 			'The end must be after the start (3:21).'
 		);
-		expect(validateSettings(form({ start: '', end: '0' })).end).toMatch(
-			/after the start of the video/
-		);
+		// 0 is no end: to the end of the video
+		expect(validateSettings(form({ start: '', end: '0' }))).toEqual({});
 		expect(validateSettings(form({ start: '90', end: '2:00' }))).toEqual({});
 		expect(validateSettings(form({ start: '', end: '' }))).toEqual({});
 	});

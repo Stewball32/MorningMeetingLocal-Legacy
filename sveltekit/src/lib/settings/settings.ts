@@ -493,6 +493,7 @@ export function clipFromValues(values: VideoValues): VideoClip | null {
 		return null;
 	const clip: VideoClip = { id: parsed.id };
 	if (start) clip.start = start;
+	// an end of 0:00 is no end, as when it is saved: it plays to the end of the video
 	if (end) {
 		if (end <= start) return null;
 		clip.end = end;
@@ -527,10 +528,9 @@ export function validateSettings(values: SettingsForm, saved?: SettingsForm): Se
 		else if (from !== undefined && from > MAX_SECONDS) errors.start = TOO_LONG;
 		if (values.end.trim() && to === undefined) errors.end = TIME_HELP;
 		else if (to !== undefined && to > MAX_SECONDS) errors.end = TOO_LONG;
-		else if (to !== undefined && to <= (from ?? 0))
-			errors.end = from
-				? `The end must be after the start (${formatTime(from)}).`
-				: 'The end must be after the start of the video.';
+		// 0:00 is no end (to the end of the video), as the preview and the slides play it
+		else if (to && from !== undefined && to <= from)
+			errors.end = `The end must be after the start (${formatTime(from)}).`;
 	}
 
 	if (values.weekStart !== 'sunday' && values.weekStart !== 'monday')

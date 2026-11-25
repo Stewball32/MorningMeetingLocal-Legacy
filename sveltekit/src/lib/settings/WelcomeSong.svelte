@@ -98,12 +98,13 @@
 		return 'Plays the whole video.';
 	});
 
-	/** Under a time: how it reads ("201" is 3:21), or what an empty one means. */
+	/** Under a time: how it reads ("201" is 3:21), or what an empty one (or 0:00) means. */
 	function timeHint(text: string, empty: string): string {
 		const value = text.trim();
 		if (!value) return empty;
 		const seconds = parseTime(value);
 		if (seconds === undefined) return 'minutes:seconds, like 3:21';
+		if (seconds === 0) return `0:00: ${empty}`;
 		return formatTime(seconds) === value ? 'minutes:seconds' : `that is ${formatTime(seconds)}`;
 	}
 
