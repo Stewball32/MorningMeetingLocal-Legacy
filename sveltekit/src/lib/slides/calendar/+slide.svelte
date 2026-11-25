@@ -5,6 +5,9 @@
 	import MonthView from './MonthView.svelte';
 	import type { ClassProps, Month, Weekday } from './_types';
 	import { dateOf } from './dates.ts';
+	import { appSettings } from '#lib/settings/app-settings.svelte.ts';
+	import { SETTINGS_WAIT_MS, settingsLoad } from '#lib/settings/loaded.svelte.ts';
+	import { onMount } from 'svelte';
 
 	interface SlideProps {
 		students: Person[];
@@ -45,7 +48,16 @@
 	let dayGuesses = $derived(calendarProps.dayGuesses ?? []);
 	let yearGuesses = $derived(calendarProps.yearGuesses ?? []);
 	let calendarGuesses = $derived(calendarProps.calendarGuesses ?? []);
-	let startWithSunday = $state(true);
+	// The first day of the week, from the Settings page (it changes live).
+	const startWithSunday = $derived(appSettings.weekStartsOn !== 'monday');
+	// The calendar shows once the settings are loaded (or the wait is over), so it doesn't start
+	// on Sunday and then jump to Monday.
+	let waited = $state(false);
+	onMount(() => {
+		const timer = setTimeout(() => (waited = true), SETTINGS_WAIT_MS);
+		return () => clearTimeout(timer);
+	});
+	const settingsReady = $derived(settingsLoad.done || waited);
 
 	// The presenter's day (it reloads itself when the date changes).
 	const today = dateOf(classDaily.date) ?? new Date();
@@ -109,7 +121,9 @@
 	{pageRight}
 />
 
-{#if page === 0}
+{#if !settingsReady}
+	<!-- a moment, until the settings say which day the week starts on -->
+{:else if page === 0}
 	<FindTheDate
 		{today}
 		{todayWeekday}
