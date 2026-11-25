@@ -11,6 +11,7 @@
 -->
 <script lang="ts">
 	import type { IconRecord } from '#lib/pb/types.ts';
+	import { pronounLabel } from '#lib/people/people.ts';
 	import {
 		checkNewGuestName,
 		cleanGuestName,
@@ -208,8 +209,6 @@
 		['she', 'She'],
 		['', 'Skip']
 	];
-	const pronounWord = (value: GuestCheckInFields['pronoun']) =>
-		value === 'he' ? 'he' : value === 'she' ? 'she' : 'they';
 	const footerButton =
 		'btn preset-tonal-surface text-size-2 rounded-full border px-[1.2em] py-[0.4em] font-semibold';
 	// (a long name wraps inside the dialog, at its spaces, or anywhere if it has none)
@@ -404,9 +403,7 @@
 						</button>
 					{/each}
 				</div>
-				<p class="text-size-1 opacity-80">
-					Skip it if you're not sure: the slides then say “they”.
-				</p>
+				<p class="text-size-1 opacity-80">Skip it if you're not sure.</p>
 			{:else}
 				<div class="flex h-[55%] w-[85%] items-center justify-center gap-[4%]">
 					<img
@@ -421,7 +418,10 @@
 						>
 							{name}
 						</p>
-						<p class="text-size-2">The slides say “{pronounWord(pronoun)}”.</p>
+						<!-- (what was picked on step 3, to check; nothing when it was skipped) -->
+						{#if pronoun}
+							<p class="text-size-2" data-new-guest-pronoun>{pronounLabel(pronoun)}</p>
+						{/if}
 					</div>
 				</div>
 				{#if pickedGone}
