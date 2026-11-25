@@ -263,12 +263,34 @@
 
 	// --- Save and discard --------------------------------------------------------------------
 
+	/**
+	 * The control a shown error is about: the one it describes (aria-describedby), else the first
+	 * one in its part of the page (e.g. a sound that is off: its choice).
+	 */
+	function errorControl(line: HTMLElement): HTMLElement | null {
+		const described = line.id
+			? document.querySelector<HTMLElement>(`[aria-describedby~="${CSS.escape(line.id)}"]`)
+			: null;
+		return (
+			described ??
+			line
+				.closest('[data-sound], section')
+				?.querySelector<HTMLElement>(
+					'[aria-invalid="true"], input[type="radio"]:checked:not(:disabled), button:not(:disabled)'
+				) ??
+			null
+		);
+	}
+
+	/** The first error on the page (from the top): its control gets the focus, both in view. */
 	async function focusFirstError() {
 		await tick();
-		document.querySelector<HTMLElement>('[data-settings] [aria-invalid="true"]')?.focus();
-		document.querySelector<HTMLElement>('[data-settings] [data-error]')?.scrollIntoView({
-			block: 'center'
-		});
+		const line = document.querySelector<HTMLElement>('[data-settings] [data-error]');
+		if (!line) return;
+		const control = errorControl(line);
+		control?.focus({ preventScroll: true });
+		// in the middle of the window: the error line is right under its control
+		(control ?? line).scrollIntoView({ block: 'center' });
 	}
 
 	async function save(event?: SubmitEvent) {

@@ -153,7 +153,7 @@
 				{/if}
 			</p>
 			{#if errors.video}
-				<p id={id('video-error')} class="text-error-700-300 text-sm font-semibold">
+				<p id={id('video-error')} class="text-error-700-300 text-sm font-semibold" data-error>
 					{errors.video}
 				</p>
 			{/if}
@@ -180,7 +180,11 @@
 					{timeHint(values[time.field], time.empty)}
 				</p>
 				{#if errors[time.field]}
-					<p id={id(`${time.field}-error`)} class="text-error-700-300 text-sm font-semibold">
+					<p
+						id={id(`${time.field}-error`)}
+						class="text-error-700-300 text-sm font-semibold"
+						data-error
+					>
 						{errors[time.field]}
 					</p>
 				{/if}
