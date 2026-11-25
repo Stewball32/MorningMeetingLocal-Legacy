@@ -178,7 +178,7 @@
 		{
 			teachers: 'on the teacher attendance page',
 			students: 'on the student attendance page',
-			guests: 'only in the guest list (Add Guest on the guest page)',
+			guests: 'only in the guest list (the guest board, the first screen of the meeting)',
 			inactive: ''
 		}[groupOf(values)]
 	);
@@ -487,7 +487,7 @@
 							class="-ml-2"
 						/>
 						<p id={id('guest-help')} class="text-sm opacity-80">
-							Regular visitors: only in the guest list, not on the attendance pages.
+							Regular visitors: only on the guest board, not on the attendance pages.
 						</p>
 					</div>
 				</div>
