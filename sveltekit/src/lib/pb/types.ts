@@ -5,6 +5,7 @@ import type {
 	StudentProps as StudentAttendanceProps
 } from '#lib/slides/attendance/_types.ts';
 import type { ClassProps as ClassCalendarProps } from '#lib/slides/calendar/_types.ts';
+import type { SoundName, WeekStart } from '#lib/settings/app-settings.svelte.ts';
 
 export interface ClassDaily extends RecordModel {
 	date: string; // YYYY-MM-DD
@@ -89,3 +90,21 @@ export interface CalendarObservance extends RecordModel {
 	school: 'full' | 'short' | 'none' | '';
 	expand?: { icon?: IconRecord }; // with `expand: 'icon'`
 }
+
+/**
+ * The one record of `settings` (key 'class'): what the Settings page (/settings) saves. See the
+ * migration 1795344910_settings.js and #lib/settings/settings.ts.
+ */
+export type SettingsRecord = RecordModel & {
+	key: string; // always 'class'
+	welcome_video_id: string; // the guests' welcome song: a YouTube video id
+	welcome_start: number; // whole seconds; 0: from the start
+	welcome_end: number; // whole seconds; 0: to the end of the video
+	week_start: WeekStart | ''; // '' reads as Sunday
+} & {
+	/** A file uploaded to play instead of the built-in sound; '' for none. */
+	[Name in SoundName as `sound_${Name}`]: string;
+} & {
+	/** The sound is turned off (this wins over the file, which is kept). */
+	[Name in SoundName as `sound_${Name}_off`]: boolean;
+};

@@ -1,0 +1,494 @@
+// The class's settings (pure, so they can be tested): what the one `settings` record means for the
+// slides, the Settings page's form, and the Home tile's summary.
+//
+// - The record: see the migration 1795344910_settings.js and SettingsRecord in #lib/pb/types.ts.
+// - Loading it and following it live for the slides: follow.ts. PocketBase access:
+//   #lib/pb/settings.ts.
+// - What the slides use: `appSettings` in app-settings.svelte.ts.
+import { plural } from '#lib/editor/list.ts';
+import type { FieldErrors } from '#lib/editor/form.ts';
+import type { SettingsRecord } from '#lib/pb/types.ts';
+import { MAX_SECONDS, formatTime, parseTime, parseYouTube } from '#lib/people/youtube.ts';
+import type { VideoClip } from '#lib/slides/attendance/video.ts';
+import {
+	DEFAULT_WELCOME_CLIP,
+	DEFAULT_WEEK_START,
+	type AppSettings,
+	type SoundName,
+	type WeekStart
+} from './app-settings.svelte.ts';
+
+/** The settings record's key: there is only ever this one. */
+export const SETTINGS_KEY = 'class';
+
+// --- The sounds ----------------------------------------------------------------------------
+
+export interface SoundInfo {
+	name: SoundName;
+	/** The row's title on the Settings page. */
+	label: string;
+	/** Where the slides play it. */
+	description: string;
+}
+
+/** The sounds, in the Settings page's order (see where updateSound is called). */
+export const SOUNDS: readonly SoundInfo[] = [
+	{
+		name: 'present',
+		label: 'When someone is marked here (yay)',
+		description:
+			'On the attendance pages, when a student or a teacher is marked here. Every open presenter screen plays it.'
+	},
+	{
+		name: 'absent',
+		label: 'When someone is marked absent (aww)',
+		description: 'On the attendance pages, when a student or a teacher is marked absent.'
+	},
+	{
+		name: 'correct',
+		label: 'Right answer',
+		description:
+			'When the class picks the right answer: how many students, how many people, and finding the date on the calendar.'
+	},
+	{
+		name: 'incorrect',
+		label: 'Wrong answer',
+		description: 'When the class picks a wrong answer on those same pages.'
+	},
+	{
+		name: 'bonk',
+		label: 'Bonk',
+		description:
+			'No slide plays this one at the moment. It is kept here in case a slide uses it later.'
+	}
+];
+
+export const SOUND_NAMES: readonly SoundName[] = SOUNDS.map((sound) => sound.name);
+
+/** The record's file field for a sound, e.g. 'sound_present'. */
+export const soundField = (name: SoundName) => `sound_${name}` as const;
+/** The record's off switch for a sound, e.g. 'sound_present_off'. */
+export const offField = (name: SoundName) => `sound_${name}_off` as const;
+
+/** The biggest sound file PocketBase takes (the migration's maxSize). */
+export const MAX_SOUND_BYTES = 5 * 1024 * 1024;
+
+/** For the file chooser: sound files the browsers can play. */
+export const SOUND_ACCEPT = 'audio/*,.mp3,.wav,.ogg,.oga,.opus,.m4a,.aac,.flac,.webm';
+const SOUND_EXTENSIONS = /\.(mp3|wav|ogg|oga|opus|m4a|aac|flac|webm)$/i;
+
+/** "1.2 MB", "340 KB". */
+export function fileSize(bytes: number): string {
+	if (bytes >= 1024 * 1024) return `${(bytes / (1024 * 1024)).toFixed(1)} MB`;
+	return `${Math.max(1, Math.round(bytes / 1024))} KB`;
+}
+
+/**
+ * Why a chosen file can't be used as a sound ('' when it can): empty, more than 5 MB, or not a
+ * sound file by its type or name. (PocketBase checks the file's bytes as well.)
+ */
+export function soundFileProblem(file: Pick<File, 'name' | 'size' | 'type'>): string {
+	if (file.size === 0) return 'That file is empty. Please choose another one.';
+	if (file.size > MAX_SOUND_BYTES)
+		return `That file is ${fileSize(file.size)}; a sound can be at most 5 MB. A short clip works best.`;
+	const type = file.type.toLowerCase();
+	if (!type.startsWith('audio/') && !(type === 'video/webm' || SOUND_EXTENSIONS.test(file.name)))
+		return "That isn't a sound file. Please choose an MP3, WAV, OGG, M4A or FLAC file.";
+	return '';
+}
+
+// --- From the record to the slides ---------------------------------------------------------
+
+/** A saved time in whole seconds, or 0 when it is missing or can't be used. */
+const savedSeconds = (value: unknown): number =>
+	typeof value === 'number' && Number.isInteger(value) && value > 0 && value <= MAX_SECONDS
+		? value
+		: 0;
+
+/**
+ * The welcome song the slides play. The page saves a video id; a whole link typed in the dashboard
+ * works too. Anything else (or nothing) plays the original song. An end that isn't after the start
+ * is left out (it plays on).
+ */
+export function clipFromRecord(record: Partial<SettingsRecord> | null | undefined): VideoClip {
+	const video = parseYouTube(String(record?.welcome_video_id ?? ''));
+	if (video.kind !== 'video') return { ...DEFAULT_WELCOME_CLIP };
+	const start = savedSeconds(record?.welcome_start);
+	const end = savedSeconds(record?.welcome_end);
+	const clip: VideoClip = { id: video.id };
+	if (start) clip.start = start;
+	if (end > start) clip.end = end;
+	return clip;
+}
+
+/** Anything but 'monday' (e.g. never set) is Sunday, as before the Settings page. */
+export const weekStartOf = (value: unknown): WeekStart =>
+	value === 'monday' ? 'monday' : value === 'sunday' ? 'sunday' : DEFAULT_WEEK_START;
+
+/**
+ * What the slides use for a settings record (null: there is none, so the defaults). `fileUrl`
+ * gives the address of a sound file stored on the record.
+ */
+export function settingsFromRecord(
+	record: SettingsRecord | null | undefined,
+	fileUrl: (record: SettingsRecord, file: string) => string
+): AppSettings {
+	const sounds: AppSettings['sounds'] = {};
+	if (record) {
+		for (const name of SOUND_NAMES) {
+			const file = record[soundField(name)];
+			if (record[offField(name)]) sounds[name] = null;
+			else if (file) sounds[name] = fileUrl(record, file);
+		}
+	}
+	return {
+		welcomeClip: clipFromRecord(record),
+		weekStartsOn: weekStartOf(record?.week_start),
+		sounds
+	};
+}
+
+export const sameClip = (a: VideoClip, b: VideoClip) =>
+	a.id === b.id && (a.start || 0) === (b.start || 0) && (a.end || 0) === (b.end || 0);
+
+const sameSounds = (a: AppSettings['sounds'], b: AppSettings['sounds']) =>
+	SOUND_NAMES.every((name) => a[name] === b[name] && name in a === name in b);
+
+/**
+ * Puts `next` into `target` (appSettings): only the fields that changed are replaced, so a slide
+ * that shows the welcome video doesn't reload it when only a sound changed.
+ */
+export function applySettings(target: AppSettings, next: AppSettings): void {
+	if (!sameClip(target.welcomeClip, next.welcomeClip)) target.welcomeClip = { ...next.welcomeClip };
+	if (target.weekStartsOn !== next.weekStartsOn) target.weekStartsOn = next.weekStartsOn;
+	if (!sameSounds(target.sounds, next.sounds)) target.sounds = { ...next.sounds };
+}
+
+/** Whether the clip is the original welcome song. */
+export const isOriginalClip = (clip: VideoClip) => sameClip(clip, DEFAULT_WELCOME_CLIP);
+
+/** The Home tile: "Welcome song 0:22 · Weeks start on Sunday · 1 sound changed". */
+export function settingsSummary(settings: AppSettings): string {
+	const { start = 0, end = 0 } = settings.welcomeClip;
+	const song =
+		end > start
+			? `Welcome song ${formatTime(end - start)}`
+			: start
+				? `Welcome song from ${formatTime(start)}`
+				: 'Welcome song: the whole video';
+	const week = `Weeks start on ${settings.weekStartsOn === 'monday' ? 'Monday' : 'Sunday'}`;
+	const changed = SOUND_NAMES.filter((name) => name in settings.sounds).length;
+	const sounds = changed === 0 ? 'Built-in sounds' : `${plural(changed, 'sound')} changed`;
+	return [song, week, sounds].join(' · ');
+}
+
+// --- The Settings page's form --------------------------------------------------------------
+
+/** What a sound plays: the built-in sound, the class's own file, or nothing. */
+export type SoundChoice = 'default' | 'file' | 'off';
+
+export interface SoundValue {
+	choice: SoundChoice;
+	/** The saved file's name ('' for none). It stays while the sound is off. */
+	file: string;
+	/** A file chosen on the page and not saved yet: a key for it ('' for none; the page keeps the File). */
+	upload: string;
+}
+
+/** The welcome song's part of the form: text exactly as typed. */
+export interface VideoValues {
+	/** A YouTube link or a bare video id. */
+	video: string;
+	/** m:ss (or seconds); '' from the start. */
+	start: string;
+	/** m:ss (or seconds); '' to the end of the video. */
+	end: string;
+}
+
+export interface SettingsForm extends VideoValues {
+	weekStart: WeekStart;
+	sounds: Record<SoundName, SoundValue>;
+}
+
+export type SettingsField = keyof VideoValues | 'weekStart' | ReturnType<typeof soundField>;
+export type SettingsErrors = FieldErrors<SettingsField>;
+
+/** A saved time as the form shows it: m:ss, '' for none. */
+const timeText = (seconds: unknown) => {
+	const value = savedSeconds(seconds);
+	return value ? formatTime(value) : '';
+};
+
+/** The original song, as the form shows it ("Use the original song"). */
+export function originalSong(): VideoValues {
+	return {
+		video: DEFAULT_WELCOME_CLIP.id,
+		start: timeText(DEFAULT_WELCOME_CLIP.start),
+		end: timeText(DEFAULT_WELCOME_CLIP.end)
+	};
+}
+
+/** The form for a record (null: there is none, so the defaults). */
+export function formFromRecord(record: SettingsRecord | null | undefined): SettingsForm {
+	const sounds = {} as Record<SoundName, SoundValue>;
+	for (const name of SOUND_NAMES) {
+		const file = (record?.[soundField(name)] ?? '').trim();
+		const choice: SoundChoice = record?.[offField(name)] ? 'off' : file ? 'file' : 'default';
+		sounds[name] = { choice, file, upload: '' };
+	}
+	// No video saved: the slides play the original song, so that is what the form shows.
+	const video = record?.welcome_video_id?.trim()
+		? {
+				video: record.welcome_video_id.trim(),
+				start: timeText(record.welcome_start),
+				end: timeText(record.welcome_end)
+			}
+		: originalSong();
+	return { ...video, weekStart: weekStartOf(record?.week_start), sounds };
+}
+
+/** A deep copy (the page keeps the saved form and the edited one apart). */
+export const copyForm = (form: SettingsForm): SettingsForm => ({
+	...form,
+	sounds: Object.fromEntries(SOUND_NAMES.map((name) => [name, { ...form.sounds[name] }])) as Record<
+		SoundName,
+		SoundValue
+	>
+});
+
+/** The parts of the form that are saved and followed live on their own. */
+export type FormPart = 'video' | 'weekStart' | SoundName;
+export const FORM_PARTS: readonly FormPart[] = ['video', 'weekStart', ...SOUND_NAMES];
+
+/** A part of the form, to compare (text without the spaces around it). */
+function partOf(form: SettingsForm, part: FormPart): string {
+	if (part === 'video')
+		return JSON.stringify([form.video.trim(), form.start.trim(), form.end.trim()]);
+	if (part === 'weekStart') return form.weekStart;
+	const { choice, file, upload } = form.sounds[part];
+	// A saved file only counts while it is used (an unused one is removed when saving).
+	return JSON.stringify([
+		choice,
+		choice === 'default' ? '' : file,
+		choice === 'default' ? '' : upload
+	]);
+}
+
+/** The parts that differ between two forms. */
+export const changedParts = (a: SettingsForm, b: SettingsForm): FormPart[] =>
+	FORM_PARTS.filter((part) => partOf(a, part) !== partOf(b, part));
+
+/** Whether two forms are the same (ignoring spaces around text): nothing to save or discard. */
+export const sameForm = (a: SettingsForm, b: SettingsForm) => changedParts(a, b).length === 0;
+
+/** What a part is called in a message: "the welcome song", "the Right answer sound". */
+export function partName(part: FormPart): string {
+	if (part === 'video') return 'the welcome song';
+	if (part === 'weekStart') return 'the first day of the week';
+	const label = SOUNDS.find((sound) => sound.name === part)?.label ?? part;
+	return `the “${label}” sound`;
+}
+
+/**
+ * Settings saved in another window, while this page has its own changes: each part that wasn't
+ * changed here takes the saved value (`updated` lists the ones that differ); a part changed here
+ * keeps its value (`kept` lists those that were changed there too, to something else). A sound
+ * changed here learns the saved file's name, so the page always knows what is stored.
+ */
+export function mergeSaved(
+	saved: SettingsForm,
+	values: SettingsForm,
+	remote: SettingsForm
+): { values: SettingsForm; updated: FormPart[]; kept: FormPart[] } {
+	const next = copyForm(values);
+	const updated: FormPart[] = [];
+	const kept: FormPart[] = [];
+	for (const part of FORM_PARTS) {
+		const changedHere = partOf(values, part) !== partOf(saved, part);
+		const changedThere = partOf(remote, part) !== partOf(saved, part);
+		if (!changedHere) {
+			if (changedThere) updated.push(part);
+			if (part === 'video') Object.assign(next, pickVideo(remote));
+			else if (part === 'weekStart') next.weekStart = remote.weekStart;
+			else next.sounds[part] = { ...remote.sounds[part] };
+		} else {
+			// Both changed it, differently (the same change in both is nothing to keep).
+			if (changedThere && partOf(values, part) !== partOf(remote, part)) kept.push(part);
+			if (part !== 'video' && part !== 'weekStart')
+				next.sounds[part].file = remote.sounds[part].file;
+		}
+	}
+	return { values: next, updated, kept };
+}
+
+const pickVideo = ({ video, start, end }: VideoValues): VideoValues => ({ video, start, end });
+
+/**
+ * Typing or pasting into the link box. The start and end belong to `timesFor` (the video they were
+ * set for, '' when none): a link to another video clears them (`reset`). Then a time in the link
+ * (t= or start=, and end=) fills in the start (and end) when it is empty.
+ */
+export function withVideoText(
+	values: VideoValues,
+	text: string,
+	timesFor: string
+): { values: VideoValues; timesFor: string; reset: boolean; fromLink: boolean } {
+	const next = { ...pickVideo(values), video: text };
+	const parsed = parseYouTube(text);
+	if (parsed.kind !== 'video') return { values: next, timesFor, reset: false, fromLink: false };
+	let reset = false;
+	if (timesFor && timesFor !== parsed.id) {
+		reset = !!(next.start.trim() || next.end.trim());
+		next.start = '';
+		next.end = '';
+	}
+	let fromLink = false;
+	if (parsed.start !== undefined && !next.start.trim()) {
+		next.start = formatTime(parsed.start);
+		fromLink = true;
+	}
+	if (parsed.end !== undefined && !next.end.trim()) {
+		next.end = formatTime(parsed.end);
+		fromLink = true;
+	}
+	return { values: next, timesFor: parsed.id, reset, fromLink };
+}
+
+/**
+ * Typing a time by hand: from now on the times belong to the video in the link box ('' when it is
+ * empty; a half-typed link keeps the video they belonged to).
+ */
+export function timesOwner(videoText: string, timesFor: string): string {
+	const parsed = parseYouTube(videoText);
+	if (parsed.kind === 'video') return parsed.id;
+	return parsed.kind === 'empty' ? '' : timesFor;
+}
+
+/** A saved video that can't be read as one (e.g. typed in the dashboard), else ''. */
+export function oddVideo(text: string): string {
+	const value = text.trim();
+	return value && parseYouTube(value).kind === 'invalid' ? value : '';
+}
+
+/** The video the times in a form belong to, when it is first shown. */
+export function videoIdOf(text: string): string {
+	const parsed = parseYouTube(text);
+	return parsed.kind === 'video' ? parsed.id : text.trim();
+}
+
+/** Whether the form's song is the original one. */
+export function isOriginalSong(values: VideoValues): boolean {
+	const clip = clipFromValues(values);
+	return !!clip && isOriginalClip(clip);
+}
+
+/** The clip the form's welcome song plays, or null while the link or a time can't be read. */
+export function clipFromValues(values: VideoValues): VideoClip | null {
+	const parsed = parseYouTube(values.video);
+	if (parsed.kind !== 'video') return null;
+	const start = values.start.trim() ? parseTime(values.start) : 0;
+	const end = values.end.trim() ? parseTime(values.end) : 0;
+	if (start === undefined || end === undefined || start > MAX_SECONDS || end > MAX_SECONDS)
+		return null;
+	const clip: VideoClip = { id: parsed.id };
+	if (start) clip.start = start;
+	if (end) {
+		if (end <= start) return null;
+		clip.end = end;
+	}
+	return clip;
+}
+
+const TIME_HELP = 'Use minutes and seconds, like 3:21 (or just seconds, like 201).';
+const TOO_LONG = `Times can be up to 24 hours (${formatTime(MAX_SECONDS)}).`;
+
+/**
+ * Checks the form. `saved` is the form as saved: the song is only checked once it is changed, so
+ * an odd value saved in the dashboard doesn't stop the rest from being saved (it is kept as it is).
+ */
+export function validateSettings(values: SettingsForm, saved?: SettingsForm): SettingsErrors {
+	const errors: SettingsErrors = {};
+	const edited = (field: keyof VideoValues) =>
+		!saved || values[field].trim() !== saved[field].trim();
+
+	if (edited('video')) {
+		const parsed = parseYouTube(values.video);
+		if (parsed.kind === 'empty')
+			errors.video = 'Please paste a YouTube link, or choose “Use the original song”.';
+		else if (parsed.kind === 'invalid')
+			errors.video = "That doesn't look like a YouTube link or video ID.";
+	}
+
+	if (edited('start') || edited('end')) {
+		const from = parseTime(values.start);
+		const to = parseTime(values.end);
+		if (values.start.trim() && from === undefined) errors.start = TIME_HELP;
+		else if (from !== undefined && from > MAX_SECONDS) errors.start = TOO_LONG;
+		if (values.end.trim() && to === undefined) errors.end = TIME_HELP;
+		else if (to !== undefined && to > MAX_SECONDS) errors.end = TOO_LONG;
+		else if (to !== undefined && to <= (from ?? 0))
+			errors.end = from
+				? `The end must be after the start (${formatTime(from)}).`
+				: 'The end must be after the start of the video.';
+	}
+
+	if (values.weekStart !== 'sunday' && values.weekStart !== 'monday')
+		errors.weekStart = 'Please choose Sunday or Monday.';
+
+	for (const name of SOUND_NAMES) {
+		const sound = values.sounds[name];
+		if (sound.choice === 'file' && !sound.file && !sound.upload)
+			errors[soundField(name)] = 'Please choose a sound file, or pick Default or Off.';
+	}
+	return errors;
+}
+
+/** The record's fields the form saves (not the files: see fileChanges). */
+export type SettingsFields = Pick<
+	SettingsRecord,
+	'welcome_video_id' | 'welcome_start' | 'welcome_end' | 'week_start'
+> &
+	Record<ReturnType<typeof offField>, boolean>;
+
+/** The record fields for valid form values (run validateSettings first). */
+export function fieldsFromForm(values: SettingsForm): SettingsFields {
+	const parsed = parseYouTube(values.video);
+	const fields = {
+		// An odd saved id only gets past validateSettings unchanged: it is kept as it was.
+		welcome_video_id: parsed.kind === 'video' ? parsed.id : values.video.trim(),
+		welcome_start: parseTime(values.start) ?? 0,
+		welcome_end: parseTime(values.end) ?? 0,
+		week_start: values.weekStart
+	} as SettingsFields;
+	for (const name of SOUND_NAMES) fields[offField(name)] = values.sounds[name].choice === 'off';
+	return fields;
+}
+
+/**
+ * The sound files to send: 'upload' the file chosen on the page (also while the sound is off, so
+ * it is there to turn back on), 'remove' the saved one (the sound is back to the default).
+ */
+export function fileChanges(values: SettingsForm): Partial<Record<SoundName, 'upload' | 'remove'>> {
+	const changes: Partial<Record<SoundName, 'upload' | 'remove'>> = {};
+	for (const name of SOUND_NAMES) {
+		const { choice, file, upload } = values.sounds[name];
+		if (choice !== 'default' && upload) changes[name] = 'upload';
+		else if (choice === 'default' && file) changes[name] = 'remove';
+	}
+	return changes;
+}
+
+/** PocketBase field names -> form fields, for its validation errors. */
+export const SETTINGS_FIELD_OF: Record<string, SettingsField> = {
+	welcome_video_id: 'video',
+	welcome_start: 'start',
+	welcome_end: 'end',
+	week_start: 'weekStart',
+	...Object.fromEntries(SOUND_NAMES.map((name) => [soundField(name), soundField(name)]))
+};
+
+/** The weekday names the calendar shows, in its order. */
+export function weekdayOrder(weekStart: WeekStart): string[] {
+	const days = ['Sunday', 'Monday', 'Tuesday', 'Wednesday', 'Thursday', 'Friday', 'Saturday'];
+	return weekStart === 'monday' ? [...days.slice(1), days[0]] : days;
+}
