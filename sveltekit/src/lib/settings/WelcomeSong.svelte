@@ -4,6 +4,11 @@
 	preview player with those times, and "Use the original song". The page keeps the values (and
 	what a pasted link fills in); this part shows them.
 -->
+<script lang="ts" module>
+	/** Where the times came from: the pasted link, cleared for another video, both, or neither. */
+	export type TimesNote = '' | 'link' | 'reset' | 'reset-link';
+</script>
+
 <script lang="ts">
 	import ExternalLink from '@lucide/svelte/icons/external-link';
 	import RotateCcw from '@lucide/svelte/icons/rotate-ccw';
@@ -25,8 +30,8 @@
 	interface Props {
 		values: VideoValues;
 		errors: SettingsErrors;
-		/** Where the times came from: 'link' (the pasted link), 'reset' (another video), or ''. */
-		timesNote: '' | 'link' | 'reset';
+		/** Where the times came from (see TimesNote). */
+		timesNote: TimesNote;
 		/** A saved video id that isn't one (from the dashboard): the slides play the original song. */
 		oddSaved: string;
 		disabled?: boolean;
@@ -64,12 +69,12 @@
 
 	const videoHint = $derived.by(() => {
 		if (parsed.kind === 'video') {
-			const times =
-				timesNote === 'link'
-					? ', times taken from the link'
-					: timesNote === 'reset'
-						? ', times cleared for the new video'
-						: '';
+			const times = {
+				'': '',
+				link: ', times taken from the link',
+				reset: ', times cleared for the new video',
+				'reset-link': ', times taken from the link (the old ones were for the other video)'
+			}[timesNote];
 			const issues = parsed.issues
 				? `. ${describeTimeIssues(parsed.issues)} Type the time below.`
 				: '';

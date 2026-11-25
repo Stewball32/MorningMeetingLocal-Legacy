@@ -45,7 +45,7 @@
 		type SoundChoice
 	} from '#lib/settings/settings.ts';
 	import SoundRow from '#lib/settings/SoundRow.svelte';
-	import WelcomeSong from '#lib/settings/WelcomeSong.svelte';
+	import WelcomeSong, { type TimesNote } from '#lib/settings/WelcomeSong.svelte';
 	import { playFile, soundMap, stopSound } from '#lib/sounds.ts';
 
 	// --- Loading and live updates ------------------------------------------------------------
@@ -124,7 +124,7 @@
 
 	/** The video the start and end were set for (see withVideoText). */
 	let timesFor = '';
-	let timesNote: '' | 'link' | 'reset' = $state('');
+	let timesNote: TimesNote = $state('');
 
 	function clearErrors(...fields: (keyof SettingsErrors)[]) {
 		if (fields.some((field) => errors[field])) {
@@ -142,7 +142,7 @@
 		values.start = next.values.start;
 		values.end = next.values.end;
 		timesFor = next.timesFor;
-		if (next.reset) timesNote = 'reset';
+		if (next.reset) timesNote = next.fromLink ? 'reset-link' : 'reset';
 		else if (next.fromLink) timesNote = 'link';
 		clearErrors('video', ...(next.reset || next.fromLink ? (['start', 'end'] as const) : []));
 	}
