@@ -100,13 +100,20 @@ let days = 0;
 const afterDoubleTap = () => new Promise((done) => setTimeout(done, 450));
 
 function setup(
-	options: { hasGuests?: boolean; guestDailies?: GuestDaily[]; follow?: boolean } = {}
+	options: {
+		hasGuests?: boolean;
+		guestDailies?: GuestDaily[];
+		follow?: boolean;
+		date?: string;
+	} = {}
 ) {
 	const { guestDailies = [], follow = false } = options;
 	const hasGuests = 'hasGuests' in options ? options.hasGuests : true;
 	const answers: (boolean | undefined)[] = [];
 	const pages: string[] = [];
-	const date = `2026-${String(Math.floor(days / 28) + 1).padStart(2, '0')}-${String((days++ % 28) + 1).padStart(2, '0')}`;
+	const date =
+		options.date ??
+		`2026-${String(Math.floor(days / 28) + 1).padStart(2, '0')}-${String((days++ % 28) + 1).padStart(2, '0')}`;
 	const view = render(GuestBoard, {
 		date,
 		guestPeople: [dan],
@@ -163,7 +170,9 @@ function setup(
 		dialogOpen: () => !!document.querySelector('[data-new-guest]'),
 		/** what the presenter has: today's check-ins (realtime) and the saved answer */
 		show: (props: { guestDailies?: GuestDaily[]; hasGuests?: boolean | undefined }) =>
-			view.rerender(props)
+			view.rerender(props),
+		/** the screen goes (→ to the students) */
+		unmount: () => view.unmount()
 	};
 }
 
@@ -514,6 +523,27 @@ describe('the board waits for the earlier guests', () => {
 		await screen.ready();
 		expect(screen.labels()[0]).toBe('Visitor 09');
 		expect(screen.labels()).toHaveLength(8);
+	});
+
+	it('keeps them for the next time when the screen is gone before they came (→ right away)', async () => {
+		let release = () => {};
+		historyWait = new Promise((done) => (release = done));
+		for (let i = 1; i <= 9; i++) history.push(visit(`Visitor 0${i}`, `2026-11-${10 + i}`));
+		const warnings = vi.spyOn(console, 'warn');
+		const first = setup({ date: '2027-03-01' });
+		await new Promise((done) => setTimeout(done, 20));
+		first.unmount();
+		release();
+		await new Promise((done) => setTimeout(done, 50));
+		// nothing done on the screen that is gone (Svelte: "derived_inert")
+		expect(warnings).not.toHaveBeenCalled();
+		warnings.mockRestore();
+		// the next one has them at once
+		historyWait = new Promise(() => {}); // (its own lookup never answers)
+		const next = setup({ date: '2027-03-01' });
+		expect(next.root.querySelector('[data-guest-loading]')).toBeNull();
+		expect(next.labels()[0]).toBe('Visitor 09');
+		expect(next.labels()).toHaveLength(8);
 	});
 
 	it('shows what it has after a moment if they take long', async () => {

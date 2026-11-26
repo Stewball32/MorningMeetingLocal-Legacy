@@ -125,30 +125,40 @@
 	let order: string[] = $state.raw([]);
 	const reorder = () => (order = guestOrder(tiles));
 
+	/** the screen is gone (→ to the students): what it was waiting for only goes to the cache */
+	let gone = false;
 	const loadEarlier = async () => {
 		if (loadingEarlier) return;
 		loadingEarlier = true;
+		let guests: GuestDaily[] | undefined;
 		try {
-			const guests = await listGuestDailies(pb.filter('date < {:day}', { day }), '-date,-created');
-			earlier = guests;
+			guests = await listGuestDailies(pb.filter('date < {:day}', { day }), '-date,-created');
 			earlierCache = { date: day, guests };
-			earlierFailed = false;
-			reorder();
 		} catch (error) {
 			// the board still shows the regular guests and today's; tried again below
 			console.error("Couldn't load the earlier guests:", error);
-			earlierFailed = true;
 		} finally {
 			loadingEarlier = false;
-			historyReady = true;
 		}
+		// (the board of a screen that is gone has nothing to show them on: the next one gets them
+		// from the cache)
+		if (gone) return;
+		earlierFailed = !guests;
+		if (guests) {
+			earlier = guests;
+			reorder();
+		}
+		historyReady = true;
 	};
 	onMount(() => {
 		reorder();
 		loadEarlier();
 		// (a slow PocketBase: the board then shows what it has, and the earlier guests once they come)
 		const waited = setTimeout(() => (historyReady = true), HISTORY_WAIT_MS);
-		return () => clearTimeout(waited);
+		return () => {
+			gone = true;
+			clearTimeout(waited);
+		};
 	});
 	// PocketBase couldn't be reached: try again when today's check-ins are reloaded (the presenter
 	// does that when the connection comes back)
