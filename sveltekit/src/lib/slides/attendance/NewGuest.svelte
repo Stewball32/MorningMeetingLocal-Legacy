@@ -110,6 +110,8 @@
 	// the picked icon was deleted, or turned off for guests, meanwhile
 	const pickedGone = $derived(!!iconId && !picked);
 	const morePictures = $derived(choices.length > PICTURES_AT_ONCE);
+	// five rows of five; on a small screen they keep a size you can tap, and the grid scrolls
+	const gridRows = $derived(`repeat(${Math.ceil(shownPictures.length / 5)}, minmax(4.2em, 1fr))`);
 
 	/** 🔄 Other pictures: a new set, the picked one kept in its place */
 	const otherPictures = () => {
@@ -265,263 +267,262 @@
 		aria-modal="true"
 		aria-labelledby="new-guest-title"
 		tabindex="-1"
-		class="card preset-filled-primary-50-950 flex h-[95%] w-[95%] flex-col gap-[2%] rounded-3xl border-2 p-[1.8%] shadow-xl"
+		class="card preset-filled-primary-50-950 flex h-[95%] w-[95%] gap-[2.5%] rounded-3xl border-2 p-[1.8%] shadow-xl"
 		data-new-guest
 	>
-		<div class="flex min-h-0 flex-1 gap-[2.5%]">
-			<!-- who: the name, he or she, and what is wrong -->
-			<div class="flex w-[38%] min-w-0 flex-col gap-[0.7em] overflow-y-auto pr-[0.5%]">
-				<h2 id="new-guest-title" class="text-size-4 font-black">Add New Guest</h2>
+		<!-- who: the name, he or she, what is wrong, and Add (the pictures get the whole height) -->
+		<div class="flex w-[38%] min-w-0 flex-col gap-[0.7em] overflow-y-auto pr-[0.5%]">
+			<div class="flex items-start justify-between gap-[0.5em]">
+				<h2 id="new-guest-title" class="text-size-3 leading-tight font-black">Add New Guest</h2>
+				<button
+					type="button"
+					class="{bigButton} preset-tonal-surface text-size-1 shrink-0 font-semibold"
+					disabled={saving}
+					onclick={close}
+				>
+					Cancel
+				</button>
+			</div>
 
-				<label class="flex flex-col gap-[0.2em]" for="new-guest-name">
-					<span class={label}>Name</span>
-					<!-- no maxlength: it counts an emoji as two characters; Add says when it is too long -->
-					<input
-						bind:this={nameBox}
-						id="new-guest-name"
-						class="input text-size-3 rounded-2xl border-2 px-[0.6em] py-[0.25em]"
-						type="text"
-						value={typed}
-						placeholder="e.g. Grandma Rose"
-						autocomplete="off"
-						autocapitalize="words"
-						spellcheck="false"
-						enterkeyhint="done"
-						aria-invalid={tooLong || (!!problem && !name)}
-						aria-describedby="new-guest-name-hint new-guest-problem"
-						oninput={(event) => nameTyped(event.currentTarget.value)}
-						onkeydown={(event) => {
-							if (event.key === 'Enter') {
-								event.preventDefault();
-								addGuest();
-							}
-						}}
-					/>
-					<span
-						id="new-guest-name-hint"
-						class="text-size-0 {tooLong ? 'text-error-700 font-semibold' : 'opacity-70'}"
-					>
-						{tooLong
-							? `Too long: up to ${GUEST_NAME_MAX} letters, please.`
-							: `Up to ${GUEST_NAME_MAX} letters.`}
-					</span>
-				</label>
+			<label class="flex flex-col gap-[0.2em]" for="new-guest-name">
+				<span class={label}>Name</span>
+				<!-- no maxlength: it counts an emoji as two characters; Add says when it is too long -->
+				<input
+					bind:this={nameBox}
+					id="new-guest-name"
+					class="input text-size-3 rounded-2xl border-2 px-[0.6em] py-[0.25em]"
+					type="text"
+					value={typed}
+					placeholder="e.g. Grandma Rose"
+					autocomplete="off"
+					autocapitalize="words"
+					spellcheck="false"
+					enterkeyhint="done"
+					aria-invalid={tooLong || (!!problem && !name)}
+					aria-describedby="new-guest-name-hint new-guest-problem"
+					oninput={(event) => nameTyped(event.currentTarget.value)}
+					onkeydown={(event) => {
+						if (event.key === 'Enter') {
+							event.preventDefault();
+							addGuest();
+						}
+					}}
+				/>
+				<span
+					id="new-guest-name-hint"
+					class="text-size-0 {tooLong ? 'text-error-700 font-semibold' : 'opacity-70'}"
+				>
+					{tooLong
+						? `Too long: up to ${GUEST_NAME_MAX} letters, please.`
+						: `Up to ${GUEST_NAME_MAX} letters.`}
+				</span>
+			</label>
 
-				<!-- a guest with this name is there already: check them in instead? -->
-				{#if regular}
-					<div class="flex flex-col items-start gap-[0.4em]" role="status" data-name-question>
-						<p class="text-size-1 [overflow-wrap:anywhere]">{check.ok ? '' : check.problem}</p>
-						{#if !regular.checkIn}
+			<!-- a guest with this name is there already: check them in instead? -->
+			{#if regular}
+				<div class="flex flex-col items-start gap-[0.4em]" role="status" data-name-question>
+					<p class="text-size-1 [overflow-wrap:anywhere]">{check.ok ? '' : check.problem}</p>
+					{#if !regular.checkIn}
+						<button
+							type="button"
+							class="{bigButton} preset-filled-success-500"
+							disabled={saving}
+							onclick={() => checkInInstead(regular)}
+						>
+							{capitalized(checkInWords(regular))}
+						</button>
+					{/if}
+				</div>
+			{:else if visitor}
+				<div class="flex flex-col items-start gap-[0.4em]" role="status" data-name-question>
+					<div class="flex max-w-full items-center gap-[0.5em]">
+						<img
+							class="aspect-square h-[2.6em] shrink-0 rounded-full object-contain"
+							src={visitor.picture || DEFAULT_AVATAR}
+							alt=""
+							onerror={showDefault}
+						/>
+						<p class="text-size-1 min-w-0 leading-tight [overflow-wrap:anywhere]">
+							<b>{visitor.label}</b>
+							{visitor.checkIn
+								? 'is already here today. Is this someone else with the same name?'
+								: 'has been here before. Is it the same person?'}
+						</p>
+					</div>
+					<div class="flex flex-wrap gap-[0.5em]">
+						{#if visitor.checkIn}
+							<button
+								type="button"
+								class="{bigButton} preset-filled-primary-500"
+								onclick={() => (someoneNew = true)}
+							>
+								Yes, someone else
+							</button>
+						{:else}
 							<button
 								type="button"
 								class="{bigButton} preset-filled-success-500"
 								disabled={saving}
-								onclick={() => checkInInstead(regular)}
+								onclick={() => checkInInstead(visitor)}
 							>
-								{capitalized(checkInWords(regular))}
+								Yes, {checkInWords(visitor)}
+							</button>
+							<button
+								type="button"
+								class="{bigButton} preset-tonal-surface"
+								onclick={() => {
+									someoneNew = true;
+									problem = '';
+								}}
+							>
+								No, someone new
 							</button>
 						{/if}
 					</div>
-				{:else if visitor}
-					<div class="flex flex-col items-start gap-[0.4em]" role="status" data-name-question>
-						<div class="flex max-w-full items-center gap-[0.5em]">
-							<img
-								class="aspect-square h-[2.6em] shrink-0 rounded-full object-contain"
-								src={visitor.picture || DEFAULT_AVATAR}
-								alt=""
-								onerror={showDefault}
-							/>
-							<p class="text-size-1 min-w-0 leading-tight [overflow-wrap:anywhere]">
-								<b>{visitor.label}</b>
-								{visitor.checkIn
-									? 'is already here today. Is this someone else with the same name?'
-									: 'has been here before. Is it the same person?'}
-							</p>
-						</div>
-						<div class="flex flex-wrap gap-[0.5em]">
-							{#if visitor.checkIn}
-								<button
-									type="button"
-									class="{bigButton} preset-filled-primary-500"
-									onclick={() => (someoneNew = true)}
-								>
-									Yes, someone else
-								</button>
-							{:else}
-								<button
-									type="button"
-									class="{bigButton} preset-filled-success-500"
-									disabled={saving}
-									onclick={() => checkInInstead(visitor)}
-								>
-									Yes, {checkInWords(visitor)}
-								</button>
-								<button
-									type="button"
-									class="{bigButton} preset-tonal-surface"
-									onclick={() => {
-										someoneNew = true;
-										problem = '';
-									}}
-								>
-									No, someone new
-								</button>
-							{/if}
-						</div>
-					</div>
-				{/if}
-
-				<div class="flex flex-col gap-[0.3em]" role="group" aria-labelledby="new-guest-pronoun">
-					<p id="new-guest-pronoun" class={label}>
-						He or she? <span class="font-normal opacity-80">(optional)</span>
-					</p>
-					<div class="flex gap-[0.6em]">
-						{#each [['he', 'He'] as const, ['she', 'She'] as const] as [value, text] (value)}
-							<button
-								type="button"
-								class="{bigButton} text-size-3 min-w-[30%] {pronoun === value
-									? 'preset-filled-primary-500'
-									: 'preset-tonal-surface'}"
-								aria-pressed={pronoun === value}
-								data-pronoun={value}
-								onclick={() => togglePronoun(value)}
-							>
-								{text}
-							</button>
-						{/each}
-					</div>
 				</div>
+			{/if}
 
-				<!-- what went wrong (always there, so screen readers hear it when it appears) -->
-				<div id="new-guest-problem" class="mt-auto flex flex-col gap-[0.4em]" aria-live="assertive">
-					{#if pickedGone}
-						<p class="text-size-1 text-error-700 font-semibold" role="alert">
-							That picture was just removed on the Icons page. Please pick another one.
-						</p>
-					{/if}
-					{#if problem}
-						<p
-							class="text-size-1 text-error-700 font-semibold [overflow-wrap:anywhere]"
-							role="alert"
-							data-new-guest-problem
+			<div class="flex flex-col gap-[0.3em]" role="group" aria-labelledby="new-guest-pronoun">
+				<p id="new-guest-pronoun" class={label}>
+					He or she? <span class="font-normal opacity-80">(optional)</span>
+				</p>
+				<div class="flex gap-[0.6em]">
+					{#each [['he', 'He'] as const, ['she', 'She'] as const] as [value, text] (value)}
+						<button
+							type="button"
+							class="{bigButton} text-size-3 min-w-[30%] {pronoun === value
+								? 'preset-filled-primary-500'
+								: 'preset-tonal-surface'}"
+							aria-pressed={pronoun === value}
+							data-pronoun={value}
+							onclick={() => togglePronoun(value)}
 						>
-							{problem}
-						</p>
-					{/if}
+							{text}
+						</button>
+					{/each}
 				</div>
 			</div>
 
-			<!-- the pictures -->
-			<div class="flex min-h-0 min-w-0 flex-1 flex-col gap-[1.5%]">
-				<div class="flex items-center justify-between gap-[1em]">
-					<p class={label}>Pick a picture</p>
-					{#if choices.length > 0}
-						<button
-							type="button"
-							class="btn preset-tonal-primary text-size-1 flex items-center gap-[0.4em] rounded-full border-2 px-[0.9em] py-[0.2em] font-semibold disabled:opacity-50"
-							disabled={!morePictures}
-							title={morePictures ? undefined : 'These are all the pictures for guests.'}
-							data-other-pictures
-							onclick={otherPictures}
-						>
-							<RefreshCw class="size-[1em]" aria-hidden="true" strokeWidth={2.5} />
-							Other pictures
-						</button>
-					{/if}
-				</div>
-				{#if choices.length === 0}
-					<div
-						class="flex min-h-0 flex-1 flex-col items-center justify-center gap-[0.6em] text-center"
-					>
-						<img class="aspect-square h-[25%] rounded-full" src={DEFAULT_AVATAR} alt="" />
-						<p class="text-size-2 w-[85%]">
-							There are no pictures for guests yet, so {addWhom || 'they'} will have the plain picture.
-						</p>
-						<p class="text-size-1 w-[85%] opacity-80">
-							To add some, open the Icons page and turn on “For guests” for icons with a picture.
-						</p>
-					</div>
-				{:else}
-					<div
-						class="text-size-00 grid min-h-0 flex-1 grid-cols-5 gap-[1.2%] overflow-y-auto p-[0.6%]"
-						style:grid-template-rows="repeat({Math.ceil(shownPictures.length / 5)}, minmax(4.6em,
-						1fr))"
-						role="group"
-						aria-label="Pictures for guests"
-						data-picture-grid
-					>
-						{#each shownPictures as choice (choice.value)}
-							<button
-								type="button"
-								class="btn {choice.value === iconId
-									? 'preset-filled-primary-500'
-									: 'preset-tonal-surface'} flex h-full min-h-0 w-full min-w-0 flex-col items-center justify-center gap-[3%] rounded-2xl border-2 p-[5%] whitespace-normal"
-								aria-pressed={choice.value === iconId}
-								title={choice.label}
-								data-picture={choice.value}
-								onclick={() => pick(choice.value)}
-							>
-								<span class="flex min-h-0 w-full flex-1 justify-center">
-									<img
-										class="aspect-square h-full max-w-full object-contain"
-										src={choice.picture}
-										alt=""
-										draggable={false}
-										onerror={showDefault}
-									/>
-								</span>
-								<span class="w-full shrink-0 truncate text-center leading-tight font-semibold">
-									{choice.label}
-								</span>
-							</button>
-						{/each}
-					</div>
+			<!-- what went wrong (always there, so screen readers hear it when it appears) -->
+			<div id="new-guest-problem" class="mt-auto flex flex-col gap-[0.4em]" aria-live="assertive">
+				{#if pickedGone}
+					<p class="text-size-1 text-error-700 font-semibold" role="alert">
+						That picture was just removed on the Icons page. Please pick another one.
+					</p>
 				{/if}
+				{#if problem}
+					<p
+						class="text-size-1 text-error-700 font-semibold [overflow-wrap:anywhere]"
+						role="alert"
+						data-new-guest-problem
+					>
+						{problem}
+					</p>
+				{/if}
+			</div>
+
+			<div class="flex items-center gap-[0.5em]">
+				<!-- the guest as they will be: the picture picked (never lost when other pictures are dealt) -->
+				<div
+					class="text-size-2 flex min-w-0 flex-1 items-center gap-[0.4em] rounded-full border-2 border-dashed px-[0.5em] py-[0.15em]"
+					data-new-guest-preview
+				>
+					{#if picked || choices.length === 0}
+						<img
+							class="aspect-square h-[1.8em] shrink-0 object-contain"
+							src={picked?.picture ?? DEFAULT_AVATAR}
+							alt={picked ? picked.label : 'the plain picture'}
+							onerror={showDefault}
+						/>
+					{:else}
+						<span
+							class="flex aspect-square h-[1.8em] shrink-0 items-center justify-center rounded-full border-2 border-dashed font-bold opacity-60"
+							aria-hidden="true"
+						>
+							?
+						</span>
+					{/if}
+					<span class="min-w-0 truncate font-semibold {name ? '' : 'opacity-60'}">
+						{name || 'New guest'}
+					</span>
+				</div>
+				<button
+					type="button"
+					class="{bigButton} preset-filled-success-500 shrink-0"
+					disabled={saving || pickedGone}
+					data-new-guest-add
+					onclick={addGuest}
+				>
+					{saving ? `Adding${addWhom ? ` ${addWhom}` : ''}…` : `Add${addWhom ? ` ${addWhom}` : ''}`}
+				</button>
 			</div>
 		</div>
 
-		<footer class="flex items-center gap-[1.5%]">
-			<button
-				type="button"
-				class="{bigButton} preset-tonal-surface font-semibold"
-				disabled={saving}
-				onclick={close}
-			>
-				Cancel
-			</button>
-			<!-- the guest as they will be: the picture picked (never lost when other pictures are dealt) -->
-			<div
-				class="text-size-2 ml-auto flex max-w-[45%] min-w-0 items-center gap-[0.5em] rounded-full border-2 border-dashed px-[0.6em] py-[0.15em]"
-				data-new-guest-preview
-			>
-				{#if picked || choices.length === 0}
-					<img
-						class="aspect-square h-[1.8em] shrink-0 object-contain"
-						src={picked?.picture ?? DEFAULT_AVATAR}
-						alt={picked ? picked.label : 'the plain picture'}
-						onerror={showDefault}
-					/>
-				{:else}
-					<span
-						class="flex aspect-square h-[1.8em] shrink-0 items-center justify-center rounded-full border-2 border-dashed font-bold opacity-60"
-						aria-hidden="true"
+		<!-- the pictures -->
+		<div class="flex min-h-0 min-w-0 flex-1 flex-col gap-[1.5%]">
+			<div class="flex items-center justify-between gap-[1em]">
+				<p class={label}>Pick a picture</p>
+				{#if choices.length > 0}
+					<button
+						type="button"
+						class="btn preset-tonal-primary text-size-1 flex items-center gap-[0.4em] rounded-full border-2 px-[0.9em] py-[0.2em] font-semibold disabled:opacity-50"
+						disabled={!morePictures}
+						title={morePictures ? undefined : 'These are all the pictures for guests.'}
+						data-other-pictures
+						onclick={otherPictures}
 					>
-						?
-					</span>
+						<RefreshCw class="size-[1em]" aria-hidden="true" strokeWidth={2.5} />
+						Other pictures
+					</button>
 				{/if}
-				<span class="min-w-0 truncate font-semibold {name ? '' : 'opacity-60'}">
-					{name || 'New guest'}
-				</span>
 			</div>
-			<button
-				type="button"
-				class="{bigButton} preset-filled-success-500 shrink-0"
-				disabled={saving || pickedGone}
-				data-new-guest-add
-				onclick={addGuest}
-			>
-				{saving ? `Adding${addWhom ? ` ${addWhom}` : ''}…` : `Add${addWhom ? ` ${addWhom}` : ''}`}
-			</button>
-		</footer>
+			{#if choices.length === 0}
+				<div
+					class="flex min-h-0 flex-1 flex-col items-center justify-center gap-[0.6em] text-center"
+				>
+					<img class="aspect-square h-[25%] rounded-full" src={DEFAULT_AVATAR} alt="" />
+					<p class="text-size-2 w-[85%]">
+						There are no pictures for guests yet, so {addWhom || 'they'} will have the plain picture.
+					</p>
+					<p class="text-size-1 w-[85%] opacity-80">
+						To add some, open the Icons page and turn on “For guests” for icons with a picture.
+					</p>
+				</div>
+			{:else}
+				<div
+					class="text-size-00 grid min-h-0 flex-1 grid-cols-5 gap-[1.2%] overflow-y-auto p-[0.6%]"
+					style:grid-template-rows={gridRows}
+					role="group"
+					aria-label="Pictures for guests"
+					data-picture-grid
+				>
+					{#each shownPictures as choice (choice.value)}
+						<button
+							type="button"
+							class="btn {choice.value === iconId
+								? 'preset-filled-primary-500'
+								: 'preset-tonal-surface'} flex h-full min-h-0 w-full min-w-0 flex-col items-center justify-center gap-[3%] rounded-2xl border-2 p-[5%] whitespace-normal"
+							aria-pressed={choice.value === iconId}
+							title={choice.label}
+							data-picture={choice.value}
+							onclick={() => pick(choice.value)}
+						>
+							<span class="flex min-h-0 w-full flex-1 justify-center">
+								<img
+									class="aspect-square h-full max-w-full object-contain"
+									src={choice.picture}
+									alt=""
+									draggable={false}
+									onerror={showDefault}
+								/>
+							</span>
+							<span class="w-full shrink-0 truncate text-center leading-tight font-semibold">
+								{choice.label}
+							</span>
+						</button>
+					{/each}
+				</div>
+			{/if}
+		</div>
 	</div>
 </div>
