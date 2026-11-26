@@ -180,7 +180,9 @@
 			return;
 		}
 		if (check.visitor && !someoneNew) {
-			problem = `${check.visitor.label} has been here before: is it the same person? Tap an answer above.`;
+			problem = check.visitor.checkIn
+				? `${check.visitor.label} is already here today. If this is someone else, tap “Yes, someone else” above.`
+				: `${check.visitor.label} has been here before: is it the same person? Tap an answer above.`;
 			return toNameQuestion();
 		}
 		if (pickedGone) {

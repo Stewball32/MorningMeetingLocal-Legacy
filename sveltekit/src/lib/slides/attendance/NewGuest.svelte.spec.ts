@@ -304,20 +304,39 @@ describe('Add New Guest: a name the guest screen has', () => {
 	});
 
 	it('adds someone new with that name, but not with the same picture', async () => {
-		const popup = setup({ tiles: tilesWith(), name: 'Grandpa Joe' });
+		// (ten pictures: all of them are shown, his too)
+		const ten = iconMap(Array.from({ length: 10 }, (_, i) => iconOf(i + 1)));
+		const popup = setup({ icons: ten, tiles: tilesWith(), name: 'Grandpa Joe' });
 		await popup.click(popup.button('No, someone new'));
 		expect(popup.text()).not.toContain('Is it the same person?');
-		const sameAsBefore = popup.shownPictures().includes(cat);
-		if (sameAsBefore) {
-			await popup.click(popup.picture(cat));
-			expect(popup.problem()).toBe(
-				'The other Grandpa Joe has this picture. Please pick a different one, so the two can be told apart.'
-			);
-		}
+		await popup.click(popup.picture(cat));
+		expect(popup.problem()).toBe(
+			'The other Grandpa Joe has this picture. Please pick a different one, so the two can be told apart.'
+		);
+		expect(popup.picture(cat).getAttribute('aria-pressed')).toBe('false');
 		const other = popup.shownPictures().find((id) => id !== cat)!;
 		await popup.click(popup.picture(other));
 		await popup.click(popup.addButton());
 		await vi.waitFor(() => expect(popup.close).toHaveBeenCalled());
 		expect(popup.added).toEqual([{ name: 'Grandpa Joe', pronoun: '', avatar: other, person: '' }]);
+	});
+
+	it('asks whether it is someone else when the earlier visitor is here today', async () => {
+		const here = { ...visit('t1', 'Grandpa Joe', cat, '2026-11-24'), person: '' } as GuestDaily;
+		const popup = setup({ tiles: tilesWith([here]), name: 'Grandpa Joe' });
+		expect(popup.text()).toContain(
+			'Grandpa Joe is already here today. Is this someone else with the same name?'
+		);
+		await popup.click(popup.picture(popup.shownPictures().find((id) => id !== cat)!));
+		await popup.click(popup.addButton());
+		expect(popup.problem()).toBe(
+			'Grandpa Joe is already here today. If this is someone else, tap “Yes, someone else” above.'
+		);
+		expect(popup.added).toEqual([]);
+		await popup.click(popup.button('Yes, someone else'));
+		await popup.click(popup.addButton());
+		await vi.waitFor(() => expect(popup.close).toHaveBeenCalled());
+		expect(popup.added).toHaveLength(1);
+		expect(popup.checkedIn).toEqual([]);
 	});
 });
