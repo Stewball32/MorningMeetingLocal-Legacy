@@ -6,7 +6,10 @@
 //   so two saves in flight at once could land out of order and undo the newer one.
 // - A realtime echo (or a refetch) never replaces newer local state: while saves are on their way
 //   it waits, and once they are done the newest record wins (by `updated`), except for fields
-//   whose changes haven't been saved yet.
+//   whose changes haven't been saved yet. In a JSON column changed with updateColumn only the
+//   keys changed are kept: another screen's change to another key of it (e.g. attendance.hasGuests
+//   while this screen's attendance.screen is unsaved) is taken, and sent back with the next save,
+//   instead of being undone by it.
 // - A save that fails keeps its fields marked unsaved; `flush()` sends them again (the presenter
 //   calls it when the connection to PocketBase comes back).
 
@@ -85,6 +88,12 @@ export class ClassDailySync<T extends DailyRecord> {
 	#options: ClassDailySyncOptions<T>;
 	/** Fields changed locally and not saved yet, each with the number of its latest change. */
 	#unsaved = new Map<string, number>();
+	/**
+	 * For a JSON column changed with updateColumn: its keys changed and not saved yet, each with the
+	 * number of its latest change. An unsaved column without an entry here was changed as a whole
+	 * (update): it is kept whole.
+	 */
+	#unsavedKeys = new Map<string, Map<string, number>>();
 	#changes = 0;
 	/** Saves queued or on their way. */
 	#pending = 0;
@@ -115,14 +124,24 @@ export class ClassDailySync<T extends DailyRecord> {
 	/** Changes top-level fields (e.g. `{ slide: 1 }`) and saves them. */
 	update(fields: Partial<T>): Promise<void> {
 		this.#setLocal({ ...this.#local, ...fields });
-		for (const key of Object.keys(fields)) this.#unsaved.set(key, ++this.#changes);
+		for (const key of Object.keys(fields)) {
+			this.#unsaved.set(key, ++this.#changes);
+			this.#unsavedKeys.delete(key);
+		}
 		return this.#save();
 	}
 
 	/** Merges a partial change into one JSON column (e.g. `attendance`) and saves that column. */
 	updateColumn(column: string, partial: Record<string, unknown>): Promise<void> {
+		const whole = this.#unsaved.has(column) && !this.#unsavedKeys.has(column);
 		this.#setLocal(withColumn(this.#local, column, partial));
-		this.#unsaved.set(column, ++this.#changes);
+		const change = ++this.#changes;
+		this.#unsaved.set(column, change);
+		if (!whole) {
+			const keys = this.#unsavedKeys.get(column) ?? new Map<string, number>();
+			for (const key of Object.keys(partial)) keys.set(key, change);
+			this.#unsavedKeys.set(column, keys);
+		}
 		return this.#save();
 	}
 
@@ -152,8 +171,22 @@ export class ClassDailySync<T extends DailyRecord> {
 		this.#options.onChange(record);
 	}
 
+	/** `base` (a JSON column as PocketBase has it) with the local value of the keys in `keys`. */
+	#withLocalKeys(base: unknown, column: string, keys: ReadonlyMap<string, number>) {
+		const local = isPlainObject(this.#local[column]) ? this.#local[column] : {};
+		const merged: Record<string, unknown> = { ...(isPlainObject(base) ? base : {}) };
+		for (const key of keys.keys()) merged[key] = local[key];
+		return merged;
+	}
+
 	#apply(record: T) {
-		this.#setLocal(mergeRecord(this.#local, record, new Set(this.#unsaved.keys())));
+		const whole = [...this.#unsaved.keys()].filter((key) => !this.#unsavedKeys.has(key));
+		const merged: Record<string, unknown> = mergeRecord(this.#local, record, new Set(whole));
+		for (const [column, keys] of this.#unsavedKeys) {
+			const value = this.#withLocalKeys(record[column], column, keys);
+			merged[column] = sameContent(this.#local[column], value) ? this.#local[column] : value;
+		}
+		this.#setLocal(merged as T);
 	}
 
 	#save(): Promise<void> {
@@ -187,8 +220,17 @@ export class ClassDailySync<T extends DailyRecord> {
 		if (!this.#local.id) await this.#adopt();
 		if (this.#unsaved.size === 0) return;
 		const sent = new Map(this.#unsaved);
+		const sentKeys = new Map(
+			[...this.#unsavedKeys].map(([column, keys]) => [column, new Map(keys)])
+		);
+		// A newer record came while a save was on its way (applied once they are done): a column
+		// changed key by key is sent as it has it, with the keys changed here.
+		const newer = this.#waiting && isNewer(this.#waiting, this.#local) ? this.#waiting : null;
 		const fields: Record<string, unknown> = {};
-		for (const key of sent.keys()) fields[key] = this.#local[key];
+		for (const key of sent.keys()) {
+			const keys = sentKeys.get(key);
+			fields[key] = keys && newer ? this.#withLocalKeys(newer[key], key, keys) : this.#local[key];
+		}
 		let saved: T;
 		try {
 			saved = await this.#options.write(this.#local.id, fields as Partial<T>);
@@ -199,7 +241,13 @@ export class ClassDailySync<T extends DailyRecord> {
 			saved = await this.#options.write(this.#local.id, fields as Partial<T>);
 		}
 		for (const [key, change] of sent) {
-			if (this.#unsaved.get(key) === change) this.#unsaved.delete(key);
+			const keys = this.#unsavedKeys.get(key);
+			for (const [inner, innerChange] of sentKeys.get(key) ?? [])
+				if (keys?.get(inner) === innerChange) keys.delete(inner);
+			if (this.#unsaved.get(key) === change) {
+				this.#unsaved.delete(key);
+				this.#unsavedKeys.delete(key);
+			}
 		}
 		if (!this.#waiting || !isNewer(this.#waiting, saved)) this.#waiting = saved;
 		this.#options.onSaved?.();

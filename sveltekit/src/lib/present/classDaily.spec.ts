@@ -203,6 +203,86 @@ describe('ClassDailySync', () => {
 		expect(sync.unsaved).toEqual([]);
 	});
 
+	it('takes another screen’s change to another key of a column whose change is unsaved, and saves it back', async () => {
+		const { server, sync } = setup();
+		// this screen's → couldn't be saved (PocketBase was out of reach)
+		server.fail = { status: 0 };
+		await sync.updateColumn('attendance', { screen: 'students' });
+		expect(sync.unsaved).toEqual(['attendance']);
+		// another screen answered "Any guests today?" meanwhile
+		server.fail = null;
+		server.record = {
+			...server.record,
+			attendance: { screen: 'guests', hasGuests: true },
+			updated: server.stamp()
+		};
+		sync.receive(structuredClone(server.record));
+		// its answer is taken, and this screen's place is kept
+		expect(sync.current.attendance).toEqual({ screen: 'students', hasGuests: true });
+		// the next → saves both (the answer isn't undone)
+		await sync.updateColumn('attendance', { screen: 'teachers' });
+		expect(server.writes.at(-1)?.fields).toEqual({
+			attendance: { screen: 'teachers', hasGuests: true }
+		});
+		expect(server.record.attendance).toEqual({ screen: 'teachers', hasGuests: true });
+		expect(sync.unsaved).toEqual([]);
+		// a key cleared here (the answer taken back) stays cleared
+		server.fail = { status: 0 };
+		await sync.updateColumn('attendance', { hasGuests: undefined });
+		server.fail = null;
+		sync.receive({
+			...structuredClone(server.record),
+			attendance: { screen: 'teachers', hasGuests: true, currentPerson: 'p1' },
+			updated: server.stamp()
+		});
+		expect(sync.current.attendance).toEqual({ screen: 'teachers', currentPerson: 'p1' });
+	});
+
+	it('keeps a column changed as a whole as it is', async () => {
+		const { server, sync } = setup();
+		server.fail = { status: 0 };
+		await sync.update({ attendance: { screen: 'students' } });
+		await sync.updateColumn('attendance', { page: 1 });
+		sync.receive({
+			...structuredClone(server.record),
+			attendance: { hasGuests: true },
+			updated: server.stamp()
+		});
+		expect(sync.current.attendance).toEqual({ screen: 'students', page: 1 });
+	});
+
+	it('sends a newer record’s column, with the keys changed here, when it came while a save was on its way', async () => {
+		const { server, sync } = setup();
+		server.auto = false;
+		sync.updateColumn('attendance', { screen: 'students' });
+		await settle();
+		// (while that one is on its way)
+		sync.updateColumn('attendance', { currentPerson: 'p1' });
+		await settle();
+		expect(server.writes).toHaveLength(1);
+		// the first save lands; then another screen's answer lands, and its echo comes first
+		server.pending.shift()!();
+		server.record = {
+			...server.record,
+			attendance: { screen: 'students', hasGuests: true },
+			updated: server.stamp()
+		};
+		sync.receive(structuredClone(server.record));
+		await settle();
+		// the second save keeps the answer
+		expect(server.writes[1].fields).toEqual({
+			attendance: { screen: 'students', hasGuests: true, currentPerson: 'p1' }
+		});
+		server.pending.shift()!();
+		await settle();
+		expect(server.record.attendance).toEqual({
+			screen: 'students',
+			hasGuests: true,
+			currentPerson: 'p1'
+		});
+		expect(sync.current.attendance).toEqual(server.record.attendance);
+	});
+
 	it('ignores records of other days and other ids', () => {
 		const { sync } = setup();
 		const before = sync.current;
