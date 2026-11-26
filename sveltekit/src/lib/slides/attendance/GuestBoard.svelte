@@ -185,7 +185,7 @@
 	onMount(() => () => clearTimeout(noteTimer));
 
 	const setAnswer = (to: boolean | undefined) => {
-		if (tapLock) return;
+		if (tapsHeld()) return;
 		// a Yes / No tap never takes a guest back: while one is checked in it stays Yes
 		const problem = answerProblem(to, guestDailies.length);
 		if (problem) return showNote(problem);
@@ -239,15 +239,14 @@
 	 * seconds taps on the guests and on the answer are ignored, so the second tap of a double tap
 	 * (or a second Enter) doesn't land on whatever came up under the finger, and check in, or take
 	 * back, a guest nobody tapped. (Enter in the search, and Add New Guest, aren't held up.)
+	 *
+	 * A time to tap again from, not a timer: a browser can run a timer late (by a second or more
+	 * in a tab it counts as hidden, or while it is busy), and the hold would then swallow the
+	 * next real tap too.
 	 */
-	let tapLock = $state(false);
-	let tapLockTimer: ReturnType<typeof setTimeout> | undefined;
-	const lockTaps = () => {
-		tapLock = true;
-		clearTimeout(tapLockTimer);
-		tapLockTimer = setTimeout(() => (tapLock = false), DOUBLE_TAP_MS);
-	};
-	onMount(() => () => clearTimeout(tapLockTimer));
+	let tapsHeldUntil = 0;
+	const lockTaps = () => (tapsHeldUntil = performance.now() + DOUBLE_TAP_MS);
+	const tapsHeld = () => performance.now() < tapsHeldUntil;
 	// The same when the answer changed on another screen (or a check-in there made it Yes): the
 	// board, the question or "No guests today!" came up here at once, under a finger that was on
 	// its way to Yes, No or a guest.
@@ -453,7 +452,7 @@
 
 	/** A tap on a guest (or Enter in the search, `typed`, which nothing can have come up under). */
 	const tapTile = async (tile: Tile, typed = false) => {
-		if (tapLock && !typed) return;
+		if (tapsHeld() && !typed) return;
 		const fromSearch = searching;
 		const tapped = await tap(tile);
 		// checked in from the search: back to the board, which shows them as here (and the board

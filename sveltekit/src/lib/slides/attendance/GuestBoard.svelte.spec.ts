@@ -609,6 +609,25 @@ describe('a tap on what just came up under the finger (the second tap of a doubl
 		expect(saves).toHaveLength(1);
 	});
 
+	it('ends the hold on time, even when the browser runs timers late (a tab it counts as hidden)', async () => {
+		let now = 1000;
+		const clock = vi.spyOn(performance, 'now').mockImplementation(() => now);
+		try {
+			const screen = setup({ hasGuests: undefined, follow: true });
+			await screen.click(screen.button('Yes'));
+			await screen.ready();
+			now += 300;
+			await screen.tap();
+			expect(saves).toHaveLength(0);
+			// 0.4 s after Yes, whether or not a timer has run since
+			now += 150;
+			await screen.tap();
+			expect(saves).toHaveLength(1);
+		} finally {
+			clock.mockRestore();
+		}
+	});
+
 	it('is ignored on the board that came back after a check-in from the search', async () => {
 		history.push(visit('José', '2025-03-10'), visit('Nana', '2026-11-16'));
 		const screen = setup();
