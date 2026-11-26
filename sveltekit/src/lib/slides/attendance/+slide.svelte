@@ -24,11 +24,11 @@
 	interface SlideProps {
 		students: Person[]; // shown on the student page
 		teachers: Person[]; // shown on the teacher page
-		guestPeople: Person[]; // the regular guests, on the guest board
+		guestPeople: Person[]; // the regular guests, on the guest screen
 		peopleById: Map<string, Person>; // everyone, active or not
 		classDaily: ClassDaily;
 		personDailyMap: Map<string, PersonDaily>;
-		guestDailies: GuestDaily[]; // today's check-ins (the board, Welcome, How Many People?)
+		guestDailies: GuestDaily[]; // today's check-ins (the guest screen, Welcome, How Many People?)
 		guestAvatarMap: Map<string, IconRecord>;
 		slideLeft: () => void;
 		slideRight: () => void;
@@ -54,23 +54,24 @@
 
 	let currentPerson: Person | undefined = $state(undefined);
 	let attendanceDaily = $derived(classDaily.attendance ?? ({} as ClassProps));
-	// Welcome is only shown while a guest is checked in (see #lib/slides/order.ts)
-	let hasGuests = $derived(guestDailies.length > 0);
+	// Welcome is only shown while a guest is checked in (see #lib/slides/order.ts). (The answer to
+	// "Any guests today?", attendance.hasGuests, only changes what the guest screen shows.)
+	let guestsCheckedIn = $derived(guestDailies.length > 0);
 	// Each screen keeps its own place (a second screen doesn't jump along); it starts on the saved
-	// one. A day saved before the guests came first starts on the guest board (startScreen).
-	// (The old answers to "Any guests today?" and the old page number are no longer used.)
+	// one. A day saved before the guests came first starts on the guest screen (startScreen).
+	// (The old page number is no longer used.)
 	let screen: AttendanceScreen = $state(
 		startScreen(classDaily?.attendance?.screen, guestDailies.length > 0)
 	);
 	// The last guest was taken back while this screen showed Welcome (e.g. on another screen):
 	// it moves on to the students by itself, and stays there if a guest is checked in again.
-	let shownScreen = $derived(screenToShow(screen, hasGuests));
+	let shownScreen = $derived(screenToShow(screen, guestsCheckedIn));
 	$effect.pre(() => {
 		if (shownScreen !== screen) screen = shownScreen;
 	});
 	let studentMath: MathClassProps = $derived(attendanceDaily.studentMath || ({} as MathClassProps));
 	let peopleMath: MathClassProps = $derived(attendanceDaily.peopleMath || ({} as MathClassProps));
-	// while + New guest is open on the guest board, the arrows are hidden (they would lose it)
+	// while Add New Guest is open on the guest screen, the arrows are hidden (they would lose it)
 	let addingGuest = $state(false);
 	let board: ReturnType<typeof GuestBoard> | undefined = $state();
 
@@ -153,18 +154,18 @@
 
 	// the saved place is the screen's name, so a later change of the order can't misread it
 	const goTo = (next: AttendanceScreen) => {
-		// + New guest belongs to the board: it is gone with it, and doesn't open again by itself
-		// when the board comes back
+		// Add New Guest belongs to the guest screen: it is gone with it, and doesn't open again by
+		// itself when the guest screen comes back
 		if (next !== 'guests') addingGuest = false;
 		screen = next;
 		updateClassDailySlide('attendance', { screen: next });
 	};
 	const pageLeft = () => {
-		const previous = previousScreen(shownScreen, hasGuests);
+		const previous = previousScreen(shownScreen, guestsCheckedIn);
 		if (previous) goTo(previous);
 		else slideLeft();
 	};
-	// → on the guest board waits for a guest just tapped (their save, and its echo), so a tap
+	// → on the guest screen waits for a guest just tapped (their save, and its echo), so a tap
 	// followed at once by → goes to Welcome; more presses meanwhile count as that one
 	let waitingForBoard = false;
 	const pageRight = async () => {
@@ -172,11 +173,11 @@
 			if (waitingForBoard) return;
 			waitingForBoard = true;
 			const ok = await board.settled().finally(() => (waitingForBoard = false));
-			// a tap that failed meanwhile: stay, with its problem shown; + New guest was opened
+			// a tap that failed meanwhile: stay, with its problem shown; Add New Guest was opened
 			// meanwhile: stay, so what is typed in it isn't lost (or ← was pressed)
 			if (!ok || addingGuest || shownScreen !== 'guests') return;
 		}
-		const next = nextScreen(shownScreen, hasGuests);
+		const next = nextScreen(shownScreen, guestsCheckedIn);
 		if (next) goTo(next);
 		else slideRight();
 	};
@@ -201,6 +202,8 @@
 		{peopleById}
 		{guestDailies}
 		{guestAvatarMap}
+		hasGuests={attendanceDaily.hasGuests}
+		answer={(hasGuests) => updateClassDailySlide('attendance', { hasGuests })}
 		bind:addingGuest
 		{pageLeft}
 		{pageRight}
