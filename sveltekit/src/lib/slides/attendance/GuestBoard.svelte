@@ -490,7 +490,7 @@
 				<h1 class="text-size-6 text-center font-black">Who is here?</h1>
 				<!-- (what the search found, or why the answer can't change) -->
 				<p
-					class="text-size-2 px-[20%] text-center leading-tight font-semibold {shownNote
+					class="text-size-2 px-[3%] text-center leading-tight font-semibold {shownNote
 						? 'text-error-700'
 						: ''}"
 					aria-live="polite"

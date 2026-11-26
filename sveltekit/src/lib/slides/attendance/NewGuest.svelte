@@ -271,157 +271,165 @@
 		data-new-guest
 	>
 		<!-- who: the name, he or she, what is wrong, and Add (the pictures get the whole height) -->
-		<div class="flex w-[38%] min-w-0 flex-col gap-[0.7em] overflow-y-auto pr-[0.5%]">
-			<div class="flex items-start justify-between gap-[0.5em]">
-				<h2 id="new-guest-title" class="text-size-3 leading-tight font-black">Add New Guest</h2>
-				<button
-					type="button"
-					class="{bigButton} preset-tonal-surface text-size-1 shrink-0 font-semibold"
-					disabled={saving}
-					onclick={close}
-				>
-					Cancel
-				</button>
-			</div>
-
-			<label class="flex flex-col gap-[0.2em]" for="new-guest-name">
-				<span class={label}>Name</span>
-				<!-- no maxlength: it counts an emoji as two characters; Add says when it is too long -->
-				<input
-					bind:this={nameBox}
-					id="new-guest-name"
-					class="input text-size-3 rounded-2xl border-2 px-[0.6em] py-[0.25em]"
-					type="text"
-					value={typed}
-					placeholder="e.g. Grandma Rose"
-					autocomplete="off"
-					autocapitalize="words"
-					spellcheck="false"
-					enterkeyhint="done"
-					aria-invalid={tooLong || (!!problem && !name)}
-					aria-describedby="new-guest-name-hint new-guest-problem"
-					oninput={(event) => nameTyped(event.currentTarget.value)}
-					onkeydown={(event) => {
-						if (event.key === 'Enter') {
-							event.preventDefault();
-							addGuest();
-						}
-					}}
-				/>
-				<span
-					id="new-guest-name-hint"
-					class="text-size-0 {tooLong ? 'text-error-700 font-semibold' : 'opacity-70'}"
-				>
-					{tooLong
-						? `Too long: up to ${GUEST_NAME_MAX} letters, please.`
-						: `Up to ${GUEST_NAME_MAX} letters.`}
-				</span>
-			</label>
-
-			<!-- a guest with this name is there already: check them in instead? -->
-			{#if regular}
-				<div class="flex flex-col items-start gap-[0.4em]" role="status" data-name-question>
-					<p class="text-size-1 [overflow-wrap:anywhere]">{check.ok ? '' : check.problem}</p>
-					{#if !regular.checkIn}
-						<button
-							type="button"
-							class="{bigButton} preset-filled-success-500"
-							disabled={saving}
-							onclick={() => checkInInstead(regular)}
-						>
-							{capitalized(checkInWords(regular))}
-						</button>
-					{/if}
+		<div class="flex w-[40%] min-w-0 flex-col gap-[0.6em]">
+			<!-- (on a small screen, what doesn't fit scrolls here: Add stays in sight below) -->
+			<div class="flex min-h-0 flex-1 flex-col gap-[0.6em] overflow-y-auto pr-[0.5%]">
+				<div class="flex items-start justify-between gap-[0.5em]">
+					<h2 id="new-guest-title" class="text-size-3 leading-tight font-black">Add New Guest</h2>
+					<button
+						type="button"
+						class="btn preset-tonal-surface text-size-1 shrink-0 rounded-full border-2 px-[0.8em] py-[0.15em] font-semibold disabled:opacity-50"
+						disabled={saving}
+						onclick={close}
+					>
+						Cancel
+					</button>
 				</div>
-			{:else if visitor}
-				<div class="flex flex-col items-start gap-[0.4em]" role="status" data-name-question>
-					<div class="flex max-w-full items-center gap-[0.5em]">
-						<img
-							class="aspect-square h-[2.6em] shrink-0 rounded-full object-contain"
-							src={visitor.picture || DEFAULT_AVATAR}
-							alt=""
-							onerror={showDefault}
-						/>
-						<p class="text-size-1 min-w-0 leading-tight [overflow-wrap:anywhere]">
-							<b>{visitor.label}</b>
-							{visitor.checkIn
-								? 'is already here today. Is this someone else with the same name?'
-								: 'has been here before. Is it the same person?'}
+
+				<label class="flex flex-col gap-[0.2em]" for="new-guest-name">
+					<span class={label}>Name</span>
+					<!-- no maxlength: it counts an emoji as two characters; Add says when it is too long -->
+					<input
+						bind:this={nameBox}
+						id="new-guest-name"
+						class="input text-size-3 rounded-2xl border-2 px-[0.6em] py-[0.25em]"
+						type="text"
+						value={typed}
+						placeholder="e.g. Grandma Rose"
+						autocomplete="off"
+						autocapitalize="words"
+						spellcheck="false"
+						enterkeyhint="done"
+						aria-invalid={tooLong || (!!problem && !name)}
+						aria-describedby="new-guest-name-hint new-guest-problem"
+						oninput={(event) => nameTyped(event.currentTarget.value)}
+						onkeydown={(event) => {
+							if (event.key === 'Enter') {
+								event.preventDefault();
+								addGuest();
+							}
+						}}
+					/>
+					<!-- (it gives way to a question about the name, for room) -->
+					{#if tooLong || !(regular || visitor)}
+						<span
+							id="new-guest-name-hint"
+							class="text-size-0 {tooLong ? 'text-error-700 font-semibold' : 'opacity-70'}"
+						>
+							{tooLong
+								? `Too long: up to ${GUEST_NAME_MAX} letters, please.`
+								: `Up to ${GUEST_NAME_MAX} letters.`}
+						</span>
+					{/if}
+				</label>
+
+				<!-- a guest with this name is there already: check them in instead? -->
+				{#if regular}
+					<div class="flex flex-col items-start gap-[0.4em]" role="status" data-name-question>
+						<p class="text-size-1 leading-tight [overflow-wrap:anywhere]">
+							{check.ok ? '' : check.problem}
 						</p>
-					</div>
-					<div class="flex flex-wrap gap-[0.5em]">
-						{#if visitor.checkIn}
+						{#if !regular.checkIn}
 							<button
 								type="button"
-								class="{bigButton} preset-filled-primary-500"
-								onclick={() => (someoneNew = true)}
-							>
-								Yes, someone else
-							</button>
-						{:else}
-							<button
-								type="button"
-								class="{bigButton} preset-filled-success-500"
+								class="{bigButton} preset-filled-success-500 text-size-1"
 								disabled={saving}
-								onclick={() => checkInInstead(visitor)}
+								onclick={() => checkInInstead(regular)}
 							>
-								Yes, {checkInWords(visitor)}
-							</button>
-							<button
-								type="button"
-								class="{bigButton} preset-tonal-surface"
-								onclick={() => {
-									someoneNew = true;
-									problem = '';
-								}}
-							>
-								No, someone new
+								{capitalized(checkInWords(regular))}
 							</button>
 						{/if}
 					</div>
-				</div>
-			{/if}
+				{:else if visitor}
+					<div class="flex flex-col items-start gap-[0.4em]" role="status" data-name-question>
+						<div class="text-size-1 flex max-w-full items-center gap-[0.5em]">
+							<img
+								class="aspect-square h-[2.2em] shrink-0 rounded-full object-contain"
+								src={visitor.picture || DEFAULT_AVATAR}
+								alt=""
+								onerror={showDefault}
+							/>
+							<p class="min-w-0 leading-tight [overflow-wrap:anywhere]">
+								<b>{visitor.label}</b>
+								{visitor.checkIn
+									? 'is already here today. Is this someone else with the same name?'
+									: 'has been here before. Is it the same person?'}
+							</p>
+						</div>
+						<div class="flex flex-wrap gap-[0.5em]">
+							{#if visitor.checkIn}
+								<button
+									type="button"
+									class="{bigButton} preset-filled-primary-500 text-size-1"
+									onclick={() => (someoneNew = true)}
+								>
+									Yes, someone else
+								</button>
+							{:else}
+								<button
+									type="button"
+									class="{bigButton} preset-filled-success-500 text-size-1"
+									disabled={saving}
+									onclick={() => checkInInstead(visitor)}
+								>
+									Yes, {checkInWords(visitor)}
+								</button>
+								<button
+									type="button"
+									class="{bigButton} preset-tonal-surface text-size-1"
+									onclick={() => {
+										someoneNew = true;
+										problem = '';
+									}}
+								>
+									No, someone new
+								</button>
+							{/if}
+						</div>
+					</div>
+				{/if}
 
-			<div class="flex flex-col gap-[0.3em]" role="group" aria-labelledby="new-guest-pronoun">
-				<p id="new-guest-pronoun" class={label}>
-					He or she? <span class="font-normal opacity-80">(optional)</span>
-				</p>
-				<div class="flex gap-[0.6em]">
-					{#each [['he', 'He'] as const, ['she', 'She'] as const] as [value, text] (value)}
-						<button
-							type="button"
-							class="{bigButton} text-size-3 min-w-[30%] {pronoun === value
-								? 'preset-filled-primary-500'
-								: 'preset-tonal-surface'}"
-							aria-pressed={pronoun === value}
-							data-pronoun={value}
-							onclick={() => togglePronoun(value)}
+				<div class="flex flex-col gap-[0.3em]" role="group" aria-labelledby="new-guest-pronoun">
+					<p id="new-guest-pronoun" class={label}>
+						He or she? <span class="font-normal opacity-80">(optional)</span>
+					</p>
+					<div class="flex gap-[0.6em]">
+						{#each [['he', 'He'] as const, ['she', 'She'] as const] as [value, text] (value)}
+							<button
+								type="button"
+								class="{bigButton} text-size-3 min-w-[30%] {pronoun === value
+									? 'preset-filled-primary-500'
+									: 'preset-tonal-surface'}"
+								aria-pressed={pronoun === value}
+								data-pronoun={value}
+								onclick={() => togglePronoun(value)}
+							>
+								{text}
+							</button>
+						{/each}
+					</div>
+				</div>
+
+				<!-- what went wrong (always there, so screen readers hear it when it appears) -->
+				<div id="new-guest-problem" class="mt-auto flex flex-col gap-[0.4em]" aria-live="assertive">
+					{#if pickedGone}
+						<p class="text-size-1 text-error-700 leading-tight font-semibold" role="alert">
+							That picture was just removed on the Icons page. Please pick another one.
+						</p>
+					{/if}
+					{#if problem}
+						<p
+							class="text-size-1 text-error-700 leading-tight font-semibold [overflow-wrap:anywhere]"
+							role="alert"
+							data-new-guest-problem
 						>
-							{text}
-						</button>
-					{/each}
+							{problem}
+						</p>
+					{/if}
 				</div>
 			</div>
 
-			<!-- what went wrong (always there, so screen readers hear it when it appears) -->
-			<div id="new-guest-problem" class="mt-auto flex flex-col gap-[0.4em]" aria-live="assertive">
-				{#if pickedGone}
-					<p class="text-size-1 text-error-700 font-semibold" role="alert">
-						That picture was just removed on the Icons page. Please pick another one.
-					</p>
-				{/if}
-				{#if problem}
-					<p
-						class="text-size-1 text-error-700 font-semibold [overflow-wrap:anywhere]"
-						role="alert"
-						data-new-guest-problem
-					>
-						{problem}
-					</p>
-				{/if}
-			</div>
-
-			<div class="flex items-center gap-[0.5em]">
+			<div class="flex shrink-0 items-center gap-[0.5em]">
 				<!-- the guest as they will be: the picture picked (never lost when other pictures are dealt) -->
 				<div
 					class="text-size-2 flex min-w-0 flex-1 items-center gap-[0.4em] rounded-full border-2 border-dashed px-[0.5em] py-[0.15em]"
