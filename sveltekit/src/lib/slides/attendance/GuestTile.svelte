@@ -1,6 +1,6 @@
 <!--
 	@component
-	One guest's picture on the guest board: a big button with their picture and name. Like the
+	One guest's picture on the guest screen: a big button with their picture and name. Like the
 	students' buttons it turns green when they are here (with a check), and a tap switches it.
 -->
 <script lang="ts">

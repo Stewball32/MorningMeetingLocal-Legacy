@@ -238,9 +238,9 @@
 					</label>
 					<!-- The name is only a label: a guest or a day keeps its own name. -->
 					<p id={id('name-hint')} class="text-sm opacity-80">
-						A label for finding this icon: + New guest (on the guest board) and the Calendar's icon
-						picker show it with the picture, so each icon needs its own. It isn't used as a guest's
-						or a day's name.
+						A label for finding this icon: Add New Guest (on the guest screen) and the Calendar's
+						icon picker show it with the picture, so each icon needs its own. It isn't used as a
+						guest's or a day's name.
 					</p>
 					{@render fieldError('name')}
 				</div>

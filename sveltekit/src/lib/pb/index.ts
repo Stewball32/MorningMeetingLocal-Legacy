@@ -31,7 +31,7 @@ const GUEST_DAILIES = 'guest_dailies';
 
 /**
  * Saves give up after this long, so a request that never gets an answer ends as an error (and the
- * presenter says it), instead of leaving a button waiting forever. So do the guest board's lookups.
+ * presenter says it), instead of leaving a button waiting forever. So do the guest screen's lookups.
  */
 const WRITE_TIMEOUT_MS = 15_000;
 const writeOptions = () => ({ requestKey: null, signal: AbortSignal.timeout(WRITE_TIMEOUT_MS) });
@@ -75,8 +75,8 @@ export const getGuestAvatar = async (id: string): Promise<IconRecord | null> => 
 };
 
 /**
- * Every icon by id, sorted by name. + New guest only offers the ones for guests (see
- * guestIconOptions), but earlier check-ins may use any of them. Throws if PocketBase can't be
+ * Every icon by id, sorted by name. Add New Guest only offers the ones for guests (see
+ * newGuestPictures), but earlier check-ins may use any of them. Throws if PocketBase can't be
  * reached.
  */
 export const getIconMap = async (): Promise<Map<string, IconRecord>> => {
@@ -343,7 +343,7 @@ export const deleteGuestDaily = async (daily: GuestDaily) => {
 
 /**
  * The guest check-ins that match a filter (e.g. `pb.filter('date = {:date}', { date })`), sorted
- * by `sort` if given. Gives up like a save (the guest board waits on it). Throws if PocketBase
+ * by `sort` if given. Gives up like a save (the guest screen waits on it). Throws if PocketBase
  * can't be reached.
  */
 export const listGuestDailies = async (filter: string, sort?: string) =>

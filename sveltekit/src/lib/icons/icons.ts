@@ -18,7 +18,7 @@ export type IconGroups = Record<GroupKey, IconRecord[]>;
 /**
  * Splits icons into the list's groups, each sorted by name like the slides. An icon with several
  * switches on is in each of those groups (the "For guests" group then lists exactly the pictures
- * that + New guest offers, and "For the calendar" what the observances' picker offers).
+ * that Add New Guest offers, and "For the calendar" what the observances' picker offers).
  */
 export function groupIcons(icons: readonly IconRecord[]): IconGroups {
 	const groups = Object.fromEntries([

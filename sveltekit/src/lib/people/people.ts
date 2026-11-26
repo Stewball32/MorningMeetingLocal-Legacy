@@ -23,7 +23,7 @@ export type PeopleGroups = Record<GroupKey, Person[]>;
 /**
  * Where a person shows up on the slides:
  * - inactive (active = false): nowhere, whatever their other settings;
- * - guests (is_guest): only on the guest board (the first screen of the meeting);
+ * - guests (is_guest): only on the guest screen (the first screen of the meeting);
  * - otherwise on the teacher or student attendance page, by role.
  */
 export function groupOf(person: Pick<Person, 'role' | 'is_guest' | 'active'>): GroupKey {
@@ -74,8 +74,8 @@ export function flagMessage(
 			: `${name} is now inactive: hidden from the slides, history kept.`;
 	if (person.is_guest)
 		return person.active
-			? `${name} is now a guest: only on the guest board.`
-			: `${name} is now a guest, but inactive: the guest board only shows them once Active is turned back on.`;
+			? `${name} is now a guest: only on the guest screen.`
+			: `${name} is now a guest, but inactive: the guest screen only shows them once Active is turned back on.`;
 	return person.active
 		? `${name} is no longer a guest and is back on the ${person.role} attendance page.`
 		: `${name} is no longer a guest.`;

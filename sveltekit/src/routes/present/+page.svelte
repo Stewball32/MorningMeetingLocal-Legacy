@@ -47,7 +47,7 @@
 	let people: Person[] = $state(loaded.people);
 	let personDailyMap: Map<string, PersonDaily> = $state(loaded.personDailyMap);
 	let guestDailies: GuestDaily[] = $state(loaded.guestDailies);
-	// every icon by id (+ New guest only offers the ones for guests)
+	// every icon by id (Add New Guest only offers the ones for guests)
 	let guestAvatarMap: Map<string, IconRecord> = $state(loaded.guestAvatarMap);
 	// let currentPerson: Person | undefined = $state(undefined);
 
@@ -189,7 +189,7 @@
 			})
 		);
 
-		// icons added, changed or removed on the Icons page show up on the guest board right away
+		// icons added, changed or removed on the Icons page show up on the guest screen right away
 		subscriptions.add('icons/*', () =>
 			pb.collection('icons').subscribe('*', (e: RecordSubscription<IconRecord>) => {
 				changes.icons++;

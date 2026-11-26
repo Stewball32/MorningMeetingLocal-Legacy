@@ -1,4 +1,4 @@
-// The guest board's requests, through the real SDK (fetch is faked): a check-in, a take-back or a
+// The guest screen's requests, through the real SDK (fetch is faked): a check-in, a take-back or a
 // lookup that never gets an answer (the Pi is overloaded, a half-open connection) gives up after
 // WRITE_TIMEOUT_MS like the students' saves, so a tile can't stay "Here!" and busy forever. The
 // board then says PocketBase can't be reached.
