@@ -283,6 +283,83 @@ describe('ClassDailySync', () => {
 		expect(sync.current.attendance).toEqual(server.record.attendance);
 	});
 
+	it('after a failed save, fetches the record before sending again: an answer given elsewhere while out of reach is kept (a lost connection)', async () => {
+		const { server, sync } = setup({
+			id: 'rec1',
+			date: '2026-11-23',
+			attendance: { screen: 'guests' }
+		});
+		// this screen's Wi-Fi drops (realtime too): its → isn't saved
+		server.fail = { status: 0 };
+		await sync.updateColumn('attendance', { screen: 'students' });
+		// another screen answers Yes meanwhile; this screen never hears of it
+		server.fail = null;
+		server.record = {
+			...server.record,
+			attendance: { screen: 'guests', hasGuests: true },
+			updated: server.stamp()
+		};
+		// the connection is back: the unsaved change is sent with the answer, not over it
+		await sync.flush();
+		expect(server.writes.at(-1)?.fields).toEqual({
+			attendance: { screen: 'students', hasGuests: true }
+		});
+		expect(server.record.attendance).toEqual({ screen: 'students', hasGuests: true });
+		expect(sync.current.attendance).toEqual({ screen: 'students', hasGuests: true });
+		expect(sync.unsaved).toEqual([]);
+	});
+
+	it('after a failed save, the next change fetches the record first too (back online before realtime is)', async () => {
+		const { server, sync } = setup({
+			id: 'rec1',
+			date: '2026-11-23',
+			attendance: { screen: 'guests' },
+			calendar: { step: 1 }
+		});
+		server.fail = { status: 0 };
+		await sync.updateColumn('attendance', { screen: 'students' });
+		server.fail = null;
+		server.record = {
+			...server.record,
+			attendance: { screen: 'guests', hasGuests: false },
+			calendar: { step: 2 },
+			updated: server.stamp()
+		};
+		await sync.updateColumn('attendance', { screen: 'teachers' });
+		expect(server.writes.at(-1)?.fields).toEqual({
+			attendance: { screen: 'teachers', hasGuests: false }
+		});
+		// the rest of the record is taken too
+		expect(sync.current.calendar).toEqual({ step: 2 });
+	});
+
+	it('fetches the record only after a failed save, and only once while saves go through', async () => {
+		const server = fakeServer({ id: 'rec1', date: '2026-11-23', attendance: null });
+		const ensure = vi.fn(async () => structuredClone(server.record));
+		const sync = new ClassDailySync<Daily>({
+			initial: structuredClone(server.record),
+			ensure,
+			write: server.write,
+			onChange: () => {}
+		});
+		await sync.updateColumn('attendance', { screen: 'students' });
+		await sync.update({ slide: 1 });
+		expect(ensure).not.toHaveBeenCalled();
+		server.fail = { status: 0 };
+		await sync.update({ slide: 2 });
+		// still out of reach: the fetch fails too, and the change stays unsaved
+		ensure.mockRejectedValueOnce({ status: 0 });
+		await sync.flush();
+		expect(ensure).toHaveBeenCalledTimes(1);
+		expect(sync.unsaved).toEqual(['slide']);
+		server.fail = null;
+		await sync.flush();
+		expect(ensure).toHaveBeenCalledTimes(2);
+		expect(server.record.slide).toBe(2);
+		await sync.update({ slide: 3 });
+		expect(ensure).toHaveBeenCalledTimes(2);
+	});
+
 	it('ignores records of other days and other ids', () => {
 		const { sync } = setup();
 		const before = sync.current;

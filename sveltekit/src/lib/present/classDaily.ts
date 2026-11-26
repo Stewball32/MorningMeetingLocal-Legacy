@@ -11,7 +11,10 @@
 //   while this screen's attendance.screen is unsaved) is taken, and sent back with the next save,
 //   instead of being undone by it.
 // - A save that fails keeps its fields marked unsaved; `flush()` sends them again (the presenter
-//   calls it when the connection to PocketBase comes back).
+//   calls it when the connection to PocketBase comes back). The next save after a failed one
+//   fetches the record first: while PocketBase was out of reach the realtime updates were too, so
+//   another screen's change made meanwhile (e.g. its answer, attendance.hasGuests) is taken, and
+//   sent back, instead of being undone by this screen's copy of the column.
 
 /** The parts of a class_dailies record this module needs. */
 export interface DailyRecord {
@@ -100,6 +103,12 @@ export class ClassDailySync<T extends DailyRecord> {
 	#chain: Promise<void> = Promise.resolve();
 	/** The newest record PocketBase sent while saves were pending (a save result or an echo). */
 	#waiting: T | null = null;
+	/**
+	 * A save failed, and none went through since: this screen may have missed changes made
+	 * meanwhile (its realtime connection was likely down too), so the next save fetches the record
+	 * first (see #send).
+	 */
+	#outOfTouch = false;
 
 	constructor(options: ClassDailySyncOptions<T>) {
 		this.#options = options;
@@ -195,6 +204,7 @@ export class ClassDailySync<T extends DailyRecord> {
 			try {
 				await this.#send();
 			} catch (error) {
+				this.#outOfTouch = true;
 				this.#options.onError?.(error);
 			} finally {
 				this.#pending--;
@@ -209,15 +219,21 @@ export class ClassDailySync<T extends DailyRecord> {
 		return this.#chain;
 	}
 
-	/** Gets (or creates) the day's record and takes it over, keeping the unsaved changes. */
+	/**
+	 * Gets (or creates) the day's record and takes it over, keeping the unsaved changes: another
+	 * record (there was none, or this one was deleted), or this one if PocketBase's is newer.
+	 */
 	async #adopt() {
 		const record = await this.#options.ensure();
-		this.#local = { ...this.#local, id: record.id };
+		if (record.id !== this.#local.id) this.#local = { ...this.#local, id: record.id };
+		else if (!isNewer(record, this.#local)) return;
 		this.#apply(record);
 	}
 
 	async #send() {
-		if (!this.#local.id) await this.#adopt();
+		// no record yet; or the last save failed, and PocketBase may have changes this screen
+		// missed meanwhile (sending its copy of a column would undo them): the record first
+		if (!this.#local.id || (this.#outOfTouch && this.#unsaved.size > 0)) await this.#adopt();
 		if (this.#unsaved.size === 0) return;
 		const sent = new Map(this.#unsaved);
 		const sentKeys = new Map(
@@ -240,6 +256,7 @@ export class ClassDailySync<T extends DailyRecord> {
 			await this.#adopt();
 			saved = await this.#options.write(this.#local.id, fields as Partial<T>);
 		}
+		this.#outOfTouch = false;
 		for (const [key, change] of sent) {
 			const keys = this.#unsavedKeys.get(key);
 			for (const [inner, innerChange] of sentKeys.get(key) ?? [])
