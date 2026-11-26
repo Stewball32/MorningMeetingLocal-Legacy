@@ -1,4 +1,4 @@
-import { describe, it, expect } from 'vitest';
+import { afterAll, beforeAll, describe, it, expect } from 'vitest';
 import { ClientResponseError } from 'pocketbase';
 import type { GuestDaily, IconRecord, Person } from '#lib/pb/types.ts';
 import {
@@ -27,6 +27,7 @@ import {
 	inCheckInOrder,
 	isPerson,
 	lastIconOf,
+	localDayOf,
 	newGuestPictures,
 	olderTwin,
 	rememberArrivals,
@@ -44,6 +45,16 @@ import {
 	welcomeLine,
 	type GuestTile
 } from './people.ts';
+
+// The board counts the day a regular guest was added in the classroom's time zone (localDayOf):
+// these tests are for a classroom in California, wherever they run.
+const ownTimeZone = process.env.TZ;
+const setTimeZone = (zone: string | undefined) => {
+	if (zone === undefined) delete process.env.TZ;
+	else process.env.TZ = zone;
+};
+beforeAll(() => setTimeZone('America/Los_Angeles'));
+afterAll(() => setTimeZone(ownTimeZone));
 
 const person = (id: string, name: string, extra: Partial<Person> = {}): Person => ({
 	id,
@@ -192,6 +203,29 @@ describe('guest check-ins', () => {
 			small('pbc_1795321340', 'gma', 'gma.png')
 		);
 		expect(guestPictureUrl(undefined, null, SMALL_PICTURE)).toBe(DEFAULT_AVATAR);
+	});
+});
+
+describe('localDayOf', () => {
+	it('gives the day of a PocketBase timestamp in the local time zone', () => {
+		expect(localDayOf('2026-11-21 02:00:00.000Z')).toBe('2026-11-20');
+		expect(localDayOf('2026-11-20 17:00:00.000Z')).toBe('2026-11-20');
+		expect(localDayOf('2026-01-01 07:59:59.999Z')).toBe('2025-12-31');
+		expect(localDayOf('2026-01-01 08:00:00.000Z')).toBe('2026-01-01');
+		expect(localDayOf('')).toBe('');
+		expect(localDayOf(undefined)).toBe('');
+		expect(localDayOf('not a date')).toBe('');
+	});
+
+	it('follows the time zone it runs in', () => {
+		try {
+			setTimeZone('Asia/Tokyo');
+			expect(localDayOf('2026-11-20 16:00:00.000Z')).toBe('2026-11-21');
+			setTimeZone('UTC');
+			expect(localDayOf('2026-11-20 16:00:00.000Z')).toBe('2026-11-20');
+		} finally {
+			setTimeZone('America/Los_Angeles');
+		}
 	});
 });
 
@@ -413,6 +447,31 @@ describe('guestBoardTiles', () => {
 			['person:ros', '2026-11-23'],
 			['person:pat', '2026-11-21'],
 			['visitor:mom', '2026-11-20']
+		]);
+	});
+
+	it('counts the classroom’s day a regular guest was added, not the UTC one (added in the evening)', () => {
+		// 2026-11-21 02:00 UTC is Friday 2026-11-20, 6 pm, in California
+		const kim = person('kim', 'Kim', {
+			role: 'teacher',
+			title: 'Coach',
+			is_guest: true,
+			created: '2026-11-21 02:00:00.000Z'
+		});
+		const history = [
+			guest('h1', 'Banjo Bill', { date: '2026-11-21', avatar: 'cat' }),
+			guest('h2', 'Ms. Frizzle', { date: '2026-11-20', avatar: 'dog' })
+		];
+		const tiles = board({
+			guestPeople: [kim],
+			history,
+			peopleById: new Map([...peopleById, ['kim', kim]])
+		});
+		expect(tiles.map((tile) => [tile.label, tile.lastSeen])).toEqual([
+			['Banjo Bill', '2026-11-21'],
+			// (a tie: the regular guest first)
+			['Coach Kim', '2026-11-20'],
+			['Ms. Frizzle', '2026-11-20']
 		]);
 	});
 

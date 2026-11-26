@@ -198,8 +198,18 @@ const pronounOf = (record: { pronoun?: string }): GuestCheckInFields['pronoun'] 
 /** The name as the guest screen tells guests apart: no extra spaces, any case. */
 const nameKey = (name: string) => cleanGuestName(name).toLocaleLowerCase();
 
-/** The day part of a PocketBase date ('2026-11-20 08:00:00.000Z' -> '2026-11-20'). */
-const dayOf = (date: string | undefined) => (date ?? '').slice(0, 10);
+/**
+ * The classroom's day (YYYY-MM-DD, in the local time zone, like the presenter's day and the
+ * check-ins' dates) of a PocketBase timestamp, which is in UTC: in California
+ * '2026-11-21 02:00:00.000Z' is the evening of 2026-11-20. '' if there is none.
+ */
+export const localDayOf = (timestamp: string | undefined) => {
+	const date = new Date((timestamp ?? '').replace(' ', 'T'));
+	if (Number.isNaN(date.getTime())) return '';
+	const month = String(date.getMonth() + 1).padStart(2, '0');
+	const day = String(date.getDate()).padStart(2, '0');
+	return `${date.getFullYear()}-${month}-${day}`;
+};
 
 /** A name as the search compares it: no accents, any case, one space between words. */
 export const searchKey = (text: string) =>
@@ -293,8 +303,8 @@ export const guestBoardTiles = ({
 				avatar: person.avatar ? '' : (lastIcon?.id ?? ''),
 				person: person.id
 			},
-			// never checked in: the day they were added on the People page
-			lastSeen: visits.length ? newestFirst(visits)[0].date : dayOf(person.created),
+			// never checked in: the day they were added on the People page (the classroom's day)
+			lastSeen: visits.length ? newestFirst(visits)[0].date : localDayOf(person.created),
 			hereSince: firstOf(seenOrHere.filter((guest) => guest.person === person.id))
 		};
 	});
