@@ -1,7 +1,8 @@
 // The guest screen in a page (jsdom), with PocketBase faked: "Any guests today?" and what each
-// answer shows, what → waits for after a tap (settled), a tap whose save gets no answer, and the
-// search. The slide's arrows and keys, Welcome, the realtime updates and the sizes are checked
-// in the browsers.
+// answer shows, what → waits for after a tap (settled), a tap whose save gets no answer, the
+// search, the board waiting for the earlier guests, and taps on what just came up under the
+// finger. The slide's arrows, Welcome, the realtime updates and the sizes are checked in the
+// browsers.
 import { ClientResponseError } from 'pocketbase';
 import { fireEvent, render } from '@testing-library/svelte';
 import { tick } from 'svelte';
@@ -20,6 +21,8 @@ const saves: {
 }[] = [];
 /** the earlier check-ins the screen loads */
 const history: GuestDaily[] = [];
+/** while set, loading them waits for it */
+let historyWait: Promise<void> | undefined;
 vi.mock('#lib/pb/index.ts', () => ({
 	pb: {
 		filter: (expression: string, params: Record<string, string>) =>
@@ -28,7 +31,11 @@ vi.mock('#lib/pb/index.ts', () => ({
 	getPbImageUrl: (collectionId: string, recordId: string, file: string) =>
 		`http://pb/api/files/${collectionId}/${recordId}/${file}`,
 	isNotFound: (error: unknown) => (error as { status?: number } | null)?.status === 404,
-	listGuestDailies: async (filter: string) => (filter.startsWith('date < ') ? [...history] : []),
+	listGuestDailies: async (filter: string) => {
+		if (!filter.startsWith('date < ')) return [];
+		await historyWait;
+		return [...history];
+	},
 	createGuestDaily: (fields: Partial<GuestDaily>) =>
 		new Promise((answer, fail) => saves.push({ fields, answer, fail })),
 	deleteGuestDaily: async () => true
@@ -80,6 +87,7 @@ const visit = (name: string, date: string): GuestDaily =>
 afterEach(() => {
 	saves.length = 0;
 	history.length = 0;
+	historyWait = undefined;
 	saveStatus.message = '';
 	saveStatus.source = '';
 });
@@ -88,11 +96,17 @@ afterEach(() => {
 // (taken back too) while the presenter is open.
 let days = 0;
 
-function setup(options: { hasGuests?: boolean; guestDailies?: GuestDaily[] } = {}) {
-	const { guestDailies = [] } = options;
+/** longer than a double tap (0.4 s): what came up under the finger can be tapped again */
+const afterDoubleTap = () => new Promise((done) => setTimeout(done, 450));
+
+function setup(
+	options: { hasGuests?: boolean; guestDailies?: GuestDaily[]; follow?: boolean } = {}
+) {
+	const { guestDailies = [], follow = false } = options;
 	const hasGuests = 'hasGuests' in options ? options.hasGuests : true;
 	const answers: (boolean | undefined)[] = [];
-	const date = `2026-10-${String(++days).padStart(2, '0')}`;
+	const pages: string[] = [];
+	const date = `2026-${String(Math.floor(days / 28) + 1).padStart(2, '0')}-${String((days++ % 28) + 1).padStart(2, '0')}`;
 	const view = render(GuestBoard, {
 		date,
 		guestPeople: [dan],
@@ -100,9 +114,13 @@ function setup(options: { hasGuests?: boolean; guestDailies?: GuestDaily[] } = {
 		guestDailies,
 		guestAvatarMap: new Map<string, IconRecord>(),
 		hasGuests,
-		answer: (value: boolean | undefined) => answers.push(value),
-		pageLeft: () => {},
-		pageRight: () => {}
+		answer: (value: boolean | undefined) => {
+			answers.push(value);
+			// (as the presenter does: the answer shows at once)
+			if (follow) view.rerender({ hasGuests: value });
+		},
+		pageLeft: () => pages.push('left'),
+		pageRight: () => pages.push('right')
 	});
 	const root = view.container;
 	const tile = (name = 'Officer Dan') =>
@@ -116,7 +134,10 @@ function setup(options: { hasGuests?: boolean; guestDailies?: GuestDaily[] } = {
 	return {
 		date,
 		answers,
+		pages,
 		root,
+		/** the board has its guests (it waits for the earlier ones first) */
+		ready: () => vi.waitFor(() => expect(root.querySelector('[data-guest-loading]')).toBeNull()),
 		tile,
 		button,
 		click,
@@ -153,8 +174,27 @@ describe('Any guests today?', () => {
 		expect(screen.text()).toContain('Any guests today?');
 		await screen.click(screen.button('Yes'));
 		expect(screen.answers).toEqual([true]);
+		await afterDoubleTap();
 		await screen.click(screen.button('No'));
 		expect(screen.answers).toEqual([true, false]);
+	});
+
+	it('moves the focus to what stands for the answer now, and says it in its name', async () => {
+		const screen = setup({ hasGuests: undefined, follow: true });
+		await screen.click(screen.button('Yes'));
+		await tick();
+		const control = screen.root.querySelector<HTMLElement>('[data-answer-change]')!;
+		expect(document.activeElement).toBe(control);
+		expect(control.getAttribute('aria-label')).toMatch(/^Guests: Yes\b/);
+		await afterDoubleTap();
+		await screen.click(control);
+		await tick();
+		expect(screen.shows()).toBe('question');
+		expect(document.activeElement).toBe(screen.root.querySelector('[data-answer="yes"]'));
+		await afterDoubleTap();
+		await screen.click(screen.button('No'));
+		await tick();
+		expect(document.activeElement?.getAttribute('aria-label')).toMatch(/^Guests: No\b/);
 	});
 
 	it('says "No guests today!" on No, with a way to change it', async () => {
@@ -169,6 +209,7 @@ describe('Any guests today?', () => {
 	it('shows the board on Yes, and the answer can be cleared', async () => {
 		const screen = setup({ hasGuests: true });
 		expect(screen.shows()).toBe('board');
+		await screen.ready();
 		expect(screen.text()).toContain('Who is here?');
 		expect(screen.text()).toContain('Tap each guest who is here.');
 		expect(screen.labels()).toEqual(['Officer Dan']);
@@ -190,22 +231,24 @@ describe('Any guests today?', () => {
 			const here = checkInOf({ name: 'Officer Dan', person: dan.id });
 			const screen = setup({ hasGuests, guestDailies: [here] });
 			expect(screen.shows()).toBe('board');
+			await screen.ready();
 			expect(screen.button('Guests:').textContent).toContain('Yes');
 			await screen.click(screen.button('Guests: Yes'));
 			expect(screen.answers).toEqual([]); // nothing saved, nobody taken back
 			expect(screen.text()).toContain(
-				'A guest is checked in, so the answer stays Yes. Tap the checked-in guest to take them back first.'
+				'A guest is checked in, so it stays Yes. Tap them to take them back first.'
 			);
 			expect(screen.state()).toEqual({ here: true, busy: false });
 			// taken back on another screen: the note goes, and the answer can change
 			await screen.show({ guestDailies: [] });
-			expect(screen.text()).not.toContain('the answer stays Yes');
+			expect(screen.text()).not.toContain('it stays Yes');
 		}
 	);
 
 	it('saves Yes when a guest is tapped on a board shown for a check-in', async () => {
 		const here = checkInOf({ name: 'Officer Dan', person: dan.id });
 		const screen = setup({ hasGuests: undefined, guestDailies: [here] });
+		await screen.ready();
 		await screen.tap(); // taken back
 		expect(screen.answers).toEqual([true]);
 		await screen.show({ guestDailies: [], hasGuests: true });
@@ -216,6 +259,7 @@ describe('Any guests today?', () => {
 describe('→ right after a tap (settled)', () => {
 	it('waits for the check-in to show on the board, then lets → go on (to Welcome)', async () => {
 		const screen = setup();
+		await screen.ready();
 		await screen.tap();
 		expect(screen.state()).toEqual({ here: true, busy: true });
 		let done: boolean | undefined;
@@ -231,6 +275,7 @@ describe('→ right after a tap (settled)', () => {
 
 	it("doesn't let → go on when Add New Guest was opened meanwhile (what is typed would be lost)", async () => {
 		const screen = setup();
+		await screen.ready();
 		await screen.tap();
 		const waiting = screen.settled();
 		await new Promise((r) => setTimeout(r, 100));
@@ -245,6 +290,7 @@ describe('→ right after a tap (settled)', () => {
 
 	it("doesn't let → go on either when Add New Guest was opened and closed meanwhile", async () => {
 		const screen = setup();
+		await screen.ready();
 		await screen.tap();
 		const waiting = screen.settled();
 		await screen.openNewGuest();
@@ -263,6 +309,7 @@ describe('→ right after a tap (settled)', () => {
 describe('a check-in that gets no answer', () => {
 	it('shows the tile as it was once the save gives up, says why, and can be tapped again', async () => {
 		const screen = setup();
+		await screen.ready();
 		await screen.tap();
 		expect(screen.state()).toEqual({ here: true, busy: true });
 		await screen.tap(); // ignored while it is on its way
@@ -351,6 +398,49 @@ describe('the board and the search', () => {
 		expect(document.querySelector<HTMLInputElement>('#new-guest-name')!.value).toBe('Uncl');
 	});
 
+	it('lets → go on after Enter checked the guest found in (the empty search box keeps no keys)', async () => {
+		manyVisitors();
+		const screen = setup();
+		await loaded(screen);
+		const box = await screen.search('visitor 11');
+		box.focus();
+		// typing: the arrows move the caret
+		await fireEvent.keyDown(box, { key: 'ArrowRight' });
+		expect(screen.pages).toEqual([]);
+		await fireEvent.keyDown(box, { key: 'Enter' });
+		saves[0].answer(checkInOf(saves[0].fields));
+		await vi.waitFor(() => expect(box.value).toBe(''));
+		expect(document.activeElement).toBe(box);
+		await fireEvent.keyDown(box, { key: 'ArrowRight' });
+		expect(screen.pages).toEqual(['right']);
+	});
+
+	it('says that nothing was found where screen readers hear it', async () => {
+		manyVisitors();
+		const screen = setup();
+		await loaded(screen);
+		await screen.search('Uncl');
+		const note = screen.root.querySelector('[data-guest-note]')!;
+		expect(note.getAttribute('aria-live')).toBe('polite');
+		expect(note.textContent).toContain('No guest called “Uncl” yet.');
+	});
+
+	it('checks the guest found in with Enter even right after the board changed', async () => {
+		manyVisitors();
+		const screen = setup();
+		await loaded(screen);
+		await screen.search('visitor 10');
+		await screen.tap('Visitor 10');
+		saves[0].answer(checkInOf(saves[0].fields));
+		await vi.waitFor(() => expect(screen.labels()).toHaveLength(8)); // the board again
+		expect(screen.labels()[0]).toBe('Visitor 10');
+		// (a tap now would be ignored: the board just came back under the finger)
+		const box = await screen.search('visitor 11');
+		await fireEvent.keyDown(box, { key: 'Enter' });
+		expect(saves).toHaveLength(2);
+		expect(saves[1].fields.name).toBe('Visitor 11');
+	});
+
 	it('checks the one guest found in with Enter, and Escape clears the search', async () => {
 		manyVisitors();
 		const screen = setup();
@@ -368,5 +458,92 @@ describe('the board and the search', () => {
 		await tick();
 		expect(box.value).toBe('');
 		expect(saves).toHaveLength(1);
+	});
+});
+
+describe('the board waits for the earlier guests', () => {
+	it("doesn't show other guests first: it says it is getting them, then shows the board once", async () => {
+		let release = () => {};
+		historyWait = new Promise((done) => (release = done));
+		for (let i = 1; i <= 9; i++) history.push(visit(`Visitor 0${i}`, `2026-11-${10 + i}`));
+		const screen = setup();
+		await new Promise((done) => setTimeout(done, 50));
+		expect(screen.labels()).toEqual([]);
+		expect(screen.root.querySelector('[data-guest-loading]')?.textContent).toContain(
+			'Getting the guests…'
+		);
+		release();
+		await screen.ready();
+		expect(screen.labels()[0]).toBe('Visitor 09');
+		expect(screen.labels()).toHaveLength(8);
+	});
+
+	it('shows what it has after a moment if they take long', async () => {
+		vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] });
+		try {
+			historyWait = new Promise(() => {}); // never
+			const screen = setup();
+			await vi.advanceTimersByTimeAsync(1900);
+			expect(screen.labels()).toEqual([]);
+			await vi.advanceTimersByTimeAsync(200);
+			expect(screen.labels()).toEqual(['Officer Dan']);
+		} finally {
+			vi.useRealTimers();
+		}
+	});
+});
+
+describe('a tap on what just came up under the finger (the second tap of a double tap)', () => {
+	it('is ignored on the board that came up after Yes, for a moment', async () => {
+		const screen = setup({ hasGuests: undefined, follow: true });
+		await screen.click(screen.button('Yes'));
+		await screen.ready();
+		await screen.tap(); // Officer Dan's tile, where Yes was
+		expect(saves).toHaveLength(0);
+		await afterDoubleTap();
+		await screen.tap();
+		expect(saves).toHaveLength(1);
+	});
+
+	it('is ignored on the board that came back after a check-in from the search', async () => {
+		history.push(visit('José', '2025-03-10'), visit('Nana', '2026-11-16'));
+		const screen = setup();
+		await vi.waitFor(() => expect(screen.labels()).toHaveLength(3));
+		await screen.search('jose');
+		await screen.tap('José');
+		saves[0].answer(checkInOf(saves[0].fields));
+		await vi.waitFor(() => expect(screen.labels()).toHaveLength(3)); // the board again
+		await screen.tap('Nana');
+		await screen.tap('Officer Dan');
+		expect(saves).toHaveLength(1);
+		await afterDoubleTap();
+		await screen.tap('Nana');
+		expect(saves).toHaveLength(2);
+	});
+
+	it('is ignored on the board when Add New Guest closes after a check-in, not after Cancel', async () => {
+		history.push(visit('Nana', '2026-11-16'));
+		const screen = setup();
+		await vi.waitFor(() => expect(screen.labels()).toHaveLength(2));
+		await screen.openNewGuest();
+		await fireEvent.input(document.querySelector('#new-guest-name')!, {
+			target: { value: 'nana' }
+		});
+		await tick();
+		await screen.click(screen.button('Yes, check in Nana'));
+		saves[0].answer(checkInOf(saves[0].fields));
+		await vi.waitFor(() => expect(screen.dialogOpen()).toBe(false));
+		await screen.tap(); // Officer Dan, under the popup's button
+		await screen.click(screen.button('Guests: Yes'));
+		expect(saves).toHaveLength(1);
+		expect(screen.answers).toEqual([]);
+		await afterDoubleTap();
+		// Cancel (or Escape): nothing changed under the finger, the board can be tapped at once
+		await screen.openNewGuest();
+		await fireEvent.keyDown(window, { key: 'Escape' });
+		await tick();
+		expect(screen.dialogOpen()).toBe(false);
+		await screen.tap();
+		expect(saves).toHaveLength(2);
 	});
 });

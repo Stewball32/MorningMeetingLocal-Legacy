@@ -8,6 +8,7 @@ import {
 	PICTURES_AT_ONCE,
 	answerProblem,
 	applyPersonEvent,
+	boardLayout,
 	checkNewGuestName,
 	cleanGuestName,
 	dealPictures,
@@ -905,6 +906,27 @@ describe('the board (guestBoard)', () => {
 	});
 });
 
+describe('boardLayout', () => {
+	it('is two rows of four for up to eight guests, whatever the size', () => {
+		for (const count of [0, 1, 5, 8]) {
+			expect(boardLayout(count, 2.7)).toEqual({ columns: 4, rows: 2 });
+			expect(boardLayout(count, 0)).toEqual({ columns: 4, rows: 2 });
+		}
+	});
+
+	it('gives more than eight guests the columns and rows with the biggest tiles', () => {
+		// the guest screen's grid is about 2.7 times as wide as it is high
+		expect(boardLayout(9, 2.7)).toEqual({ columns: 5, rows: 2 });
+		expect(boardLayout(10, 2.7)).toEqual({ columns: 5, rows: 2 });
+		expect(boardLayout(12, 2.7)).toEqual({ columns: 6, rows: 2 });
+		expect(boardLayout(17, 2.7)).toEqual({ columns: 6, rows: 3 });
+		// a narrow box: more rows
+		expect(boardLayout(12, 1)).toEqual({ columns: 4, rows: 3 });
+		// not measured (yet): rows of four
+		expect(boardLayout(12, 0)).toEqual({ columns: 4, rows: 3 });
+	});
+});
+
 describe('searchGuests', () => {
 	const tile = (label: string, extra: Partial<GuestTile> = {}) =>
 		({ key: `visitor:${label}`, kind: 'visitor', label, lastSeen: '', ...extra }) as GuestTile;
@@ -979,10 +1001,10 @@ describe('Any guests today?', () => {
 		expect(answerProblem(undefined, 0)).toBeUndefined();
 		expect(answerProblem(true, 3)).toBeUndefined();
 		expect(answerProblem(false, 1)).toBe(
-			'A guest is checked in, so the answer stays Yes. Tap the checked-in guest to take them back first.'
+			'A guest is checked in, so it stays Yes. Tap them to take them back first.'
 		);
 		expect(answerProblem(undefined, 2)).toBe(
-			'2 guests are checked in, so the answer stays Yes. Tap the checked-in guests to take them back first.'
+			'Guests are checked in, so it stays Yes. Tap them to take them back first.'
 		);
 	});
 });

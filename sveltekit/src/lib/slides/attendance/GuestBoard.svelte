@@ -31,6 +31,7 @@
 	import { clearSaveError, saveStatus } from '#lib/present/saveStatus.svelte.ts';
 	import {
 		answerProblem,
+		boardLayout,
 		cleanGuestName,
 		guestAnswer,
 		guestBoard,
@@ -46,7 +47,7 @@
 		type GuestCheckInFields,
 		type GuestTile as Tile
 	} from '#lib/slides/people.ts';
-	import { onMount } from 'svelte';
+	import { onMount, tick } from 'svelte';
 	import Pencil from '@lucide/svelte/icons/pencil';
 	import Search from '@lucide/svelte/icons/search';
 	import UserRoundPlus from '@lucide/svelte/icons/user-round-plus';
@@ -95,6 +96,13 @@
 	let seen: readonly GuestDaily[] = seenCache?.date === day ? seenCache.guests : [];
 	let earlierFailed = false;
 	let loadingEarlier = false;
+	/**
+	 * The board waits for the earlier guests (the first time on this day), so it doesn't show
+	 * other guests first and then swap them; for a moment at most (see onMount), and not if they
+	 * can't be loaded (PocketBase is down: the regular guests and today's then).
+	 */
+	let historyReady = $state(earlierCache?.date === day);
+	const HISTORY_WAIT_MS = 2000;
 
 	let tiles: Tile[] = $derived.by(() => {
 		// guests seen here today stay on the board when they are taken back (a tap by mistake)
@@ -131,11 +139,15 @@
 			earlierFailed = true;
 		} finally {
 			loadingEarlier = false;
+			historyReady = true;
 		}
 	};
 	onMount(() => {
 		reorder();
 		loadEarlier();
+		// (a slow PocketBase: the board then shows what it has, and the earlier guests once they come)
+		const waited = setTimeout(() => (historyReady = true), HISTORY_WAIT_MS);
+		return () => clearTimeout(waited);
 	});
 	// PocketBase couldn't be reached: try again when today's check-ins are reloaded (the presenter
 	// does that when the connection comes back)
@@ -162,16 +174,35 @@
 	onMount(() => () => clearTimeout(noteTimer));
 
 	const setAnswer = (to: boolean | undefined) => {
+		if (tapLock) return;
 		// a Yes / No tap never takes a guest back: while one is checked in it stays Yes
 		const problem = answerProblem(to, guestDailies.length);
 		if (problem) return showNote(problem);
 		showNote('');
 		answer(to);
+		// the button tapped is gone: what came instead is under the finger (and the focus)
+		lockTaps();
+		tick().then(focusAnswer);
 	};
 	/** Yes or No on the question (tapping the chosen answer again clears it) */
 	const tapAnswer = (tapped: boolean) => setAnswer(tappedAnswer(hasGuests, tapped));
 	/** "Guests: Yes ✎": back to the question */
 	const changeAnswer = () => setAnswer(undefined);
+
+	let root: HTMLElement | undefined = $state();
+	/**
+	 * The focus was on a button that is gone (or nowhere): it goes to what stands for the answer
+	 * now (the question's Yes, or "Guests: Yes ✎").
+	 */
+	const focusAnswer = () => {
+		const at = document.activeElement;
+		if (at && at !== document.body && at.isConnected) return;
+		root
+			?.querySelector<HTMLElement>(
+				shownAnswer === undefined ? '[data-answer="yes"]' : '[data-answer-change]'
+			)
+			?.focus();
+	};
 	/** a guest tapped or added here: that answers Yes (so taking the last one back keeps the board) */
 	const confirmYes = () => {
 		if (hasGuests !== true) answer(true);
@@ -189,6 +220,23 @@
 	let pending: Record<string, { here: boolean; saved: boolean; held: boolean }> = $state({});
 	const DOUBLE_TAP_MS = 400;
 	const SETTLE_MS = 4000;
+
+	/**
+	 * The screen just changed under a finger: the board came up after Yes (or the question after
+	 * "Guests: Yes ✎"), the search was cleared after a check-in, or Add New Guest closed after one
+	 * (its Add, or "Check in Officer Dan"; Cancel has no guest under it). For 0.4
+	 * seconds taps on the guests and on the answer are ignored, so the second tap of a double tap
+	 * (or a second Enter) doesn't land on whatever came up under the finger, and check in, or take
+	 * back, a guest nobody tapped. (Enter in the search, and Add New Guest, aren't held up.)
+	 */
+	let tapLock = $state(false);
+	let tapLockTimer: ReturnType<typeof setTimeout> | undefined;
+	const lockTaps = () => {
+		tapLock = true;
+		clearTimeout(tapLockTimer);
+		tapLockTimer = setTimeout(() => (tapLock = false), DOUBLE_TAP_MS);
+	};
+	onMount(() => () => clearTimeout(tapLockTimer));
 
 	const isHere = (tile: Tile) => pending[tile.key]?.here ?? !!tile.checkIn;
 	/** the tile's save is on its way */
@@ -355,17 +403,30 @@
 	const typedName = $derived(cleanGuestName(search));
 	/** the board, or the guests found */
 	const shown = $derived(searching ? found.tiles : screen.board);
-	// two rows of four (more rows only for more than eight guests here today)
-	const rows = $derived(Math.max(2, Math.ceil(shown.length / 4)));
-	const tileSize = $derived(`calc((100cqh - ${rows - 1} * 3cqh) / ${rows})`);
+	// Two rows of four. More than eight guests here today (rare) get more columns, or rows, as
+	// big as they fit: the grid's size is measured for that.
+	let gridWidth = $state(0);
+	let gridHeight = $state(0);
+	const layout = $derived(boardLayout(shown.length, gridHeight ? gridWidth / gridHeight : 0));
+	const GAP_X = 2.5; // cqh
+	const GAP_Y = 3; // cqh
+	const tileSize = $derived(
+		`min(calc((100cqh - ${layout.rows - 1} * ${GAP_Y}cqh) / ${layout.rows}), calc((100cqw - ${layout.columns - 1} * ${GAP_X}cqh) / ${layout.columns}))`
+	);
 
 	const clearSearch = () => (search = '');
 
-	const tapTile = async (tile: Tile) => {
+	/** A tap on a guest (or Enter in the search, `typed`, which nothing can have come up under). */
+	const tapTile = async (tile: Tile, typed = false) => {
+		if (tapLock && !typed) return;
 		const fromSearch = searching;
 		const tapped = await tap(tile);
-		// checked in from the search: back to the board, which shows them as here
-		if (fromSearch && tapped.checkedIn) clearSearch();
+		// checked in from the search: back to the board, which shows them as here (and the board
+		// comes up under the finger)
+		if (fromSearch && tapped.checkedIn) {
+			clearSearch();
+			lockTaps();
+		}
 	};
 
 	const onSearchKeydown = (event: KeyboardEvent) => {
@@ -377,7 +438,7 @@
 			event.preventDefault();
 			// exactly one guest found: Enter checks them in
 			const [only] = found.tiles;
-			if (found.found === 1 && !isHere(only)) tapTile(only);
+			if (found.found === 1 && !isHere(only)) tapTile(only, true);
 		}
 	};
 
@@ -424,8 +485,10 @@
 		addingGuest = true;
 	};
 
-	const closeNewGuest = () => {
+	const closeNewGuest = (checkedIn = false) => {
 		addingGuest = false;
+		// a guest checked in with a tap on the popup: the board is under the finger now
+		if (checkedIn) lockTaps();
 		// back to the button that opened it (once the screen is no longer inert)
 		setTimeout(() => addButton?.focus());
 	};
@@ -438,19 +501,33 @@
 
 	const onKeydown = (event: KeyboardEvent) => {
 		// while Add New Guest is open (or a field has the focus, like the search) the arrow keys
-		// move the caret and the focus: flipping the slide would lose what is typed
-		if (addingGuest || isTextEntry(event.target)) return;
+		// move the caret and the focus: flipping the slide would lose what is typed. (The empty
+		// search box doesn't hold them: e.g. after Enter checked a guest in, → goes on.)
+		if (addingGuest) return;
+		if (isTextEntry(event.target) && !(event.target === searchBox && !search)) return;
 		if (event.key === 'ArrowLeft') pageLeft();
 		else if (event.key === 'ArrowRight') pageRight();
 	};
-
-	const answerButton =
-		'btn preset-tonal-surface text-size-1 absolute top-[3%] left-[2%] z-10 flex items-center gap-[0.4em] rounded-full border-2 px-[0.9em] py-[0.25em] font-bold';
 </script>
 
 <svelte:window onkeydown={onKeydown} />
 
+<!-- the answer, and a way to change it (like the old corner Undo) -->
+{#snippet answerControl(where: string)}
+	<button
+		type="button"
+		class="btn preset-tonal-surface text-size-1 absolute left-[2%] z-10 flex items-center gap-[0.4em] rounded-full border-2 px-[0.9em] py-[0.25em] font-bold {where}"
+		aria-label={`Guests: ${shownAnswer ? 'Yes' : 'No'}. Change the answer`}
+		data-answer-change
+		onclick={changeAnswer}
+	>
+		Guests: {shownAnswer ? 'Yes' : 'No'}
+		<Pencil class="size-[0.9em]" aria-hidden="true" strokeWidth={2.5} />
+	</button>
+{/snippet}
+
 <div
+	bind:this={root}
 	class="relative flex h-full w-full flex-col items-center"
 	inert={addingGuest}
 	data-guest-screen={shownAnswer === undefined ? 'question' : shownAnswer ? 'board' : 'no'}
@@ -478,139 +555,134 @@
 				</button>
 			</div>
 		</div>
+	{:else if !shownAnswer}
+		{@render answerControl('top-[3%]')}
+		<div class="flex h-full w-full flex-col items-center justify-center gap-[5%] pb-[4%]">
+			<h1 class="text-size-8 text-center font-black">No guests today!</h1>
+			<p class="text-size-4 text-center">That's OK. Tap → to take attendance.</p>
+		</div>
 	{:else}
-		<!-- the answer, and a way to change it (like the old corner Undo) -->
-		<button
-			type="button"
-			class={answerButton}
-			aria-label={`Guests today: ${shownAnswer ? 'Yes' : 'No'}. Change the answer`}
-			data-answer-change
-			onclick={changeAnswer}
-		>
-			Guests: {shownAnswer ? 'Yes' : 'No'}
-			<Pencil class="size-[0.9em]" aria-hidden="true" strokeWidth={2.5} />
-		</button>
-
-		{#if !shownAnswer}
-			<div class="flex h-full w-full flex-col items-center justify-center gap-[5%] pb-[4%]">
-				<h1 class="text-size-8 text-center font-black">No guests today!</h1>
-				<p class="text-size-4 text-center">That's OK. Tap → to take attendance.</p>
-			</div>
-		{:else}
-			<header class="flex h-[19%] w-full flex-col items-center justify-center pt-[1%]">
+		<!-- the heading's line has the answer beside it; the note's line is the whole width under it -->
+		<header class="flex h-[19%] w-full flex-col items-center pt-[1%]">
+			<div class="relative flex w-full shrink-0 items-center justify-center">
+				{@render answerControl('top-1/2 -translate-y-1/2')}
 				<h1 class="text-size-6 text-center font-black">Who is here?</h1>
-				<!-- (what the search found, or why the answer can't change) -->
-				<p
-					class="text-size-2 px-[3%] text-center leading-tight font-semibold {shownNote
-						? 'text-error-700'
-						: ''}"
-					aria-live="polite"
-					data-guest-note
-				>
-					{#if shownNote}
-						{shownNote}
-					{:else if !searching}
-						Tap each guest who is here.
-					{:else if found.found === 0}
-						<!-- (said below, in big) -->
-						&nbsp;
-					{:else if found.found > found.tiles.length}
-						Tap the guest who is here. Keep typing to see more.
-					{:else}
-						Tap the guest who is here.
-					{/if}
-				</p>
-			</header>
-
-			<div
-				class="[container-type:size] flex h-[62%] w-[94%] items-center justify-center"
-				role="group"
-				aria-label={searching ? 'Guests found' : 'Guests'}
-				data-guest-grid={searching ? 'search' : 'board'}
+			</div>
+			<!-- (what the search found, or why the answer can't change) -->
+			<p
+				class="{shownNote
+					? 'text-size-1 text-error-700'
+					: 'text-size-2'} line-clamp-2 px-[3%] text-center leading-tight font-semibold"
+				aria-live="polite"
+				data-guest-note
 			>
-				{#if shown.length > 0}
-					<div
-						class="flex flex-wrap content-center justify-center gap-x-[2.5cqh] gap-y-[3cqh]"
-						style:width="calc(4 * {tileSize} + 7.5cqh)"
-						style:height="100%"
-					>
-						{#each shown as tile (tile.key)}
-							<div style:width={tileSize} style:height={tileSize}>
-								<GuestTile
-									label={tile.label}
-									picture={tile.picture}
-									here={isHere(tile)}
-									busy={isSaving(tile)}
-									onclick={() => tapTile(tile)}
-								/>
-							</div>
-						{/each}
-					</div>
-				{:else if searching}
-					<div class="flex flex-col items-center gap-[0.5em] text-center">
-						<p class="text-size-4 font-bold [overflow-wrap:anywhere]">
-							No guest called “{typedName}” yet.
-						</p>
-						<p class="text-size-2">Is it someone new? Tap “Add New Guest” to add them.</p>
-					</div>
+				{#if shownNote}
+					{shownNote}
+				{:else if !searching}
+					Tap each guest who is here.
+				{:else if found.found === 0}
+					<!-- (said below, in big) -->
+					&nbsp;<span class="sr-only">No guest called “{typedName}” yet.</span>
+				{:else if found.found > found.tiles.length}
+					Tap the guest who is here. Keep typing to see more.
 				{:else}
-					<div class="flex flex-col items-center gap-[0.5em] text-center">
-						<p class="text-size-4 font-bold">No guests yet.</p>
-						<p class="text-size-2">Is someone visiting? Tap “Add New Guest” to add them.</p>
-					</div>
+					Tap the guest who is here.
 				{/if}
-			</div>
+			</p>
+		</header>
 
-			<!-- (the slide's arrows are in the bottom right corner) -->
-			<div class="flex h-[19%] w-full items-center gap-[2.5%] pr-[10%] pl-[3%]">
-				<label class="relative flex h-[60%] min-w-0 flex-1 items-center">
-					<span class="sr-only">Search for a guest</span>
-					<Search
-						class="text-size-3 pointer-events-none absolute left-[0.7em] size-[1em] opacity-60"
-						aria-hidden="true"
-					/>
-					<input
-						bind:this={searchBox}
-						bind:value={search}
-						class="input text-size-3 h-full w-full rounded-full border-2 pr-[2.4em] pl-[2.2em]"
-						type="text"
-						inputmode="search"
-						enterkeyhint="search"
-						autocomplete="off"
-						autocapitalize="words"
-						spellcheck="false"
-						placeholder="Search for a guest…"
-						data-guest-search
-						onkeydown={onSearchKeydown}
-					/>
-					{#if search}
-						<button
-							type="button"
-							class="btn-icon text-size-3 absolute right-[0.35em] aspect-square h-[80%] rounded-full hover:bg-black/10"
-							aria-label="Clear the search"
-							onclick={() => {
-								clearSearch();
-								searchBox?.focus();
-							}}
-						>
-							<X class="size-[1em]" aria-hidden="true" strokeWidth={3} />
-						</button>
-					{/if}
-				</label>
-				<button
-					bind:this={addButton}
-					type="button"
-					class="btn {searching && found.found === 0
-						? 'preset-filled-success-500 ring-success-300 ring-[0.3em]'
-						: 'preset-filled-primary-500'} text-size-3 flex h-[60%] shrink-0 items-center gap-[0.4em] rounded-full border-2 px-[1em] font-bold"
-					data-add-new-guest
-					onclick={openNewGuest}
+		<div
+			bind:clientWidth={gridWidth}
+			bind:clientHeight={gridHeight}
+			class="[container-type:size] flex h-[62%] w-[94%] items-center justify-center"
+			role="group"
+			aria-label={searching ? 'Guests found' : 'Guests'}
+			data-guest-grid={searching ? 'search' : 'board'}
+		>
+			{#if !historyReady && !searching}
+				<p class="text-size-2 opacity-60" data-guest-loading>Getting the guests…</p>
+			{:else if shown.length > 0}
+				<!-- (a grid: the columns are exactly as many as asked for, whatever the rounding) -->
+				<div
+					class="grid content-center justify-center gap-x-[2.5cqh] gap-y-[3cqh]"
+					style:grid-template-columns="repeat({layout.columns}, {tileSize})"
+					style:grid-auto-rows={tileSize}
+					data-columns={layout.columns}
 				>
-					<UserRoundPlus class="size-[1.1em]" aria-hidden="true" strokeWidth={2.5} />
-					Add New Guest
-				</button>
-			</div>
-		{/if}
+					{#each shown as tile (tile.key)}
+						<GuestTile
+							label={tile.label}
+							picture={tile.picture}
+							here={isHere(tile)}
+							busy={isSaving(tile)}
+							onclick={() => tapTile(tile)}
+						/>
+					{/each}
+				</div>
+			{:else if searching}
+				<div class="flex flex-col items-center gap-[0.5em] text-center">
+					<p class="text-size-4 font-bold [overflow-wrap:anywhere]">
+						No guest called “{typedName}” yet.
+					</p>
+					<p class="text-size-2">Is it someone new? Tap “Add New Guest” to add them.</p>
+				</div>
+			{:else}
+				<div class="flex flex-col items-center gap-[0.5em] text-center">
+					<p class="text-size-4 font-bold">No guests yet.</p>
+					<p class="text-size-2">Is someone visiting? Tap “Add New Guest” to add them.</p>
+				</div>
+			{/if}
+		</div>
+
+		<!-- (the slide's arrows are in the bottom right corner) -->
+		<div class="flex h-[19%] w-full items-center gap-[2.5%] pr-[10%] pl-[3%]">
+			<label class="relative flex h-[60%] min-w-0 flex-1 items-center">
+				<span class="sr-only">Search for a guest</span>
+				<Search
+					class="text-size-3 pointer-events-none absolute left-[0.7em] size-[1em] opacity-60"
+					aria-hidden="true"
+				/>
+				<input
+					bind:this={searchBox}
+					bind:value={search}
+					class="input text-size-3 h-full w-full rounded-full border-2 pr-[2.4em] pl-[2.2em]"
+					type="text"
+					inputmode="search"
+					enterkeyhint="search"
+					autocomplete="off"
+					autocapitalize="words"
+					spellcheck="false"
+					placeholder="Search for a guest…"
+					data-guest-search
+					onkeydown={onSearchKeydown}
+				/>
+				{#if search}
+					<button
+						type="button"
+						class="btn-icon text-size-3 absolute right-[0.35em] aspect-square h-[80%] rounded-full hover:bg-black/10"
+						aria-label="Clear the search"
+						onclick={() => {
+							clearSearch();
+							searchBox?.focus();
+						}}
+					>
+						<X class="size-[1em]" aria-hidden="true" strokeWidth={3} />
+					</button>
+				{/if}
+			</label>
+			<button
+				bind:this={addButton}
+				type="button"
+				class="btn {searching && found.found === 0
+					? 'preset-filled-success-500 ring-success-300 ring-[0.3em]'
+					: 'preset-filled-primary-500'} text-size-3 flex h-[60%] shrink-0 items-center gap-[0.4em] rounded-full border-2 px-[1em] font-bold"
+				data-add-new-guest
+				onclick={openNewGuest}
+			>
+				<UserRoundPlus class="size-[1.1em]" aria-hidden="true" strokeWidth={2.5} />
+				Add New Guest
+			</button>
+		</div>
 	{/if}
 </div>
 

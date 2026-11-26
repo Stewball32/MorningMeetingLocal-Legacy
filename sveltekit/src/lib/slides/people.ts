@@ -509,6 +509,32 @@ export const rememberArrivals = (
 	return added.length ? [...arrivals, ...new Set(added)] : arrivals;
 };
 
+/**
+ * How the board lays out `count` guests in a box `aspect` times as wide as it is high: two rows
+ * of four for up to eight (the board never changes shape for fewer), and for more (guests here
+ * today) the columns and rows that give the biggest square tiles, two rows at least. `gapX` and
+ * `gapY` are the gaps between the tiles, as parts of the box's height.
+ */
+export const boardLayout = (
+	count: number,
+	aspect: number,
+	gapX = 0.025,
+	gapY = 0.03
+): { columns: number; rows: number } => {
+	if (count <= BOARD_SIZE || !(aspect > 0))
+		return { columns: 4, rows: Math.max(2, Math.ceil(count / 4)) };
+	let best = { columns: 4, rows: Math.ceil(count / 4), size: 0 };
+	for (let rows = 2; rows <= Math.ceil(count / 4); rows++) {
+		const columns = Math.max(4, Math.ceil(count / rows));
+		const size = Math.min(
+			(1 - (rows - 1) * gapY) / rows,
+			(aspect - (columns - 1) * gapX) / columns
+		);
+		if (size > best.size) best = { columns, rows: Math.ceil(count / columns), size };
+	}
+	return { columns: best.columns, rows: best.rows };
+};
+
 export interface GuestSearch {
 	/** the first `limit` guests found */
 	tiles: GuestTile[];
@@ -562,9 +588,10 @@ export const tappedAnswer = (saved: unknown, tapped: boolean): boolean | undefin
  */
 export const answerProblem = (to: boolean | undefined, checkedIn: number): string | undefined => {
 	if (to === true || checkedIn === 0) return undefined;
+	// (one line on the guest screen, even at 800x600)
 	return checkedIn === 1
-		? 'A guest is checked in, so the answer stays Yes. Tap the checked-in guest to take them back first.'
-		: `${checkedIn} guests are checked in, so the answer stays Yes. Tap the checked-in guests to take them back first.`;
+		? 'A guest is checked in, so it stays Yes. Tap them to take them back first.'
+		: 'Guests are checked in, so it stays Yes. Tap them to take them back first.';
 };
 
 // --- The Welcome screen ----------------------------------------------------------------------

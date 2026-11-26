@@ -30,4 +30,14 @@ if (!Element.prototype.animate) {
 	};
 }
 
+// jsdom has no ResizeObserver (Svelte's bind:clientWidth uses it): sizes stay 0, as jsdom lays
+// nothing out
+if (!('ResizeObserver' in window)) {
+	window.ResizeObserver = class {
+		observe() {}
+		unobserve() {}
+		disconnect() {}
+	} as unknown as typeof ResizeObserver;
+}
+
 // add more mocks here if you need them
