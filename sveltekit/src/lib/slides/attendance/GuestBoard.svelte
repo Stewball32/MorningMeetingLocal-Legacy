@@ -238,6 +238,14 @@
 		tapLockTimer = setTimeout(() => (tapLock = false), DOUBLE_TAP_MS);
 	};
 	onMount(() => () => clearTimeout(tapLockTimer));
+	// The same when the answer changed on another screen (or a check-in there made it Yes): the
+	// board, the question or "No guests today!" came up here at once, under a finger that was on
+	// its way to Yes, No or a guest.
+	let answerBefore: { shown: boolean | undefined } | undefined;
+	$effect(() => {
+		if (answerBefore && answerBefore.shown !== shownAnswer) lockTaps();
+		answerBefore = { shown: shownAnswer };
+	});
 
 	const isHere = (tile: Tile) => pending[tile.key]?.here ?? !!tile.checkIn;
 	/** the tile's save is on its way */

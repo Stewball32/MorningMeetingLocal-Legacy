@@ -543,6 +543,42 @@ describe('a tap on what just came up under the finger (the second tap of a doubl
 		expect(saves).toHaveLength(1);
 	});
 
+	it('is ignored on the board that came up when another screen answered Yes, and on the question that came back', async () => {
+		const screen = setup({ hasGuests: undefined });
+		await new Promise((done) => setTimeout(done, 20));
+		await screen.show({ hasGuests: true });
+		await screen.ready();
+		await screen.tap(); // Officer Dan's tile, where No (or Yes) was
+		expect(saves).toHaveLength(0);
+		await afterDoubleTap();
+		await screen.tap();
+		expect(saves).toHaveLength(1);
+		saves[0].answer(checkInOf(saves[0].fields));
+		await screen.show({ guestDailies: [] });
+		await afterDoubleTap();
+		// another screen's "Guests: Yes ✎": the question comes back under the finger
+		await screen.show({ hasGuests: undefined });
+		expect(screen.shows()).toBe('question');
+		await screen.click(screen.button('No'));
+		expect(screen.answers).toEqual([]);
+		await afterDoubleTap();
+		await screen.click(screen.button('No'));
+		expect(screen.answers).toEqual([false]);
+	});
+
+	it("is ignored on the board that came up for another screen's check-in over the question", async () => {
+		const screen = setup({ hasGuests: undefined });
+		await new Promise((done) => setTimeout(done, 20));
+		await screen.show({ guestDailies: [checkInOf({ name: 'Mom' })] });
+		await screen.ready();
+		expect(screen.shows()).toBe('board');
+		await screen.tap();
+		expect(saves).toHaveLength(0);
+		await afterDoubleTap();
+		await screen.tap();
+		expect(saves).toHaveLength(1);
+	});
+
 	it('is ignored on the board that came back after a check-in from the search', async () => {
 		history.push(visit('José', '2025-03-10'), visit('Nana', '2026-11-16'));
 		const screen = setup();
