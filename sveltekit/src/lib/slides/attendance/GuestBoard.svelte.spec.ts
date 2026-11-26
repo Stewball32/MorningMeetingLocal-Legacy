@@ -441,6 +441,44 @@ describe('the board and the search', () => {
 		expect(saves[1].fields.name).toBe('Visitor 11');
 	});
 
+	it('keeps the results where they are while a check-in from them is on its way: the second tap of a double tap lands on the same guest', async () => {
+		manyVisitors();
+		const screen = setup();
+		await loaded(screen);
+		await screen.search('visitor');
+		const results = screen.labels();
+		expect(results).toHaveLength(8);
+		// the last one: on its way in, today is their most recent appearance, but they stay there
+		await screen.tap(results[7]!);
+		expect(screen.labels()).toEqual(results);
+		expect(screen.state(results[7]!)).toEqual({ here: true, busy: true });
+		// (a slow save: the second tap comes before its answer, on the same spot)
+		await screen.click(screen.root.querySelectorAll<HTMLElement>('[data-guest-tile]')[7]);
+		expect(saves).toHaveLength(1);
+		expect(saves[0].fields.name).toBe(results[7]);
+		saves[0].answer(checkInOf(saves[0].fields));
+		await vi.waitFor(() =>
+			expect(screen.root.querySelector<HTMLInputElement>('[data-guest-search]')!.value).toBe('')
+		);
+		expect(saves).toHaveLength(1);
+	});
+
+	it('keeps the results where they are when another screen checks one of them in, and the next search has them first', async () => {
+		manyVisitors();
+		const screen = setup();
+		await loaded(screen);
+		await screen.search('visitor');
+		const results = screen.labels();
+		const record = checkInOf({ name: 'Visitor 08' });
+		await screen.show({ guestDailies: [record] });
+		expect(screen.labels()).toEqual(results);
+		expect(screen.state('Visitor 08').here).toBe(true);
+		// typed again: today is their most recent appearance
+		await screen.search('');
+		await screen.search('visitor');
+		expect(screen.labels()[0]).toBe('Visitor 08');
+	});
+
 	it('checks the one guest found in with Enter, and Escape clears the search', async () => {
 		manyVisitors();
 		const screen = setup();

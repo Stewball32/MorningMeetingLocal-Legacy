@@ -38,6 +38,7 @@
 		guestBoardError,
 		guestBoardTiles,
 		guestOrder,
+		inOrderOf,
 		olderTwin,
 		rememberArrivals,
 		rememberGuests,
@@ -399,10 +400,26 @@
 	let search = $state('');
 	let searchBox: HTMLInputElement | undefined = $state();
 	const searching = $derived(searchKey(search) !== '');
-	const found = $derived(searchGuests(screen.all, search));
+	/**
+	 * The guests' order (their keys) when the search text last changed: the results keep it, so a
+	 * guest tapped there (on their way in they are first in `screen.all`), or checked in on
+	 * another screen, doesn't move under the finger before the search is cleared (not state: see
+	 * `found`).
+	 */
+	let resultsOrder: { text: string; keys: readonly string[] } = { text: '', keys: [] };
+	const found = $derived.by(() => {
+		const text = searchKey(search);
+		if (text !== resultsOrder.text) resultsOrder = { text, keys: screen.all.map((t) => t.key) };
+		return searchGuests(inOrderOf(screen.all, resultsOrder.keys), search);
+	});
 	const typedName = $derived(cleanGuestName(search));
 	/** the board, or the guests found */
-	const shown = $derived(searching ? found.tiles : screen.board);
+	const shown = $derived.by(() => {
+		// (`found` follows the search when it is empty too: the same text typed again later gets
+		// the guests' order of then)
+		const results = found;
+		return searching ? results.tiles : screen.board;
+	});
 	// Two rows of four. More than eight guests here today (rare) get more columns, or rows, as
 	// big as they fit: the grid's size is measured for that.
 	let gridWidth = $state(0);

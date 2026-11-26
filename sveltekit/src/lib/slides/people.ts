@@ -579,6 +579,23 @@ export const searchGuests = (
 	return { tiles: found.slice(0, limit), found: found.length };
 };
 
+/**
+ * `tiles` in the order of `keys` (an earlier order of them), and the guests it doesn't have after
+ * them, as they come. The search keeps its results in the order the guests had when its text last
+ * changed: a guest tapped there (their check-in on its way puts them first in guestBoard's `all`),
+ * or checked in on another screen meanwhile, doesn't move, so the second tap of a double tap (or
+ * a slow save) never lands on another guest.
+ */
+export const inOrderOf = (tiles: readonly GuestTile[], keys: readonly string[]): GuestTile[] => {
+	const rank = new Map(keys.map((key, at) => [key, at]));
+	return [
+		...tiles
+			.filter((tile) => rank.has(tile.key))
+			.sort((a, b) => rank.get(a.key)! - rank.get(b.key)!),
+		...tiles.filter((tile) => !rank.has(tile.key))
+	];
+};
+
 // --- Any guests today? -----------------------------------------------------------------------
 
 /**

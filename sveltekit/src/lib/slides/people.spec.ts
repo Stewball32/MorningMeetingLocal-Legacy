@@ -25,6 +25,7 @@ import {
 	guestPerson,
 	guestPictureUrl,
 	inCheckInOrder,
+	inOrderOf,
 	isPerson,
 	lastIconOf,
 	localDayOf,
@@ -1031,6 +1032,32 @@ describe('searchGuests', () => {
 		expect(names(searchGuests(all, 'off').tiles)).toEqual(['Officer Dan']);
 		expect(names(searchGuests(all, 'dan').tiles)).toEqual(['Officer Dan', 'Danielle']);
 		expect(searchKey('  Zoë   Ñandú ')).toBe('zoe nandu');
+	});
+
+	it('keeps the results in an earlier order (inOrderOf): a guest on their way in doesn’t jump to the front', () => {
+		const tiles = Array.from({ length: 10 }, (_, i) =>
+			tile(`Visitor ${String(i + 1).padStart(2, '0')}`)
+		);
+		const order = tiles.map((t) => t.key);
+		// the order when the search text was typed
+		const before = guestBoard(tiles, order).all;
+		expect(names(searchGuests(before, 'visitor').tiles)[7]).toBe('Visitor 08');
+		// Visitor 08 tapped in the results: on their way in, they are first in `all`
+		const now = guestBoard(tiles, order, { pending: ['visitor:Visitor 08'] }).all;
+		expect(names(now)[0]).toBe('Visitor 08');
+		const kept = searchGuests(
+			inOrderOf(
+				now,
+				before.map((t) => t.key)
+			),
+			'visitor'
+		);
+		expect(names(kept.tiles)).toEqual(names(searchGuests(before, 'visitor').tiles));
+		// guests the earlier order doesn't have come after, as they come
+		const added = [tile('New One'), ...now];
+		expect(names(inOrderOf(added, order)).slice(-2)).toEqual(['Visitor 10', 'New One']);
+		expect(inOrderOf([], order)).toEqual([]);
+		expect(names(inOrderOf(now, []))).toEqual(names(now));
 	});
 });
 
