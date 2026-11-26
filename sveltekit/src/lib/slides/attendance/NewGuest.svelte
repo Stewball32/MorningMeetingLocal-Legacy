@@ -265,6 +265,25 @@
 
 <svelte:window onkeydown={onKeydown} />
 
+<!-- the picture picked (the plain one when there are no pictures for guests), or a "?" -->
+{#snippet previewPicture()}
+	{#if picked || choices.length === 0}
+		<img
+			class="aspect-square h-[2.4em] shrink-0 object-contain"
+			src={picked?.picture ?? DEFAULT_AVATAR}
+			alt={picked ? picked.label : 'the plain picture'}
+			onerror={showDefault}
+		/>
+	{:else}
+		<span
+			class="flex aspect-square h-[2.4em] shrink-0 items-center justify-center rounded-full border-2 border-dashed font-bold opacity-60"
+			aria-hidden="true"
+		>
+			?
+		</span>
+	{/if}
+{/snippet}
+
 <!-- covers the whole slide; the backdrop doesn't close it (a slip of the finger would lose the name) -->
 <div
 	class="bg-surface-50/80 absolute inset-0 z-30 flex items-center justify-center backdrop-blur-sm"
@@ -421,62 +440,59 @@
 					</div>
 				</div>
 
-				<!-- what went wrong (always there, so screen readers hear it when it appears) -->
-				<div id="new-guest-problem" class="mt-auto flex flex-col gap-[0.4em]" aria-live="assertive">
-					{#if pickedGone}
-						<p class="text-size-1 text-error-700 leading-tight font-semibold" role="alert">
-							That picture was just removed on the Icons page. Please pick another one.
-						</p>
-					{/if}
-					{#if problem}
-						<p
-							class="text-size-1 text-error-700 leading-tight font-semibold [overflow-wrap:anywhere]"
-							role="alert"
-							data-new-guest-problem
+				<div class="mt-auto flex flex-col gap-[0.4em]">
+					<!-- The guest as they will be, right above Add: the picture picked (never lost when other
+					pictures are dealt) and the whole name. (Not while there is a question about the name:
+					it needs the room, and shows who has that name. On a small screen: beside Add.) -->
+					{#if !(regular || visitor)}
+						<div
+							class="text-size-2 hidden min-w-0 items-center gap-[0.5em] rounded-2xl border-2 border-dashed px-[0.6em] py-[0.3em] lg:flex"
+							data-new-guest-preview
 						>
-							{problem}
-						</p>
+							{@render previewPicture()}
+							<span
+								class="line-clamp-2 min-w-0 leading-tight font-semibold [overflow-wrap:anywhere] {name
+									? ''
+									: 'opacity-60'}"
+								data-new-guest-preview-name
+							>
+								{name || 'New guest'}
+							</span>
+						</div>
 					{/if}
+
+					<!-- what went wrong (always there, so screen readers hear it when it appears) -->
+					<div id="new-guest-problem" class="flex flex-col gap-[0.4em]" aria-live="assertive">
+						{#if pickedGone}
+							<p class="text-size-1 text-error-700 leading-tight font-semibold" role="alert">
+								That picture was just removed on the Icons page. Please pick another one.
+							</p>
+						{/if}
+						{#if problem}
+							<p
+								class="text-size-1 text-error-700 leading-tight font-semibold [overflow-wrap:anywhere]"
+								role="alert"
+								data-new-guest-problem
+							>
+								{problem}
+							</p>
+						{/if}
+					</div>
 				</div>
 			</div>
 
-			<!-- (a row on a small screen, where there is no room for more) -->
-			<div class="flex shrink-0 items-center gap-[0.5em] lg:flex-col lg:items-stretch">
-				<!-- the guest as they will be: the picture picked (never lost when other pictures are
-				dealt), and the whole name (on a small screen the picture, beside "Add Uncle Bob") -->
+			<div class="flex shrink-0 items-center gap-[0.5em]">
+				<!-- (a small screen has no room for the preview above: the picture is here, and Add says
+				the name) -->
 				<div
-					class="text-size-2 flex shrink-0 items-center gap-[0.5em] rounded-2xl border-2 border-dashed px-[0.4em] py-[0.3em] lg:min-w-0 lg:px-[0.6em]"
-					data-new-guest-preview
+					class="text-size-2 flex shrink-0 items-center rounded-2xl border-2 border-dashed px-[0.4em] py-[0.3em] lg:hidden"
+					data-new-guest-preview-small
 				>
-					{#if picked || choices.length === 0}
-						<img
-							class="aspect-square h-[2.4em] shrink-0 object-contain"
-							src={picked?.picture ?? DEFAULT_AVATAR}
-							alt={picked ? picked.label : 'the plain picture'}
-							onerror={showDefault}
-						/>
-					{:else}
-						<span
-							class="flex aspect-square h-[2.4em] shrink-0 items-center justify-center rounded-full border-2 border-dashed font-bold opacity-60"
-							aria-hidden="true"
-						>
-							?
-						</span>
-					{/if}
-					<span class="hidden min-w-0 lg:block">
-						<span
-							class="line-clamp-2 leading-tight font-semibold [overflow-wrap:anywhere] {name
-								? ''
-								: 'opacity-60'}"
-							data-new-guest-preview-name
-						>
-							{name || 'New guest'}
-						</span>
-					</span>
+					{@render previewPicture()}
 				</div>
 				<button
 					type="button"
-					class="{bigButton} preset-filled-success-500 min-w-0 flex-1 lg:w-full lg:flex-none"
+					class="{bigButton} preset-filled-success-500 min-w-0 flex-1"
 					disabled={saving || pickedGone}
 					data-new-guest-add
 					onclick={addGuest}

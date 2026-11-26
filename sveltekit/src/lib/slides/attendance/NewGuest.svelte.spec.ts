@@ -91,6 +91,7 @@ function setup({
 		nameBox: () => dialog().querySelector<HTMLInputElement>('#new-guest-name')!,
 		pronoun: (value: string) => dialog().querySelector<HTMLElement>(`[data-pronoun="${value}"]`)!,
 		picture: (id: string) => dialog().querySelector<HTMLElement>(`[data-picture="${id}"]`)!,
+		/** the preview above Add (from 1024 px stages; a small one has just the picture, beside Add) */
 		preview: () => dialog().querySelector<HTMLElement>('[data-new-guest-preview]')!,
 		addButton: () => dialog().querySelector<HTMLElement>('[data-new-guest-add]')!,
 		problem: () => dialog().querySelector('[data-new-guest-problem]')?.textContent?.trim() ?? '',
@@ -352,8 +353,11 @@ describe('Add New Guest: a name the guest screen has', () => {
 		// (ten pictures: all of them are shown, his too)
 		const ten = iconMap(Array.from({ length: 10 }, (_, i) => iconOf(i + 1)));
 		const popup = setup({ icons: ten, tiles: tilesWith(), name: 'Grandpa Joe' });
+		// (the question has the room the preview above Add would take, and shows who it is)
+		expect(popup.preview()).toBeNull();
 		await popup.click(popup.button('No, someone new'));
 		expect(popup.text()).not.toContain('Is it the same person?');
+		expect(popup.preview().textContent).toContain('Grandpa Joe');
 		await popup.click(popup.picture(cat));
 		expect(popup.problem()).toBe(
 			'The other Grandpa Joe has this picture. Please pick a different one, so the two can be told apart.'
