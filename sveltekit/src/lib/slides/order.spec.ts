@@ -25,8 +25,9 @@ describe('the presenter order', () => {
 	});
 
 	it('shows Welcome only when a guest is checked in', () => {
-		expect(shownScreens(true)).toEqual(ATTENDANCE_SCREENS);
-		expect(shownScreens(false)).toEqual([
+		const guestsCheckedIn = true;
+		expect(shownScreens(guestsCheckedIn)).toEqual(ATTENDANCE_SCREENS);
+		expect(shownScreens(!guestsCheckedIn)).toEqual([
 			'guests',
 			'students',
 			'studentMath',
@@ -54,6 +55,16 @@ describe('the presenter order', () => {
 	it('skips Welcome both ways without guests', () => {
 		expect(nextScreen('guests', false)).toBe('students');
 		expect(previousScreen('students', false)).toBe('guests');
+	});
+
+	it('goes on from the guest screen by who is checked in, not by the Yes / No answer', () => {
+		// "No", no answer, or "Yes" with nobody tapped yet: nobody is checked in, → skips Welcome;
+		// a guest checked in (whatever the answer says): → goes to Welcome
+		expect(nextScreen('guests', false)).toBe('students');
+		expect(nextScreen('guests', true)).toBe('welcome');
+		expect(screenToShow('guests', false)).toBe('guests');
+		expect(startScreen('guests', false)).toBe('guests');
+		expect(startScreen('welcome', true)).toBe('welcome');
 	});
 
 	it('leaves the slide at the ends (→ after How many people, ← before Guests)', () => {
