@@ -639,9 +639,10 @@ export interface PictureDeal {
 }
 
 /**
- * A random set of pictures for Add New Guest, in a random order: pictures nobody uses that weren't
- * just shown first, then those just shown, then those in use (same order). With fewer pictures
- * than `count`, all of them, shuffled.
+ * A random set of pictures for Add New Guest, in a random order. The first time: pictures nobody
+ * uses first, then those in use. Other pictures (with `previous`): those that weren't just shown
+ * first (nobody's, then those in use), then those just shown (the same), so the button always
+ * shows as many new ones as there are. With fewer pictures than `count`, all of them, shuffled.
  */
 export const dealPictures = ({
 	choices,
@@ -656,7 +657,7 @@ export const dealPictures = ({
 	const tiers: string[][] = [[], [], [], []];
 	for (const id of shuffled(choices, random)) {
 		if (id === kept) continue;
-		tiers[(inUse.has(id) ? 2 : 0) + (shownBefore.has(id) ? 1 : 0)].push(id);
+		tiers[(shownBefore.has(id) ? 2 : 0) + (inUse.has(id) ? 1 : 0)].push(id);
 	}
 	const dealt = shuffled(tiers.flat().slice(0, Math.max(0, count - (kept ? 1 : 0))), random);
 	if (kept) {
@@ -664,6 +665,39 @@ export const dealPictures = ({
 		dealt.splice(at === -1 ? 0 : Math.min(at, dealt.length), 0, kept);
 	}
 	return dealt;
+};
+
+/**
+ * `dealt` topped up to `count` pictures (or as many as there are) when more pictures came since
+ * it was dealt (icons turned on for guests while Add New Guest is open): the ones there stay where
+ * they are, pictures gone meanwhile go, and the new ones are added in a random order (nobody's
+ * first). The same list when there is nothing to add or take away.
+ */
+export const topUpPictures = ({
+	dealt,
+	choices,
+	inUse = new Set(),
+	count = PICTURES_AT_ONCE,
+	random = Math.random
+}: {
+	dealt: readonly string[];
+	choices: readonly string[];
+	inUse?: ReadonlySet<string>;
+	count?: number;
+	random?: () => number;
+}): readonly string[] => {
+	const there = new Set(choices);
+	const kept = dealt.filter((id) => there.has(id));
+	const want = Math.min(count, choices.length);
+	if (kept.length >= want) return kept.length === dealt.length ? dealt : kept;
+	const shown = new Set(kept);
+	const more = dealPictures({
+		choices: choices.filter((id) => !shown.has(id)),
+		inUse,
+		count: want - kept.length,
+		random
+	});
+	return [...kept, ...more];
 };
 
 /**

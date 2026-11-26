@@ -37,6 +37,7 @@ import {
 	studentsOf,
 	tappedAnswer,
 	teachersOf,
+	topUpPictures,
 	visibleGuestDailies,
 	welcomeLine,
 	type GuestTile
@@ -987,12 +988,55 @@ describe('Add New Guest: the pictures', () => {
 		const a = dealPictures({ choices: fifty, random: seeded(6) });
 		const b = dealPictures({ choices: fifty, previous: a, random: seeded(7) });
 		expect(b.some((id) => a.includes(id))).toBe(false);
-		// pictures in use come last, after those just shown
+		// new pictures first: those nobody uses, then those in use; those just shown last
 		const inUse = new Set(fifty.slice(0, 10));
 		const fresh = fifty.filter((id) => !inUse.has(id) && !a.includes(id));
+		const freshInUse = fifty.filter((id) => inUse.has(id) && !a.includes(id));
 		const c = dealPictures({ choices: fifty, inUse, previous: a, random: seeded(8) });
-		expect(c.filter((id) => fresh.includes(id))).toHaveLength(Math.min(25, fresh.length));
-		expect(c.some((id) => inUse.has(id))).toBe(false);
+		expect(fresh.every((id) => c.includes(id))).toBe(true);
+		expect(c.filter((id) => freshInUse.includes(id))).toHaveLength(
+			Math.min(freshInUse.length, 25 - fresh.length)
+		);
+		expect(c.filter((id) => a.includes(id))).toHaveLength(
+			Math.max(0, 25 - fresh.length - freshInUse.length)
+		);
+	});
+
+	it('shows as many new pictures as there are after a refresh, with 40 and 10 of them in use', () => {
+		// (the first set has none in use: 30 free; the refresh has 5 free and 10 in use that are new)
+		const inUse = new Set(ids40.slice(0, 10));
+		const first = dealPictures({ choices: ids40, inUse, random: seeded(13) });
+		expect(first.some((id) => inUse.has(id))).toBe(false);
+		const second = dealPictures({ choices: ids40, inUse, previous: first, random: seeded(14) });
+		expect(second.filter((id) => !first.includes(id))).toHaveLength(15);
+		expect(second.filter((id) => inUse.has(id))).toHaveLength(10);
+	});
+
+	it('tops the pictures up when more come while Add New Guest is open, keeping those there', () => {
+		// three icons turned on one at a time
+		let dealt: readonly string[] = dealPictures({ choices: ['fox'], random: seeded(15) });
+		expect(dealt).toEqual(['fox']);
+		dealt = topUpPictures({ dealt, choices: ['fox', 'owl'], random: seeded(16) });
+		expect(dealt).toEqual(['fox', 'owl']);
+		dealt = topUpPictures({ dealt, choices: ['fox', 'owl', 'tulip'], random: seeded(17) });
+		expect(dealt).toEqual(['fox', 'owl', 'tulip']);
+		// nothing new: the same list
+		expect(topUpPictures({ dealt, choices: ['tulip', 'owl', 'fox'] })).toBe(dealt);
+		// a full grid stays as it is when more come
+		const full = dealPictures({ choices: ids40.slice(0, 30), random: seeded(18) });
+		expect(topUpPictures({ dealt: full, choices: ids40 })).toBe(full);
+		// one deleted: another takes its place at the end (nobody's first)
+		const gone = full[3];
+		const inUse = new Set(ids40.filter((id) => !full.includes(id) && id !== 'i39'));
+		const after = topUpPictures({
+			dealt: full,
+			choices: ids40.filter((id) => id !== gone),
+			inUse,
+			random: seeded(19)
+		});
+		expect(after).toEqual([...full.filter((id) => id !== gone), 'i39']);
+		// everything there: nothing to add
+		expect(topUpPictures({ dealt: [], choices: [] })).toEqual([]);
 	});
 
 	it('shows all of fewer than 25 pictures, shuffled', () => {

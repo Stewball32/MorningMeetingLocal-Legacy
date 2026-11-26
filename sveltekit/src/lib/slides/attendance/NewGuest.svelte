@@ -20,10 +20,11 @@
 		newGuestPictures,
 		PICTURES_AT_ONCE,
 		samePictureProblem,
+		topUpPictures,
 		type GuestCheckInFields,
 		type GuestTile
 	} from '#lib/slides/people.ts';
-	import { onMount, tick } from 'svelte';
+	import { onMount, tick, untrack } from 'svelte';
 	import { fade } from 'svelte/transition';
 	import RefreshCw from '@lucide/svelte/icons/refresh-cw';
 
@@ -42,8 +43,8 @@
 		add: (fields: GuestCheckInFields) => Promise<string | undefined>;
 		/** checks in a guest the screen has instead (a regular guest, or an earlier visitor) */
 		checkIn: (tile: GuestTile) => Promise<string | undefined>;
-		/** closes the popup (after Cancel, or once the guest is in) */
-		close: () => void;
+		/** closes the popup: after Cancel (or Escape), or once the guest is in (`checkedIn`) */
+		close: (checkedIn?: boolean) => void;
 	}
 
 	let {
@@ -99,19 +100,26 @@
 			random
 		});
 	/** the pictures dealt (a new random set each time the popup opens) */
-	let dealt: string[] = $state(deal());
+	let dealt: readonly string[] = $state.raw(deal());
 	/** those that are still there (one deleted on the Icons page meanwhile is gone) */
 	const shownPictures = $derived(dealt.flatMap((id) => byId.get(id) ?? []));
-	// the first pictures arrived while it was open: deal them
+	// Pictures turned on for guests while it is open (e.g. on the Icons page, one at a time) are
+	// added until the grid is full; one deleted meanwhile makes room for another. The pictures
+	// there stay where they are.
 	$effect(() => {
-		if (shownPictures.length === 0 && choices.length > 0) dealt = deal();
+		const ids = choices.map((choice) => choice.value);
+		untrack(() => {
+			const next = topUpPictures({ dealt, choices: ids, inUse, random });
+			if (next !== dealt) dealt = next;
+		});
 	});
 	const picked = $derived(byId.get(iconId));
 	// the picked icon was deleted, or turned off for guests, meanwhile
 	const pickedGone = $derived(!!iconId && !picked);
 	const morePictures = $derived(choices.length > PICTURES_AT_ONCE);
-	// five rows of five; on a small screen they keep a size you can tap, and the grid scrolls
-	const gridRows = $derived(`repeat(${Math.ceil(shownPictures.length / 5)}, minmax(4.2em, 1fr))`);
+	// five rows of five (on a small screen they keep a size you can see and tap, and the grid
+	// scrolls: see the grid's class)
+	const gridRows = $derived(Math.ceil(shownPictures.length / 5));
 
 	/** 🔄 Other pictures: a new set, the picked one kept in its place */
 	const otherPictures = () => {
@@ -160,7 +168,7 @@
 		const error = await checkIn(tile);
 		saving = false;
 		if (error) problem = error;
-		else close();
+		else close(true);
 	};
 
 	/** moves the keyboard to the question about the name (it says what is needed) */
@@ -203,7 +211,7 @@
 		const error = await add({ name: check.name, pronoun, avatar: iconId, person: '' });
 		saving = false;
 		if (error) problem = error;
-		else close();
+		else close(true);
 	};
 
 	// --- Keys --------------------------------------------------------------------------------------
@@ -212,7 +220,8 @@
 	const onKeydown = (event: KeyboardEvent) => {
 		if (event.key === 'Escape') {
 			event.preventDefault();
-			close();
+			// (not while Add saves, like Cancel: what goes wrong is said here)
+			if (!saving) close();
 		} else if (event.key === 'Tab' && dialog) {
 			// keep Tab inside the popup: the screen behind it is inert, but the presenter's Home and
 			// fullscreen buttons aren't. From anywhere else (the popup itself, the page), Tab goes to
@@ -282,7 +291,7 @@
 						type="button"
 						class="btn preset-tonal-surface text-size-1 shrink-0 rounded-full border-2 px-[0.8em] py-[0.15em] font-semibold disabled:opacity-50"
 						disabled={saving}
-						onclick={close}
+						onclick={() => close()}
 					>
 						Cancel
 					</button>
@@ -431,34 +440,43 @@
 				</div>
 			</div>
 
-			<div class="flex shrink-0 items-center gap-[0.5em]">
-				<!-- the guest as they will be: the picture picked (never lost when other pictures are dealt) -->
+			<!-- (a row on a small screen, where there is no room for more) -->
+			<div class="flex shrink-0 items-center gap-[0.5em] lg:flex-col lg:items-stretch">
+				<!-- the guest as they will be: the picture picked (never lost when other pictures are
+				dealt), and the whole name (on a small screen the picture, beside "Add Uncle Bob") -->
 				<div
-					class="text-size-2 flex min-w-0 flex-1 items-center gap-[0.4em] rounded-full border-2 border-dashed px-[0.5em] py-[0.15em]"
+					class="text-size-2 flex shrink-0 items-center gap-[0.5em] rounded-2xl border-2 border-dashed px-[0.4em] py-[0.3em] lg:min-w-0 lg:px-[0.6em]"
 					data-new-guest-preview
 				>
 					{#if picked || choices.length === 0}
 						<img
-							class="aspect-square h-[1.8em] shrink-0 object-contain"
+							class="aspect-square h-[2.4em] shrink-0 object-contain"
 							src={picked?.picture ?? DEFAULT_AVATAR}
 							alt={picked ? picked.label : 'the plain picture'}
 							onerror={showDefault}
 						/>
 					{:else}
 						<span
-							class="flex aspect-square h-[1.8em] shrink-0 items-center justify-center rounded-full border-2 border-dashed font-bold opacity-60"
+							class="flex aspect-square h-[2.4em] shrink-0 items-center justify-center rounded-full border-2 border-dashed font-bold opacity-60"
 							aria-hidden="true"
 						>
 							?
 						</span>
 					{/if}
-					<span class="min-w-0 truncate font-semibold {name ? '' : 'opacity-60'}">
-						{name || 'New guest'}
+					<span class="hidden min-w-0 lg:block">
+						<span
+							class="line-clamp-2 leading-tight font-semibold [overflow-wrap:anywhere] {name
+								? ''
+								: 'opacity-60'}"
+							data-new-guest-preview-name
+						>
+							{name || 'New guest'}
+						</span>
 					</span>
 				</div>
 				<button
 					type="button"
-					class="{bigButton} preset-filled-success-500 shrink-0"
+					class="{bigButton} preset-filled-success-500 min-w-0 flex-1 lg:w-full lg:flex-none"
 					disabled={saving || pickedGone}
 					data-new-guest-add
 					onclick={addGuest}
@@ -500,8 +518,8 @@
 				</div>
 			{:else}
 				<div
-					class="text-size-00 grid min-h-0 flex-1 grid-cols-5 gap-[1.2%] overflow-y-auto p-[0.6%]"
-					style:grid-template-rows={gridRows}
+					class="text-size-00 grid min-h-0 flex-1 grid-cols-5 [grid-template-rows:repeat(var(--rows),minmax(6.5em,1fr))] gap-[1.2%] overflow-y-auto p-[0.6%] lg:[grid-template-rows:repeat(var(--rows),minmax(0,1fr))]"
+					style:--rows={gridRows}
 					role="group"
 					aria-label="Pictures for guests"
 					data-picture-grid

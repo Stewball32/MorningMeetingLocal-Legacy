@@ -51,7 +51,7 @@ function setup({
 	const added: GuestCheckInFields[] = [];
 	const checkedIn: GuestTile[] = [];
 	const close = vi.fn();
-	render(NewGuest, {
+	const view = render(NewGuest, {
 		icons,
 		tiles,
 		inUse,
@@ -81,6 +81,8 @@ function setup({
 		added,
 		checkedIn,
 		close,
+		/** the presenter's live maps changed */
+		show: (props: { icons?: Map<string, IconRecord> }) => view.rerender(props),
 		text,
 		button,
 		buttons,
@@ -152,6 +154,8 @@ describe('Add New Guest: one page', () => {
 		expect(popup.added).toEqual([
 			{ name: 'Aunt Lily', pronoun: 'she', avatar: picture, person: '' }
 		]);
+		// (closed with the guest in: the guest screen holds taps for a moment)
+		expect(popup.close).toHaveBeenCalledWith(true);
 	});
 
 	it('says what is missing: a name, then a picture', async () => {
@@ -189,6 +193,25 @@ describe('Add New Guest: one page', () => {
 		);
 		expect(popup.close).not.toHaveBeenCalled();
 		expect(popup.addButton().textContent?.trim()).toBe('Add Mom');
+	});
+
+	it("doesn't close on Escape while Add saves (like Cancel), so what went wrong is said", async () => {
+		let answer: (value: string | undefined) => void = () => {};
+		const popup = setup({
+			name: 'Uncle Bob',
+			add: () => new Promise((done) => (answer = done))
+		});
+		await popup.click(popup.picture(popup.shownPictures()[0]));
+		await popup.click(popup.addButton());
+		expect(popup.button('Cancel').hasAttribute('disabled')).toBe(true);
+		await fireEvent.keyDown(window, { key: 'Escape' });
+		expect(popup.close).not.toHaveBeenCalled();
+		answer("Can't reach PocketBase, so Uncle Bob wasn't added. Please try again in a moment.");
+		await vi.waitFor(() => expect(popup.problem()).toContain("Uncle Bob wasn't added"));
+		// once it is done, Escape cancels again (nobody checked in)
+		await fireEvent.keyDown(window, { key: 'Escape' });
+		expect(popup.close).toHaveBeenCalledTimes(1);
+		expect(popup.close).toHaveBeenCalledWith();
 	});
 });
 
@@ -230,6 +253,28 @@ describe('Add New Guest: the pictures', () => {
 			[iconOf(1), iconOf(2), iconOf(4)].map((icon) => icon.id).sort()
 		);
 		expect(popup.button('Other pictures').hasAttribute('disabled')).toBe(true);
+	});
+
+	it('adds pictures turned on for guests while it is open, until the grid is full', async () => {
+		const off = (n: number) => iconOf(n, { for_guests: false });
+		const popup = setup({ icons: iconMap([off(1), off(2), off(3)]), name: 'Pat' });
+		expect(popup.text()).toContain('There are no pictures for guests yet');
+		// turned on one at a time on the Icons page
+		await popup.show({ icons: iconMap([iconOf(1), off(2), off(3)]) });
+		expect(popup.shownPictures()).toEqual([iconOf(1).id]);
+		await popup.click(popup.picture(iconOf(1).id));
+		await popup.show({ icons: iconMap([iconOf(1), iconOf(2), off(3)]) });
+		await popup.show({ icons: iconMap([iconOf(1), iconOf(2), iconOf(3)]) });
+		expect(popup.shownPictures()).toEqual([iconOf(1), iconOf(2), iconOf(3)].map((i) => i.id));
+		expect(popup.picture(iconOf(1).id).getAttribute('aria-pressed')).toBe('true');
+		// a full grid stays as it is when more come
+		const many = Array.from({ length: 40 }, (_, i) => iconOf(i + 1));
+		await popup.show({ icons: iconMap(many) });
+		const full = popup.shownPictures();
+		expect(full).toHaveLength(25);
+		expect(full.slice(0, 3)).toEqual([iconOf(1), iconOf(2), iconOf(3)].map((i) => i.id));
+		await popup.show({ icons: iconMap([...many, iconOf(41)]) });
+		expect(popup.shownPictures()).toEqual(full);
 	});
 
 	it('shows the pictures names small, in full on hover', () => {
