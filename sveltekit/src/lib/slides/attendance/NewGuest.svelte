@@ -391,7 +391,11 @@
 								<button
 									type="button"
 									class="{bigButton} preset-filled-primary-500 text-size-1"
-									onclick={() => (someoneNew = true)}
+									onclick={() => {
+										someoneNew = true;
+										// (Add's "tap “Yes, someone else” above" is done)
+										problem = '';
+									}}
 								>
 									Yes, someone else
 								</button>

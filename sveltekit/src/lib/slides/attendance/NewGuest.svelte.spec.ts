@@ -383,6 +383,9 @@ describe('Add New Guest: a name the guest screen has', () => {
 		);
 		expect(popup.added).toEqual([]);
 		await popup.click(popup.button('Yes, someone else'));
+		// the question is gone, and so is what Add said about it
+		expect(popup.text()).not.toContain('Is this someone else');
+		expect(popup.problem()).toBeFalsy();
 		await popup.click(popup.addButton());
 		await vi.waitFor(() => expect(popup.close).toHaveBeenCalled());
 		expect(popup.added).toHaveLength(1);
