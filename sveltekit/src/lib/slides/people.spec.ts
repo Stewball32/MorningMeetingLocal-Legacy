@@ -28,6 +28,7 @@ import {
 	lastIconOf,
 	newGuestPictures,
 	olderTwin,
+	rememberArrivals,
 	rememberGuests,
 	samePictureProblem,
 	searchGuests,
@@ -756,7 +757,9 @@ describe('the board (guestBoard)', () => {
 	it('never changes the board when a guest on it is tapped in or out', () => {
 		const before = labels(guestBoard(tilesOf(), order).board);
 		// a tap on its way
-		expect(labels(guestBoard(tilesOf(), order, ['visitor:v03']).board)).toEqual(before);
+		expect(labels(guestBoard(tilesOf(), order, { pending: ['visitor:v03'] }).board)).toEqual(
+			before
+		);
 		// saved, then taken back (this screen saw it)
 		const v03 = checkIn('V03', 1);
 		expect(labels(guestBoard(tilesOf([v03]), order).board)).toEqual(before);
@@ -769,7 +772,7 @@ describe('the board (guestBoard)', () => {
 	it('puts a guest checked in from the search at the front, and the last one goes', () => {
 		const v11 = checkIn('V11', 1);
 		// on its way: at the front already, so the board shows it as soon as the search clears
-		expect(labels(guestBoard(tilesOf(), order, ['visitor:v11']).board)).toEqual([
+		expect(labels(guestBoard(tilesOf(), order, { pending: ['visitor:v11'] }).board)).toEqual([
 			'V11',
 			...first8.slice(0, 7)
 		]);
@@ -797,6 +800,56 @@ describe('the board (guestBoard)', () => {
 			'V04',
 			'V06'
 		]);
+	});
+
+	it('keeps a tile tapped on the board where it is when another screen checks someone in meanwhile', () => {
+		// V08 (the last tile) tapped here, and on its way
+		const pending = ['visitor:v08'];
+		let arrivals = rememberArrivals([], tilesOf(), pending);
+		expect(arrivals).toEqual(['visitor:v08']);
+		expect(labels(guestBoard(tilesOf(), order, { pending, arrivals }).board)).toEqual(first8);
+		// another screen checks V11 in (from its search) before V08's check-in is back: V11 comes to
+		// the front, V07 goes, and V08 stays where it is
+		const v11 = checkIn('V11', 5);
+		arrivals = rememberArrivals(arrivals, tilesOf([v11]), pending);
+		const meanwhile = ['V11', ...first8.slice(0, 6), 'V08'];
+		expect(labels(guestBoard(tilesOf([v11]), order, { pending, arrivals }).board)).toEqual(
+			meanwhile
+		);
+		// V08's check-in is back, saved before V11's or (a slow network) after it: nothing moves
+		for (const minute of [4, 6]) {
+			const today = [v11, checkIn('V08', minute)];
+			expect(rememberArrivals(arrivals, tilesOf(today))).toBe(arrivals);
+			expect(labels(guestBoard(tilesOf(today), order, { arrivals }).board)).toEqual(meanwhile);
+		}
+		// (a reload goes by when they were saved)
+		const today = [v11, checkIn('V08', 6)];
+		const reloaded = rememberArrivals([], tilesOf(today));
+		expect(reloaded).toEqual(['visitor:v11', 'visitor:v08']);
+		expect(labels(guestBoard(tilesOf(today), order, { arrivals: reloaded }).board)).toEqual([
+			'V08',
+			'V11',
+			...first8.slice(0, 6)
+		]);
+	});
+
+	it('puts a guest tapped in from the search after the guests who came before, and before later ones', () => {
+		const v10 = checkIn('V10', 1);
+		let arrivals = rememberArrivals([], tilesOf([v10]));
+		// V12 tapped in from the search; then V11 is checked in on another screen
+		arrivals = rememberArrivals(arrivals, tilesOf([v10]), ['visitor:v12']);
+		const v11 = checkIn('V11', 3);
+		arrivals = rememberArrivals(arrivals, tilesOf([v10, v11]), ['visitor:v12']);
+		expect(arrivals).toEqual(['visitor:v10', 'visitor:v12', 'visitor:v11']);
+		const board = guestBoard(tilesOf([v10, v11]), order, { pending: ['visitor:v12'], arrivals });
+		expect(labels(board.board)).toEqual(['V11', 'V12', 'V10', ...first8.slice(0, 5)]);
+		// V12's check-in is back (saved after V11's): the same board
+		const today = [v10, v11, checkIn('V12', 4)];
+		expect(labels(guestBoard(tilesOf(today), order, { arrivals }).board)).toEqual(
+			labels(board.board)
+		);
+		// nobody new: the same list
+		expect(rememberArrivals(arrivals, tilesOf(today))).toBe(arrivals);
 	});
 
 	it("lists today's guests first for the search, the latest first", () => {

@@ -416,20 +416,33 @@ export interface GuestBoard {
 	all: GuestTile[];
 }
 
+/** Today's guests as the guest screen has seen them come (see guestBoard). */
+export interface GuestsToday {
+	/** guests tapped in here whose check-in is on its way (their keys), in tap order */
+	pending?: readonly string[];
+	/**
+	 * The keys of today's guests in the order they came to this screen: checked in when it opened
+	 * (by their check-in's `created`), tapped in here, or seen checked in on another screen. A
+	 * guest tapped here keeps that place when their check-in comes back, even if another screen's
+	 * check-in reached PocketBase first. Guests it doesn't have come after, by `created`.
+	 */
+	arrivals?: readonly string[];
+}
+
 /**
  * The board: the first `size` guests of the order (guests the order doesn't have yet, e.g. one
  * just added on the People page, come after the others), and every guest here today.
  *
  * Someone here today who isn't on the board (checked in with the search, Add New Guest, or on
  * another screen) takes a place at the front, and the last guest who isn't here today drops off
- * the end. Being here today (`hereSince`, or a check-in on its way: `pending`, in tap order) lasts
- * until the screen reloads, even for a guest taken back, so a tap never moves, adds or removes a
- * guest on the board. With more than `size` guests here today, they are all on it.
+ * the end. Being here today (`hereSince`, or a check-in on its way: `pending`) lasts until the
+ * screen reloads, even for a guest taken back, so a tap never moves, adds or removes a guest on
+ * the board. With more than `size` guests here today, they are all on it.
  */
 export const guestBoard = (
 	tiles: readonly GuestTile[],
 	order: readonly string[],
-	pending: readonly string[] = [],
+	{ pending = [], arrivals = [] }: GuestsToday = {},
 	size = BOARD_SIZE
 ): GuestBoard => {
 	const rank = new Map(order.map((key, at) => [key, at]));
@@ -437,16 +450,22 @@ export const guestBoard = (
 		.filter((tile) => rank.has(tile.key))
 		.sort((a, b) => rank.get(a.key)! - rank.get(b.key)!);
 	const natural = [...ranked, ...tiles.filter((tile) => !rank.has(tile.key)).sort(byRecency)];
-	// today's guests in the order they came (check-ins on their way after them, in tap order)
+	// today's guests in the order they came (see GuestsToday)
+	const came = new Map(arrivals.map((key, at) => [key, at]));
 	const tapped = new Map(pending.map((key, at) => [key, at]));
-	const cameAt = (tile: GuestTile): [number, string | number] =>
-		tile.hereSince !== undefined ? [0, tile.hereSince] : [1, tapped.get(tile.key)!];
+	const cameAt = (tile: GuestTile): [number, string, number] =>
+		came.has(tile.key)
+			? [came.get(tile.key)!, '', 0]
+			: tile.hereSince !== undefined
+				? [Infinity, tile.hereSince, 0]
+				: [Infinity, '\uffff', tapped.get(tile.key)!];
 	const todays = natural
 		.filter((tile) => tile.hereSince !== undefined || tapped.has(tile.key))
 		.sort((a, b) => {
 			const [x, y] = [cameAt(a), cameAt(b)];
-			if (x[0] !== y[0]) return x[0] - y[0];
-			return x[1] < y[1] ? -1 : x[1] > y[1] ? 1 : 0;
+			if (x[0] !== y[0]) return x[0] < y[0] ? -1 : 1;
+			if (x[1] !== y[1]) return x[1] < y[1] ? -1 : 1;
+			return x[2] - y[2];
 		});
 	// as it happened: each of today's guests who wasn't on the board came to the front, and the
 	// last one who wasn't here (yet) dropped off
@@ -467,6 +486,27 @@ export const guestBoard = (
 		board,
 		all: [...[...todays].reverse(), ...natural.filter((tile) => !stays.has(tile))]
 	};
+};
+
+/**
+ * `arrivals` (see GuestsToday) with today's guests it doesn't have yet: those checked in (by
+ * their check-in's `created`), then those tapped in (`pending`, in tap order). The same list when
+ * there is nobody new.
+ */
+export const rememberArrivals = (
+	arrivals: readonly string[],
+	tiles: readonly GuestTile[],
+	pending: readonly string[] = []
+): readonly string[] => {
+	const known = new Set(arrivals);
+	const added = [
+		...tiles
+			.filter((tile) => tile.hereSince !== undefined && !known.has(tile.key))
+			.sort((a, b) => (a.hereSince! < b.hereSince! ? -1 : a.hereSince! > b.hereSince! ? 1 : 0))
+			.map((tile) => tile.key),
+		...pending.filter((key) => !known.has(key))
+	];
+	return added.length ? [...arrivals, ...new Set(added)] : arrivals;
 };
 
 export interface GuestSearch {

@@ -38,6 +38,7 @@
 		guestBoardTiles,
 		guestOrder,
 		olderTwin,
+		rememberArrivals,
 		rememberGuests,
 		searchGuests,
 		searchKey,
@@ -296,6 +297,9 @@
 			console.error(error);
 			failures++;
 			delete pending[tile.key];
+			// (not here after all: if they come later, they come then)
+			if (!checkIn && tiles.find((t) => t.key === tile.key)?.hereSince === undefined)
+				arrivals = arrivals.filter((key) => key !== tile.key);
 			const message = guestBoardError(tile.label, error, checkIn ? 'remove' : 'checkIn');
 			if (report) showProblem(message);
 			return { problem: message };
@@ -335,7 +339,14 @@
 			.filter(([, tap]) => tap.here)
 			.map(([key]) => key)
 	);
-	const screen = $derived(guestBoard(tiles, order, tappedIn));
+	// Today's guests in the order they came to this screen (see GuestsToday): a guest tapped here
+	// keeps their place when their check-in comes back, even if another screen's check-in reached
+	// PocketBase first. (Not state: it only grows, as `tiles` and the taps change; see `screen`.)
+	let arrivals: readonly string[] = [];
+	const screen = $derived.by(() => {
+		arrivals = rememberArrivals(arrivals, tiles, tappedIn);
+		return guestBoard(tiles, order, { pending: tappedIn, arrivals });
+	});
 
 	let search = $state('');
 	let searchBox: HTMLInputElement | undefined = $state();
