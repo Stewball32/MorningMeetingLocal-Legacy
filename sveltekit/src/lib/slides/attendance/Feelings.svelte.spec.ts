@@ -9,6 +9,7 @@ import { tick } from 'svelte';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import type { GuestDaily, IconRecord, Person, PersonDaily, ClassDaily } from '#lib/pb/types.ts';
 import { AnswerQueue, type SaveAnswer } from '#lib/pads/answers.ts';
+import { FEELINGS_QUESTION } from '#lib/pads/feelings.ts';
 import { LiveAnswers } from '#lib/pads/liveAnswers.svelte.ts';
 import type { AnswerRecord, PadQuestion, PadsColumn } from '#lib/pads/protocol.ts';
 
@@ -124,6 +125,8 @@ interface Options {
 	missing?: boolean;
 	/** the load never answers (PocketBase out of reach) */
 	offline?: boolean;
+	/** today's answers come in only when this resolves (a busy Pi, a slow Wi-Fi) */
+	loadAfter?: Promise<void>;
 	guestDailies?: GuestDaily[];
 	/** saves can't reach PocketBase */
 	failSaves?: boolean;
@@ -136,6 +139,7 @@ function setup(options: Options = {}) {
 	const load = vi.fn(async () => {
 		if (options.missing) throw new ClientResponseError({ status: 404 });
 		if (options.offline) return new Promise<AnswerRecord[]>(() => {});
+		await options.loadAfter;
 		return [...server.values()];
 	});
 	const watch = vi.fn(async (_collection: string, w: { onChange: typeof onChange & object }) => {
@@ -646,6 +650,48 @@ describe('Feelings: the sheet', () => {
 		await afterHold();
 		await click('[data-row-key="g:g-rose"]');
 		expect(document.querySelector('[data-sheet-away]')).toBeNull();
+	});
+
+	it("shows no faces until today's answers are in, so a tap can't replace a pad's saved picks", async () => {
+		let answersIn = () => {};
+		const t = setup({
+			rows: [answerRow('p:ann', ['sad', 'tired'])],
+			loadAfter: new Promise<void>((done) => (answersIn = done))
+		});
+		await settle();
+		expect(t.answers.loaded).toBe(false);
+		// Ann answered on her pad (sad, tired); the board's load is still on its way
+		await click('[data-row-key="p:ann"]');
+		expect(sheet()?.getAttribute('data-sheet')).toBe('p:ann');
+		expect(sheet()?.textContent).toContain('How does Ann feel today?');
+		expect(sheet()?.querySelector('[data-answers-loading]')).not.toBeNull();
+		expect(sheet()?.querySelectorAll('[data-sheet-face]')).toHaveLength(0);
+		// (and a tap through the screen's own handler, had a face been there, saves nothing)
+		await afterHold();
+		t.answers.toggle({
+			question: { ...FEELINGS_QUESTION, round: 0 },
+			answerer: { person: ann },
+			choiceId: 'happy',
+			by: 'board'
+		});
+		await settle();
+		expect(t.saves).toHaveLength(0);
+		// Done still closes it
+		await click('[data-sheet-done]');
+		expect(sheet()).toBeNull();
+		// the answers come in: the sheet shows her picks, and a tap adds to them
+		answersIn();
+		await settle();
+		await afterHold();
+		await click('[data-row-key="p:ann"]');
+		expect(sheet()?.querySelector('[data-answers-loading]')).toBeNull();
+		expect(ringed()).toEqual(['tired', 'sad']);
+		await afterHold();
+		await click('[data-sheet-face="happy"]');
+		await settle();
+		expect(t.saves).toHaveLength(1);
+		expect(t.saves[0].value).toEqual({ choices: ['sad', 'tired', 'happy'] });
+		expect(t.server.get('r-ann')?.value).toEqual({ choices: ['sad', 'tired', 'happy'] });
 	});
 
 	it('closes by itself when the person leaves the row (marked absent elsewhere)', async () => {

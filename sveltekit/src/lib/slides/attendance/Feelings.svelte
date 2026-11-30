@@ -214,7 +214,9 @@
 		closeSheet();
 	};
 	const tapFeeling = (id: string) => {
-		if (!sheetAnswerer || !taps.tap(`face:${id}`)) return;
+		// (the sheet shows no faces before today's answers are in: a tap then would replace the
+		// picks saved on a pad, which this screen doesn't know yet)
+		if (!sheetAnswerer || !answers.loaded || !taps.tap(`face:${id}`)) return;
 		answers.toggle({ question, answerer: sheetAnswerer, choiceId: id, by: 'board' });
 	};
 	// While every tap waits (just after the sheet opened or closed, or Show or Hide), a tap
@@ -405,6 +407,7 @@
 		prompt={askFor(question, sheetLook.name)}
 		choices={question.choices}
 		picked={picksOf(answers.valueOf(FEELINGS_KEY, sheetAnswerer))}
+		loading={!answers.loaded}
 		ontoggle={tapFeeling}
 		ondone={tapDone}
 		onaway={sheetAnswerer.person ? tapAway : undefined}

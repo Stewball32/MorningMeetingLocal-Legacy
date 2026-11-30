@@ -7,6 +7,9 @@
 	back on the guest screen) and Done. A tap on a face picks it or takes it off, saved at once.
 	Done, or a tap outside, closes it. Nothing here jumps to the next person.
 
+	Until today's answers are in (`loading`), soft dots stand where the faces go: a tap before the
+	saved picks are known would replace them.
+
 	A `role="dialog" aria-modal="true"` element, so the presenter's midnight reload waits for it
 	(and a tap after midnight reloads instead of saving: LiveAnswers.toggle).
 
@@ -18,6 +21,7 @@
 	import Check from '@lucide/svelte/icons/check';
 	import { fade } from 'svelte/transition';
 	import { DEFAULT_AVATAR } from '#lib/slides/people.ts';
+	import AnswersLoading from '../ui/AnswersLoading.svelte';
 	import { COLOR_CSS, type PadChoice } from '../protocol.ts';
 
 	interface Props {
@@ -29,6 +33,8 @@
 		choices: readonly PadChoice[];
 		/** their picks: each one is ringed */
 		picked: readonly string[];
+		/** today's answers aren't in yet: no faces (their picks aren't known) */
+		loading?: boolean;
 		/** a tap on a face */
 		ontoggle: (id: string) => void;
 		/** Done, or a tap outside */
@@ -39,7 +45,17 @@
 		reduced?: boolean;
 	}
 
-	let { who, prompt, choices, picked, ontoggle, ondone, onaway, reduced = false }: Props = $props();
+	let {
+		who,
+		prompt,
+		choices,
+		picked,
+		loading = false,
+		ontoggle,
+		ondone,
+		onaway,
+		reduced = false
+	}: Props = $props();
 
 	// the focus goes to the sheet when it opens (Tab then starts in it)
 	const focusOnOpen = (node: HTMLElement) => node.focus();
@@ -100,47 +116,51 @@
 			role="group"
 			aria-label="Feelings"
 		>
-			{#each rows as row, r (r)}
-				<div class="flex justify-center gap-x-[2.2cqw]">
-					{#each row as choice (choice.id)}
-						{@const on = isPicked(choice.id)}
-						<button
-							type="button"
-							class="relative flex flex-col items-center justify-center gap-[0.15em] rounded-3xl border-4"
-							style:width={TILE}
-							style:height={TILE}
-							style:border-color={colorOf(choice)}
-							style:background-color={on
-								? `color-mix(in srgb, ${colorOf(choice)} 26%, white)`
-								: 'white'}
-							style:box-shadow={on ? `0 0 0 0.35em ${colorOf(choice)}` : 'none'}
-							aria-pressed={on}
-							aria-label={choice.label}
-							data-sheet-face={choice.id}
-							onclick={() => ontoggle(choice.id)}
-						>
-							<img
-								class="aspect-square shrink-0 object-contain"
-								style:width="calc({TILE} * 0.64)"
-								src={choice.picture}
-								alt=""
-								draggable={false}
-							/>
-							<span class="text-size-2 leading-none font-bold">{choice.label}</span>
-							{#if on}
-								<span
-									class="text-size-1 absolute -top-[0.7em] -right-[0.7em] flex aspect-square h-[1.9em] items-center justify-center rounded-full border-4 border-white text-white shadow"
-									style:background-color={colorOf(choice)}
-									aria-hidden="true"
-									data-picked-mark
-								>
-									<Check class="size-[70%]" strokeWidth={3.5} />
-								</span>
-							{/if}
-						</button>
-					{/each}
-				</div>
-			{/each}
+			{#if loading}
+				<AnswersLoading />
+			{:else}
+				{#each rows as row, r (r)}
+					<div class="flex justify-center gap-x-[2.2cqw]">
+						{#each row as choice (choice.id)}
+							{@const on = isPicked(choice.id)}
+							<button
+								type="button"
+								class="relative flex flex-col items-center justify-center gap-[0.15em] rounded-3xl border-4"
+								style:width={TILE}
+								style:height={TILE}
+								style:border-color={colorOf(choice)}
+								style:background-color={on
+									? `color-mix(in srgb, ${colorOf(choice)} 26%, white)`
+									: 'white'}
+								style:box-shadow={on ? `0 0 0 0.35em ${colorOf(choice)}` : 'none'}
+								aria-pressed={on}
+								aria-label={choice.label}
+								data-sheet-face={choice.id}
+								onclick={() => ontoggle(choice.id)}
+							>
+								<img
+									class="aspect-square shrink-0 object-contain"
+									style:width="calc({TILE} * 0.64)"
+									src={choice.picture}
+									alt=""
+									draggable={false}
+								/>
+								<span class="text-size-2 leading-none font-bold">{choice.label}</span>
+								{#if on}
+									<span
+										class="text-size-1 absolute -top-[0.7em] -right-[0.7em] flex aspect-square h-[1.9em] items-center justify-center rounded-full border-4 border-white text-white shadow"
+										style:background-color={colorOf(choice)}
+										aria-hidden="true"
+										data-picked-mark
+									>
+										<Check class="size-[70%]" strokeWidth={3.5} />
+									</span>
+								{/if}
+							</button>
+						{/each}
+					</div>
+				{/each}
+			{/if}
 		</div>
 
 		<div class="flex h-[12%] w-full shrink-0 items-center justify-between gap-[3%] px-[2%]">

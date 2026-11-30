@@ -16,7 +16,8 @@
 //   stale as the set, right after the connection came back; the row found is then shown until
 //   they have it). A tap on a set that is waiting for a retry is sent as a retry, and works from
 //   that set, so it keeps the set's base. So a pad that was offline never overwrites a later
-//   correction. This device's own saves never count as newer.
+//   correction. This device's own saves never count as newer. A tap made while the live rows
+//   may be behind (`check`: LiveAnswers' live connection is down) is sent the same way.
 // - A 400 (the server check, pb_hooks/answers.pb.js) or a 404 on create (no answers collection,
 //   or a guest whose check-in was just taken back) is never retried: the set is dropped, the
 //   live row shows again, and the console says why.
@@ -201,6 +202,15 @@ interface Saved extends SlotRef {
 	row: AnswerRecord;
 }
 
+interface CheckFirst {
+	/**
+	 * The live rows may be missing a change made elsewhere (the live connection is down): the
+	 * first save looks the row up first, as a retry does, and a row changed elsewhere since the
+	 * set's base wins (the set is dropped, the row is shown).
+	 */
+	check?: boolean;
+}
+
 /** Where the queue finds the live row of a slot (a LiveAnswers instance attaches one). */
 export type RowSource = (slot: SlotRef) => AnswerRecord | undefined;
 
@@ -342,10 +352,11 @@ export class AnswerQueue {
 		choiceId,
 		q,
 		...save
-	}: Omit<SaveAnswer, 'value'> & {
-		choiceId: string;
-		q: Pick<PadQuestion, 'kind' | 'choices'>;
-	}): AnswerValue | null {
+	}: Omit<SaveAnswer, 'value'> &
+		CheckFirst & {
+			choiceId: string;
+			q: Pick<PadQuestion, 'kind' | 'choices'>;
+		}): AnswerValue | null {
 		const value = togglePick(this.valueOf(save, save.known), choiceId, q);
 		this.set({ ...save, value });
 		return value;
@@ -355,7 +366,16 @@ export class AnswerQueue {
 	 * Shows `value` as the slot's set at once and saves it (once the save on its way, if any, is
 	 * back). `known`: the live row this device has for the slot.
 	 */
-	set({ date, question, answerer, value, round, by, known }: SaveAnswer): void {
+	set({
+		date,
+		question,
+		answerer,
+		value,
+		round,
+		by,
+		known,
+		check = false
+	}: SaveAnswer & CheckFirst): void {
 		const ref = refOf({ date, question, answerer });
 		const id = slotId(ref);
 		const entry: Entry = this.#entries.get(id) ?? {
@@ -374,9 +394,10 @@ export class AnswerQueue {
 		Object.assign(entry, { value, round, by, answerer, dirty: true });
 		this.#entries.set(id, entry);
 		this.#notify();
-		// a set waiting for a retry is sent as one: the row is looked up first, so a correction
-		// made meanwhile (which this device may not have heard of yet) still wins
-		if (!entry.inFlight) void this.#send(id, entry, entry.failingSince !== undefined);
+		// a set waiting for a retry is sent as one, and so is one tapped while the live rows may
+		// be behind (`check`): the row is looked up first, so a correction made meanwhile (which
+		// this device may not have heard of yet) still wins
+		if (!entry.inFlight) void this.#send(id, entry, entry.failingSince !== undefined || check);
 	}
 
 	/**

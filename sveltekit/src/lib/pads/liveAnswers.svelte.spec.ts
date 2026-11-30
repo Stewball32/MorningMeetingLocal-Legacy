@@ -353,6 +353,67 @@ describe('LiveAnswers', () => {
 		answers.stop();
 	});
 
+	it("saves nothing before today's answers have loaded: it would replace picks saved elsewhere", async () => {
+		const { answers, loads, saves } = setup();
+		answers.start();
+		// Ann's pad saved sad + tired; this device's load of today's answers is still on its way
+		expect(
+			answers.toggle({ question: Q, answerer: ann, choiceId: 'happy', by: 'board' })
+		).toBeNull();
+		expect(saves).toHaveLength(0);
+		expect(answers.isPending('feelings', ann)).toBe(false);
+		expect(answers.current('feelings', 0).size).toBe(0);
+		loads[0].resolve([row({ value: picks('sad', 'tired'), by: 'self' })]);
+		await flush();
+		// once they're in, a tap adds to her picks
+		expect(answers.toggle({ question: Q, answerer: ann, choiceId: 'happy', by: 'board' })).toEqual(
+			picks('sad', 'tired', 'happy')
+		);
+		expect(saves).toHaveLength(1);
+		expect(saves[0].save.value).toEqual(picks('sad', 'tired', 'happy'));
+		answers.stop();
+	});
+
+	it('while the live connection is down, a tap looks the row up before saving: a change made elsewhere wins', async () => {
+		vi.useFakeTimers();
+		let server: AnswerRecord | null = null;
+		const find = vi.fn(async () => server);
+		const { answers, loads, saves, failWatch } = setup({ find });
+		failWatch(true); // the live updates can't be set up (or dropped): changes elsewhere go unheard
+		answers.start();
+		const calm = row({ value: picks('calm') });
+		loads[0].resolve([calm]);
+		await vi.advanceTimersByTimeAsync(0);
+		expect(answers.status).toBe('offline');
+		// meanwhile Ann's pad saved sad + tired
+		server = row({ value: picks('sad', 'tired'), by: 'self' });
+		answers.toggle({ question: Q, answerer: ann, choiceId: 'happy', by: 'board' });
+		await vi.advanceTimersByTimeAsync(0);
+		expect(find).toHaveBeenCalledOnce();
+		expect(saves).toHaveLength(0);
+		expect(answers.valueOf('feelings', ann)).toEqual(picks('sad', 'tired'));
+		// a tap then works from her pad's set (the look-up finds nothing newer: it's saved)
+		answers.toggle({ question: Q, answerer: ann, choiceId: 'happy', by: 'board' });
+		await vi.advanceTimersByTimeAsync(0);
+		expect(find).toHaveBeenCalledTimes(2);
+		expect(saves).toHaveLength(1);
+		expect(saves[0].save.value).toEqual(picks('sad', 'tired', 'happy'));
+		// with the live updates working again, a tap is saved straight away (no look-up)
+		const saved = row({ value: picks('sad', 'tired', 'happy') });
+		saves[0].resolve(saved);
+		failWatch(false);
+		await vi.advanceTimersByTimeAsync(LIVE_RETRY_MS);
+		loads.at(-1)?.resolve([saved]);
+		await vi.advanceTimersByTimeAsync(0);
+		expect(answers.status).toBe('live');
+		find.mockClear();
+		answers.toggle({ question: Q, answerer: ann, choiceId: 'mad', by: 'board' });
+		await vi.advanceTimersByTimeAsync(0);
+		expect(find).not.toHaveBeenCalled();
+		expect(saves).toHaveLength(2);
+		answers.stop();
+	});
+
 	it("never saves a tap after midnight: the page reloads instead (yesterday's question)", async () => {
 		const { answers, loads, saves, clock, onDayChanged } = setup();
 		answers.start();

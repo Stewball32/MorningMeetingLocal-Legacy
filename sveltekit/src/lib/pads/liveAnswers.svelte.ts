@@ -370,6 +370,12 @@ export class LiveAnswers {
 	 * After midnight (today is no longer `date`) nothing is saved: a tap can't answer yesterday's
 	 * question. onDayChanged runs instead (the page reloads), and the set stays as it was. This
 	 * covers the board's sheet too, which the presenter's midnight watch lets taps through to.
+	 *
+	 * Before today's answers have loaded nothing is saved either: this device doesn't know the
+	 * answerer's picks yet, so a set worked out from nothing would replace the ones already saved
+	 * (on their pad, or by a Helper). The screens show no faces to tap until then. And while the
+	 * live connection is down (the rows may be missing a change made elsewhere), the save looks
+	 * the row up first, as a retry does: a row changed elsewhere wins over the tap.
 	 */
 	toggle({
 		question,
@@ -387,6 +393,10 @@ export class LiveAnswers {
 			this.#onDayChanged();
 			return this.valueOf(question.key, answerer);
 		}
+		if (!this.loaded) {
+			console.warn("answer pads: a tap before today's answers have loaded: not saved");
+			return this.valueOf(question.key, answerer);
+		}
 		return this.#queue.toggle({
 			date: this.date,
 			question: question.key,
@@ -395,7 +405,8 @@ export class LiveAnswers {
 			q: question,
 			round: question.round ?? 0,
 			by,
-			known: this.row(question.key, answerer)
+			known: this.row(question.key, answerer),
+			check: !this.#connected
 		});
 	}
 }

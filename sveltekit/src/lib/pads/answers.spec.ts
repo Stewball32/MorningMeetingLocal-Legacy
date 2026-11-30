@@ -643,6 +643,51 @@ describe('the save queue', () => {
 		expect(queue.isPending(slot())).toBe(false);
 	});
 
+	it('a tap while the live rows may be behind (check) looks the row up first: a change made elsewhere wins', async () => {
+		let server: AnswerRecord | null = null;
+		const find = vi.fn(async () => server);
+		const { queue, calls, live, slot, show } = setup({ find });
+		const tapChecked = (choiceId: string) =>
+			queue.toggle({
+				...slot(),
+				choiceId,
+				q: Q,
+				round: 0,
+				by: 'board',
+				known: live.get('feelings|p:ann'),
+				check: true
+			});
+		// the live connection is down, but nothing changed elsewhere: saved as usual
+		const calm = row({ value: picks('calm') });
+		live.set('feelings|p:ann', calm);
+		server = calm;
+		tapChecked('happy');
+		await flush();
+		expect(find).toHaveBeenCalledOnce();
+		expect(calls).toHaveLength(1);
+		expect(calls[0].save.value).toEqual(picks('calm', 'happy'));
+		const saved = row({ value: picks('calm', 'happy') });
+		calls[0].resolve(saved);
+		await flush();
+		// still down: Ann's pad changed her picks meanwhile, unheard of here. Her pad's set wins
+		// over the tap, and is shown (so the next tap works from it)
+		server = row({ value: picks('sad', 'tired'), by: 'self' });
+		tapChecked('mad');
+		await flush();
+		expect(find).toHaveBeenCalledTimes(2);
+		expect(calls).toHaveLength(1);
+		expect(queue.isPending(slot())).toBe(false);
+		expect(show()).toEqual(picks('sad', 'tired'));
+		// a person with no row anywhere yet: the look-up finds none, and the tap is saved
+		server = null;
+		live.clear();
+		queue.clear();
+		tapChecked('happy');
+		await flush();
+		expect(calls).toHaveLength(2);
+		expect(calls[1].save.value).toEqual(picks('happy'));
+	});
+
 	it('a retry that finds its own set saved (an earlier try got through) just stops', async () => {
 		const find = vi.fn(async () =>
 			row({ value: picks('happy'), updated: '2026-11-30 09:00:00.000Z' })
