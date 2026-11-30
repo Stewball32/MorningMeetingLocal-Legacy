@@ -18,7 +18,8 @@ const check = createRequire(import.meta.url)(
 	answerProblem: (
 		answer: Answer,
 		original: Answer | null,
-		guestDate: (id: string) => string | null
+		guestDate: (id: string) => string | null,
+		questionExists?: (id: string) => boolean
 	) => string;
 	recordProblem: (
 		app: {
@@ -39,8 +40,11 @@ const answer = (fields: Partial<Answer>): Answer => ({
 	value: { choices: ['happy'] },
 	...fields
 });
+/** The questions (of the Question of the Day) that exist. */
+const questions = new Set(['abcdefghij12345']);
+const questionExists = (id: string) => questions.has(id);
 const problem = (fields: Partial<Answer>, original: Partial<Answer> | null = null) =>
-	check.answerProblem(answer(fields), original && answer(original), guestDate);
+	check.answerProblem(answer(fields), original && answer(original), guestDate, questionExists);
 
 describe('the server check on answers', () => {
 	it('lets a good answer through, and null (no answer)', () => {
@@ -120,12 +124,61 @@ describe('the server check on answers', () => {
 		expect(problem({ person: '', guest: 'today' }, original)).toMatch(/can't change/);
 	});
 
+	it('takes a Question of the Day answer: null, or exactly one of yes and no', () => {
+		const qotd = 'qotd:abcdefghij12345';
+		expect(problem({ question: qotd, value: { choices: ['yes'] } })).toBe('');
+		expect(problem({ question: qotd, value: { choices: ['no'] } })).toBe('');
+		expect(problem({ question: qotd, value: null })).toBe('');
+		expect(problem({ question: qotd, value: { choices: ['maybe'] } })).toMatch(/isn't yes or no/);
+		expect(problem({ question: qotd, value: { choices: ['happy'] } })).toMatch(/isn't yes or no/);
+		expect(problem({ question: qotd, value: { choices: ['yes', 'no'] } })).toMatch(
+			/exactly one of yes and no/
+		);
+		expect(problem({ question: qotd, value: { choices: [] } })).toMatch(/at least one/);
+		expect(
+			problem({ question: qotd, value: { choices: ['yes'], colors: { yes: 'red' } } })
+		).toMatch(/no colours/);
+		// a guest answers as their check-in, like for Feelings
+		expect(
+			problem({ question: qotd, person: '', guest: 'today', value: { choices: ['no'] } })
+		).toBe('');
+	});
+
+	it('wants a Question of the Day key to name a question that exists', () => {
+		const gone = 'qotd:zzzzzzzzzz00000';
+		expect(problem({ question: gone, value: { choices: ['yes'] } })).toMatch(
+			/no question zzzzzzzzzz00000/
+		);
+		expect(problem({ question: gone, value: null })).toMatch(/no question/);
+		// without a way to look questions up (no questions collection), none can be saved
+		expect(
+			check.answerProblem(
+				answer({ question: 'qotd:abcdefghij12345', value: { choices: ['yes'] } }),
+				null,
+				guestDate
+			)
+		).toMatch(/no question/);
+		// the key's question can't change on an update either
+		expect(
+			problem(
+				{ question: 'qotd:abcdefghij12345', value: { choices: ['no'] } },
+				{ question: 'feelings' }
+			)
+		).toMatch(/question can't change/);
+		// other keys are not looked up
+		expect(problem({ question: 'quiz', value: { choices: ['yes', 'no'] } })).toBe('');
+	});
+
 	it("reads a PocketBase record's fields (value as JSON text)", () => {
 		const record = (fields: Record<string, string>) => ({
 			getString: (field: string) => fields[field] ?? ''
 		});
 		const app = {
-			findRecordById: (_: string, id: string) => {
+			findRecordById: (collection: string, id: string) => {
+				if (collection === 'questions') {
+					if (!questions.has(id)) throw new Error('not found');
+					return record({ text: 'Do you like snow?' });
+				}
 				if (!checkIns[id]) throw new Error('not found');
 				return record({ date: checkIns[id] });
 			}
@@ -137,6 +190,17 @@ describe('the server check on answers', () => {
 		expect(check.recordProblem(app, record({ ...base, value: 'null' }), null)).toBe('');
 		expect(check.recordProblem(app, record({ ...base, value: '' }), null)).toBe('');
 		expect(check.recordProblem(app, record({ ...base, value: '{oops' }), null)).toMatch(/not JSON/);
+		const qotd = { ...base, question: 'qotd:abcdefghij12345' };
+		expect(check.recordProblem(app, record({ ...qotd, value: '{"choices":["yes"]}' }), null)).toBe(
+			''
+		);
+		expect(
+			check.recordProblem(
+				app,
+				record({ ...qotd, question: 'qotd:zzzzzzzzzz00000', value: 'null' }),
+				null
+			)
+		).toMatch(/no question/);
 		const guest = { ...base, person: '', guest: 'nosuch', value: 'null' };
 		expect(check.recordProblem(app, record(guest), null)).toMatch(/no guest check-in/);
 		expect(
