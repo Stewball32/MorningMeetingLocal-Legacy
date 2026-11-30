@@ -125,6 +125,8 @@ interface Options {
 	/** the load never answers (PocketBase out of reach) */
 	offline?: boolean;
 	guestDailies?: GuestDaily[];
+	/** saves can't reach PocketBase */
+	failSaves?: boolean;
 }
 
 function setup(options: Options = {}) {
@@ -143,6 +145,7 @@ function setup(options: Options = {}) {
 	const saves: SaveAnswer[] = [];
 	const save = vi.fn(async (request: SaveAnswer) => {
 		saves.push(request);
+		if (options.failSaves) throw new ClientResponseError({ status: 0 });
 		const who = request.answerer.guest
 			? `g:${request.answerer.guest.id}`
 			: `p:${request.answerer.person.id}`;
@@ -715,6 +718,25 @@ describe('Feelings: → and ←, and the pads', () => {
 		expect(document.querySelector('[data-pads-other]')?.textContent).toContain('What day is it?');
 		await click('[data-show-on-pads]');
 		expect((t.writes.at(-1)?.partial.now as PadQuestion).key).toBe('feelings');
+	});
+
+	it('says "Not connected" in the rail (for adults) once a tap here hasn\'t been sent for 10 s', async () => {
+		vi.spyOn(console, 'error').mockImplementation(() => {});
+		const t = setup({ failSaves: true });
+		await settle();
+		await click('[data-row-key="p:ann"]');
+		await afterHold();
+		await click('[data-sheet-face="happy"]');
+		// the tap shows at once, saved or not
+		expect(ringed()).toEqual(['happy']);
+		await settle();
+		expect(t.save).toHaveBeenCalled();
+		expect(document.querySelector('[data-unsent]')).toBeNull();
+		vi.setSystemTime(new Date(`${DAY}T09:00:11`));
+		await new Promise((done) => setTimeout(done, 1100));
+		await settle();
+		expect(document.querySelector('[data-unsent]')?.textContent?.trim()).toBe('Not connected');
+		t.view.unmount();
 	});
 
 	it('without the answers collection: says so, publishes nothing, no rail, and → works', async () => {
