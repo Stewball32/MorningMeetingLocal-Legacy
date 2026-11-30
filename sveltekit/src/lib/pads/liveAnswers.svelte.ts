@@ -18,6 +18,7 @@
 
 import { onMount } from 'svelte';
 import type { RecordSubscription } from 'pocketbase';
+import { getCurrentISOString } from '#lib';
 import { watchCollection } from '#lib/pb/live.ts';
 import {
 	answerQueue,
@@ -65,6 +66,13 @@ export interface LiveAnswersOptions {
 	/** follows the collection (watchCollection; a test passes a fake) */
 	watch?: typeof watchCollection;
 	retryMs?: number;
+	/** today's date (getCurrentISOString; a test passes a fake clock) */
+	today?: () => string;
+	/**
+	 * Called instead of saving when a tap comes after midnight (the page is on yesterday): reloads
+	 * the page by default, as the presenter and the pads do at midnight.
+	 */
+	onDayChanged?: () => void;
 }
 
 type Change = RecordSubscription<AnswerRecord>;
@@ -107,6 +115,8 @@ export class LiveAnswers {
 	readonly #load: (date: string) => Promise<AnswerRecord[]>;
 	readonly #watch: typeof watchCollection;
 	readonly #retryMs: number;
+	readonly #today: () => string;
+	readonly #onDayChanged: () => void;
 	#started = false;
 	#stopped = false;
 	#stopWatching: (() => Promise<void>) | undefined;
@@ -130,12 +140,14 @@ export class LiveAnswers {
 		return index;
 	});
 
-	constructor({ date, queue, load, watch, retryMs }: LiveAnswersOptions) {
+	constructor({ date, queue, load, watch, retryMs, today, onDayChanged }: LiveAnswersOptions) {
 		this.date = date;
 		this.#queue = queue ?? answerQueue;
 		this.#load = load ?? listAnswers;
 		this.#watch = watch ?? watchCollection;
 		this.#retryMs = retryMs ?? LIVE_RETRY_MS;
+		this.#today = today ?? getCurrentISOString;
+		this.#onDayChanged = onDayChanged ?? (() => location.reload());
 	}
 
 	get status(): LiveAnswersStatus {
@@ -346,6 +358,10 @@ export class LiveAnswers {
 	 * A tap on a choice for an answerer: picks it, or takes it off when it was picked (any number
 	 * of picks for 'many'; 'one' replaces). Shown at once, saved through the queue. Returns the
 	 * answerer's new set (null: no answer). Apply the 0.4 s tap rule (TapGuard) before calling it.
+	 *
+	 * After midnight (today is no longer `date`) nothing is saved: a tap can't answer yesterday's
+	 * question. onDayChanged runs instead (the page reloads), and the set stays as it was. This
+	 * covers the board's sheet too, which the presenter's midnight watch lets taps through to.
 	 */
 	toggle({
 		question,
@@ -358,6 +374,11 @@ export class LiveAnswers {
 		choiceId: string;
 		by: AnswerBy;
 	}): AnswerValue | null {
+		if (this.#today() !== this.date) {
+			console.warn('answer pads: a tap after midnight: reloading instead of saving it');
+			this.#onDayChanged();
+			return this.valueOf(question.key, answerer);
+		}
 		return this.#queue.toggle({
 			date: this.date,
 			question: question.key,

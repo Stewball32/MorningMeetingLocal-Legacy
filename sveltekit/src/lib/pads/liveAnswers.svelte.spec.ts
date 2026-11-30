@@ -61,13 +61,19 @@ const setup = () => {
 		save: (save) => new Promise((resolve, reject) => saves.push({ save, resolve, reject })),
 		visible: () => true
 	});
+	const clock = { today: DATE };
+	const onDayChanged = vi.fn();
 	const answers = new LiveAnswers({
 		date: DATE,
 		queue,
 		load,
-		watch: watch as unknown as typeof import('#lib/pb/live.ts').watchCollection
+		watch: watch as unknown as typeof import('#lib/pb/live.ts').watchCollection,
+		today: () => clock.today,
+		onDayChanged
 	});
 	return {
+		clock,
+		onDayChanged,
 		answers,
 		loads,
 		load,
@@ -304,6 +310,21 @@ describe('LiveAnswers', () => {
 		await flush();
 		expect(watches).toHaveLength(2);
 		expect(answers.valueOf('feelings', ann)).toEqual(picks('tired'));
+		answers.stop();
+	});
+
+	it("never saves a tap after midnight: the page reloads instead (yesterday's question)", async () => {
+		const { answers, loads, saves, clock, onDayChanged } = setup();
+		answers.start();
+		loads[0].resolve([row({ value: picks('calm') })]);
+		await flush();
+		clock.today = '2026-12-01';
+		expect(answers.toggle({ question: Q, answerer: ann, choiceId: 'happy', by: 'board' })).toEqual(
+			picks('calm')
+		);
+		expect(onDayChanged).toHaveBeenCalledOnce();
+		expect(saves).toHaveLength(0);
+		expect(answers.valueOf('feelings', ann)).toEqual(picks('calm'));
 		answers.stop();
 	});
 
