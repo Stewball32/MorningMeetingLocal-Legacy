@@ -765,10 +765,10 @@ describe('Feelings: → and ←, and the pads', () => {
 		expect(t.writes).toHaveLength(0);
 	});
 
-	it("a double tap that closes the sheet doesn't go on to the slide's arrows under it; the keys never wait", async () => {
+	it("a double tap that opens or closes the sheet doesn't go on to whatever is under it; the keys never wait", async () => {
 		const t = setup({ rows: [answerRow('p:ann', ['happy'])] });
 		await settle();
-		// the slide's ← or → (NavArrows): outside this screen, with no 0.4 s rule of their own
+		// a button outside this screen, with no 0.4 s rule of its own
 		const arrow = document.createElement('button');
 		const paged = vi.fn();
 		arrow.addEventListener('click', paged);
@@ -805,12 +805,46 @@ describe('Feelings: → and ←, and the pads', () => {
 		expect(document.querySelector('[data-feelings]')?.getAttribute('data-feelings')).toBe('shown');
 		await tapArrow();
 		expect(paged).not.toHaveBeenCalled();
-		// 0.4 s later the arrows work as always (and, as before, have no hold of their own)
+		// 0.4 s later it works as always (and, as before, has no hold of its own)
 		await afterHold();
 		await tapArrow();
 		await tapArrow();
 		expect(paged).toHaveBeenCalledTimes(2);
 		arrow.remove();
+	});
+
+	it("the slide's own ← → never wait: with a sheet open, just after it opened or closed, or after Show", async () => {
+		const t = setup({ rows: [answerRow('p:ann', ['happy'])] });
+		await settle();
+		// NavArrows: drawn above the sheet's backdrop on this screen (raised), so a tap on → reaches
+		// it, never the backdrop
+		const arrows = document.createElement('div');
+		arrows.setAttribute('data-nav-arrows', '');
+		const right = document.createElement('button');
+		right.append(document.createElement('svg'));
+		arrows.append(right);
+		document.body.append(arrows);
+		const paged = vi.fn();
+		right.addEventListener('click', paged);
+		const tapRight = async () => {
+			await fireEvent.click(right.firstElementChild!);
+			await settle();
+		};
+		await click('[data-row-key="p:ann"]');
+		await tapRight(); // at once after the sheet opened
+		expect(paged).toHaveBeenCalledTimes(1);
+		await afterHold();
+		await tapRight(); // with the sheet open
+		expect(paged).toHaveBeenCalledTimes(2);
+		await click('[data-sheet-done]');
+		await tapRight(); // at once after it closed
+		expect(paged).toHaveBeenCalledTimes(3);
+		await afterHold();
+		await click('[data-eye]');
+		await tapRight(); // at once after Show
+		expect(paged).toHaveBeenCalledTimes(4);
+		expect(t.props.pageRight).not.toHaveBeenCalled(); // (the slide pages: the test's arrow)
+		arrows.remove();
 	});
 
 	it('arriving: the question goes on the pads once the answers have loaded', async () => {

@@ -17,9 +17,8 @@
 	A `role="dialog" aria-modal="true"` element, so the presenter's midnight reload waits for it
 	(and a tap after midnight reloads instead of saving: LiveAnswers.toggle).
 
-	The sheet ends left of the slide's ← → arrows (NavArrows: the slide's right 8%), so Done is
-	never over them: a tap there is outside the sheet and closes it, and the 0.4 s rule then holds
-	a second tap (Feelings).
+	The sheet ends left of the slide's ← → arrows (NavArrows: the slide's right 8%), and the
+	arrows are drawn above its backdrop (NavArrows `raised`), so a tap on them pages at once.
 -->
 <script lang="ts">
 	import Check from '@lucide/svelte/icons/check';

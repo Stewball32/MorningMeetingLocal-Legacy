@@ -195,6 +195,7 @@
 		page={ATTENDANCE_SCREENS.indexOf(shownScreen)}
 		totalSlides={ATTENDANCE_SCREENS.length}
 		leftDisabled={shownScreen === ATTENDANCE_SCREENS[0]}
+		raised={shownScreen === 'feelings'}
 		{pageLeft}
 		{pageRight}
 	/>

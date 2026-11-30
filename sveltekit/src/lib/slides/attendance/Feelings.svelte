@@ -220,12 +220,14 @@
 		answers.toggle({ question, answerer: sheetAnswerer, choiceId: id, by: 'board' });
 	};
 	// While every tap waits (just after the sheet opened or closed, or Show or Hide), a tap
-	// anywhere on the page is dropped before it reaches its button. That also holds the slide's
-	// own arrows, which don't go through `taps`: the second tap of a double tap on Done, or just
-	// outside the sheet, can't land on ← or → under it and page away. (A time, like `taps`, not a
-	// timer. The keys never wait: → and ← on a keyboard or clicker always page.)
+	// anywhere on the page is dropped before it reaches its button: the second tap of a double
+	// tap on a picture, on Done or just outside the sheet can't land on what is there now. (A
+	// time, like `taps`, not a timer.) The slide's ← → arrows never wait: they sit above the
+	// sheet (NavArrows `raised`), so a tap on them pages at once, with the sheet open too, and
+	// it can't be the second tap of one that closed the sheet. The keys never wait either.
 	const holdStrayTaps = (event: MouseEvent) => {
 		if (!taps.held()) return;
+		if (event.target instanceof Element && event.target.closest('[data-nav-arrows]')) return;
 		event.preventDefault();
 		event.stopPropagation();
 	};
