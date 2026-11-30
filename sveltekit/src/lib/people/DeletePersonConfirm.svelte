@@ -47,8 +47,8 @@
 		{@const parts = history ? historyParts(history) : []}
 		<p aria-live="polite">
 			{#if countFailed}
-				This permanently deletes {name} and all of their attendance history and guest check-ins (they
-				couldn't be counted just now).
+				This permanently deletes {name} and all of their attendance history, guest check-ins and feelings
+				(they couldn't be counted just now).
 			{:else if history === null}
 				Counting {name}'s attendance history…
 			{:else if parts.length === 0}
