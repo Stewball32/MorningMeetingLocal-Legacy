@@ -1,8 +1,9 @@
 <!--
 	@component
-	The welcome song part of the Settings page: the YouTube link, where it starts and ends, a
-	preview player with those times, and "Use the original song". The page keeps the values (and
-	what a pasted link fills in); this part shows them.
+	A YouTube link box with where the clip starts and ends, a preview player with those times, and
+	"Use the original song": what the Settings page's welcome song was before the Videos list (the
+	page no longer uses it; the "New video" form can). The page keeps the values (and what a pasted
+	link fills in, see withVideoText); this part shows them.
 -->
 <script lang="ts">
 	import ExternalLink from '@lucide/svelte/icons/external-link';
@@ -14,18 +15,18 @@
 		youtubeWatchUrl,
 		type VideoClip
 	} from '#lib/slides/attendance/video.ts';
+	import type { FieldErrors } from '#lib/editor/form.ts';
 	import {
 		clipFromValues,
 		isOriginalSong,
 		sameClip,
-		type SettingsErrors,
 		type TimesNote,
 		type VideoValues
 	} from './settings.ts';
 
 	interface Props {
 		values: VideoValues;
-		errors: SettingsErrors;
+		errors: FieldErrors<keyof VideoValues>;
 		/** Where the times came from (see TimesNote). */
 		timesNote: TimesNote;
 		/** A saved video id that isn't one (from the dashboard): the slides play the original song. */

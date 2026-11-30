@@ -15,6 +15,7 @@
 		listSettings,
 		saveSettings,
 		SETTINGS,
+		SETTINGS_WATCH,
 		soundFileUrl,
 		type SoundFiles
 	} from '#lib/pb/settings.ts';
@@ -26,8 +27,6 @@
 		fileChanges,
 		formFromRecord,
 		mergeSaved,
-		oddVideo,
-		originalSong,
 		partName,
 		REFUSED_SOUND,
 		sameForm,
@@ -36,19 +35,15 @@
 		soundField,
 		soundFileProblem,
 		SOUNDS,
-		timesState,
 		validateSettings,
 		weekdayOrder,
-		withTypedTime,
-		withVideoText,
 		type SettingsErrors,
 		type SettingsForm,
-		type SoundChoice,
-		type TimesState
+		type SoundChoice
 	} from '#lib/settings/settings.ts';
 	import SoundRow from '#lib/settings/SoundRow.svelte';
-	import WelcomeSong from '#lib/settings/WelcomeSong.svelte';
 	import { playFile, soundMap, stopSound } from '#lib/sounds.ts';
+	import { clipTimes, isYouTubeVideo } from '#lib/videos.ts';
 
 	// --- Loading and live updates ------------------------------------------------------------
 
@@ -56,6 +51,8 @@
 		collection: SETTINGS,
 		load: listSettings,
 		doing: 'load the settings',
+		// with the welcome song's video, live too
+		watch: SETTINGS_WATCH,
 		keep: (record) => record.key === SETTINGS_KEY
 	});
 	/** The saved record; null when there is none (the slides then use the defaults). */
@@ -95,14 +92,12 @@
 		if (!saved || !values) {
 			saved = remote;
 			values = copyForm(remote);
-			times = timesState(remote.video);
 			return;
 		}
 		if (sameForm(remote, saved)) return;
 		const merged = mergeSaved(saved, values, remote);
 		saved = remote;
 		values = merged.values;
-		if (merged.updated.some((part) => part === 'video')) times = timesState(values.video);
 		// During a save, the change is this page's own: the save says how it went.
 		if (saving) return;
 		if (missing) {
@@ -122,8 +117,19 @@
 
 	// --- The welcome song --------------------------------------------------------------------
 
-	/** Where the start and end came from (see withVideoText). */
-	let times: TimesState = $state.raw(timesState(''));
+	// The welcome song is a video of the Videos list (values.welcomeVideo). This page shows which
+	// one; choosing another one comes with the Videos list's picker.
+	const welcomeVideo = $derived(
+		record?.welcome_video ? (record.expand?.welcome_video ?? null) : null
+	);
+	const welcomeSong = $derived.by(() => {
+		if (!record?.welcome_video) return 'The original song the guests always had.';
+		if (!welcomeVideo) return 'A video of the Videos list.';
+		const times = clipTimes(welcomeVideo);
+		return isYouTubeVideo(welcomeVideo)
+			? `“${welcomeVideo.name}”, ${times}.`
+			: `“${welcomeVideo.name}”, which isn't a YouTube video: the slides play the original song.`;
+	});
 
 	function clearErrors(...fields: (keyof SettingsErrors)[]) {
 		if (fields.some((field) => errors[field])) {
@@ -133,34 +139,6 @@
 		}
 		if (message?.tone === 'error' && !hasErrors(errors)) message = null;
 	}
-
-	function setVideo(text: string) {
-		if (!values) return;
-		const next = withVideoText(values, text, times);
-		const timesChanged = next.values.start !== values.start || next.values.end !== values.end;
-		values.video = next.values.video;
-		values.start = next.values.start;
-		values.end = next.values.end;
-		times = next.state;
-		clearErrors('video', ...(timesChanged ? (['start', 'end'] as const) : []));
-	}
-
-	function setTime(field: 'start' | 'end', text: string) {
-		if (!values) return;
-		values[field] = text;
-		times = withTypedTime(times, field, values.video);
-		clearErrors('start', 'end');
-	}
-
-	function useOriginalSong() {
-		if (!values) return;
-		Object.assign(values, originalSong());
-		times = timesState(values.video);
-		clearErrors('video', 'start', 'end');
-	}
-
-	/** A saved video that isn't one: shown as it is, with a word on it. */
-	const oddSaved = $derived(oddVideo(saved?.video ?? ''));
 
 	// --- The week ----------------------------------------------------------------------------
 
@@ -301,7 +279,7 @@
 	async function save(event?: SubmitEvent) {
 		event?.preventDefault();
 		if (!values || !saved || saving) return;
-		const problems = validateSettings(values, saved);
+		const problems = validateSettings(values);
 		errors = problems;
 		if (hasErrors(problems)) {
 			tell('Please fix the highlighted settings first.', 'error');
@@ -332,7 +310,6 @@
 			list.upsert(result);
 			saved = formFromRecord(result);
 			values = copyForm(saved);
-			times = timesState(values.video);
 			forgetUploads();
 			errors = {};
 			tell('Saved. Every open presenter screen uses these settings now.', 'success');
@@ -367,7 +344,6 @@
 		if (!saved || !dirty || saving) return;
 		if (!confirm('Discard your changes?')) return;
 		values = copyForm(saved);
-		times = timesState(values.video);
 		forgetUploads();
 		errors = {};
 		message = null;
@@ -466,16 +442,18 @@
 			{/if}
 
 			<fieldset class="m-0 min-w-0 space-y-4 border-0 p-0" disabled={saving}>
-				<WelcomeSong
-					{values}
-					{errors}
-					timesNote={times.note}
-					{oddSaved}
-					disabled={saving}
-					onVideo={setVideo}
-					onTime={setTime}
-					onOriginal={useOriginalSong}
-				/>
+				<section
+					class="card bg-surface-50-950 space-y-2 p-6 shadow-lg"
+					aria-labelledby="welcome-title"
+					data-welcome-song
+				>
+					<h2 id="welcome-title" class="h4">Welcome song for guests</h2>
+					<p class="text-sm opacity-80">
+						Plays on the Welcome screen, which comes after the guests when someone is checked in. It
+						doesn't start by itself: press play on the board.
+					</p>
+					<p class="font-semibold" data-welcome-current>{welcomeSong}</p>
+				</section>
 
 				<section
 					class="card bg-surface-50-950 space-y-4 p-6 shadow-lg"

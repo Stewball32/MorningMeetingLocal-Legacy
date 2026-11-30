@@ -1,16 +1,19 @@
 <script lang="ts">
-	import type { Person, PersonDaily } from '#lib/pb/types.ts';
+	import type { Person, PersonDaily, VideoRecord } from '#lib/pb/types.ts';
 	import type { ClassProps } from './_types';
 	import { getPronounPresent, getPronounSubject } from '#lib';
 	import PersonBar from '#lib/slides/attendance/PersonBar.svelte';
 	import PersonButton from '#lib/buttons/PersonButton.svelte';
 	import { DEFAULT_AVATAR, guestPictureUrl } from '#lib/slides/people.ts';
+	import { personClip } from '#lib/videos.ts';
 	import { releaseVideoFocus, youtubeEmbedUrl, youtubeWatchUrl } from './video.ts';
 
 	interface WhoIsHereProps {
 		from?: 'left' | 'right';
 		people: Person[];
 		dailyMap: Map<string, PersonDaily>;
+		/** the Videos list by id (live): a person's welcome video is one of them */
+		videos?: Map<string, VideoRecord>;
 		updateAttendance: (person: Person | undefined, isHere: boolean) => Promise<void>;
 		currentPerson: Person | undefined;
 		title?: string;
@@ -27,6 +30,7 @@
 	let {
 		people,
 		dailyMap,
+		videos = new Map<string, VideoRecord>(),
 		updateAttendance,
 		currentPerson = $bindable(undefined),
 		title = 'Attendance',
@@ -36,11 +40,6 @@
 		pageRight = () => {},
 		updateClassDailySlide = async (column: string, partialClassDaily: Partial<ClassProps>) => {}
 	}: WhoIsHereProps = $props();
-
-	const youtubeUrl = (person: Person, embedded: boolean = true) => {
-		const clip = { id: person.video_id ?? '', start: person.video_start, end: person.video_end };
-		return embedded ? youtubeEmbedUrl(clip) : youtubeWatchUrl(clip);
-	};
 
 	const updateCurrentPerson = (person?: Person) => {
 		currentPerson = person;
@@ -56,6 +55,9 @@
 	let pagePerson: Person | undefined = $derived(
 		currentPerson ? people.find((p) => p.id === currentPerson?.id) : undefined
 	);
+	// their welcome video, from the Videos list (live: a video changed or deleted on the Videos
+	// page shows up at once); none for a video that isn't a YouTube video
+	let clip = $derived(personClip(pagePerson, videos));
 
 	const getPersonIndex = (person: Person) => {
 		return people.findIndex((p) => p.id === person.id);
@@ -112,13 +114,13 @@
 
 <PersonBar {people} {dailyMap} {currentPerson} onClick={updateCurrentPerson} />
 {#if pagePerson}
-	<div class="h-8/12 top-2/12 absolute flex w-full flex-col justify-center py-2">
-		<div class="h-9/12 flex w-full items-center justify-center pb-2">
-			{#if pagePerson.video_id}
+	<div class="absolute top-2/12 flex h-8/12 w-full flex-col justify-center py-2">
+		<div class="flex h-9/12 w-full items-center justify-center pb-2">
+			{#if clip}
 				<!--iFrame of youtube video with 16/9 ratio-->
 				<iframe
 					class="aspect-video h-full rounded-4xl"
-					src={youtubeUrl(pagePerson)}
+					src={youtubeEmbedUrl(clip)}
 					title="YouTube video player"
 					frameborder="0"
 					allowfullscreen
@@ -137,7 +139,7 @@
 				/>
 			{/if}
 		</div>
-		<div class="h-3/12 flex w-full items-center justify-center gap-2">
+		<div class="flex h-3/12 w-full items-center justify-center gap-2">
 			<h1 class="text-size-6 font-bold">Is</h1>
 			<PersonButton
 				person={pagePerson}
@@ -151,7 +153,7 @@
 		</div>
 	</div>
 
-	<div class="h-2/12 absolute bottom-0 flex w-full justify-evenly pt-1">
+	<div class="absolute bottom-0 flex h-2/12 w-full justify-evenly pt-1">
 		<button
 			onclick={() => updateAttendance(pagePerson, true)}
 			class="btn preset-filled-success-500 text-size-4 col-span-2 w-1/4 rounded-full border font-semibold"
@@ -160,9 +162,9 @@
 			{getPronounPresent(pagePerson)}
 			here!
 		</button>
-		{#if pagePerson.video_id}
+		{#if clip}
 			<a
-				href={youtubeUrl(pagePerson, false)}
+				href={youtubeWatchUrl(clip)}
 				target="_blank"
 				rel="noopener noreferrer"
 				class="btn col-span-1 overflow-hidden rounded-full"
@@ -180,11 +182,11 @@
 		</button>
 	</div>
 {:else}
-	<div class="h-10/12 top-2/12 absolute flex w-full cursor-default flex-col justify-center py-2">
+	<div class="absolute top-2/12 flex h-10/12 w-full cursor-default flex-col justify-center py-2">
 		<div class="flex h-full w-full flex-col items-center justify-around">
 			<h1 class="text-size-8 text-center font-black">{title}</h1>
-			<h2 class="text-size-7 text-normal text-balance text-center font-extrabold">{subtitle}</h2>
-			<h3 class="text-size-4 hidden text-balance py-[5%] text-center font-semibold italic sm:block">
+			<h2 class="text-size-7 text-normal text-center font-extrabold text-balance">{subtitle}</h2>
+			<h3 class="text-size-4 hidden py-[5%] text-center font-semibold text-balance italic sm:block">
 				{prompt}
 			</h3>
 		</div>

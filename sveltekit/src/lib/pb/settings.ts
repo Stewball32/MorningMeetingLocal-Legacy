@@ -13,14 +13,23 @@ export const SETTINGS = 'settings';
 const READ_TIMEOUT_MS = 10_000;
 
 /**
- * The settings record, or null when there is none (deleted in the dashboard: the slides then use
- * the defaults). Throws when PocketBase can't be reached, and with `missing: true` when it has no
- * settings collection (the migration 1795344910_settings.js isn't applied).
+ * The welcome song comes with the record (`expand.welcome_video`), so the slides and the Home tile
+ * know what it plays. Also for live updates: `watchCollection(SETTINGS, ..., SETTINGS_WATCH)`.
+ * (Before the videos migration there is no such field; PocketBase then expands nothing.)
+ */
+export const SETTINGS_WATCH = { expand: 'welcome_video' } as const;
+
+/**
+ * The settings record, with its welcome song's video (SETTINGS_WATCH), or null when there is none
+ * (deleted in the dashboard: the slides then use the defaults). Throws when PocketBase can't be
+ * reached, and SettingsMissingError when it has no settings collection (the migration
+ * 1795344910_settings.js isn't applied).
  */
 export async function findSettings(signal?: AbortSignal): Promise<SettingsRecord | null> {
 	try {
 		const records = await pb.collection(SETTINGS).getFullList<SettingsRecord>({
 			filter: pb.filter('key = {:key}', { key: SETTINGS_KEY }),
+			...SETTINGS_WATCH,
 			requestKey: null,
 			signal: signal ?? AbortSignal.timeout(READ_TIMEOUT_MS)
 		});
@@ -74,8 +83,10 @@ export async function saveSettings(
 	{ changes, all, files }: SettingsSave
 ): Promise<SettingsRecord> {
 	const collection = pb.collection(SETTINGS);
+	// the answer comes with the welcome song's video, like findSettings
+	const options = () => ({ ...writeOptions(), ...SETTINGS_WATCH });
 	const update = (id: string) =>
-		collection.update<SettingsRecord>(id, { ...changes, ...files }, writeOptions());
+		collection.update<SettingsRecord>(id, { ...changes, ...files }, options());
 	if (current) {
 		try {
 			return await update(current.id);
@@ -87,7 +98,7 @@ export async function saveSettings(
 	try {
 		return await collection.create<SettingsRecord>(
 			{ key: SETTINGS_KEY, ...all, ...added },
-			writeOptions()
+			options()
 		);
 	} catch (error) {
 		if (!isNotUnique(error)) throw error;
