@@ -31,7 +31,7 @@
 
 <DeleteConfirm
 	bind:this={confirm}
-	title="Delete “{question.text}”?"
+	title="Delete “{question.text}”{/[?？]$/.test(question.text.trim()) ? '' : '?'}"
 	count={() => askedDays(question.id)}
 	remove={() => deleteQuestion(question.id)}
 	doing="delete the question"
