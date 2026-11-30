@@ -69,6 +69,8 @@ with the reason. If some failed or it stopped, run the same command again: it ad
 - **"Can't reach PocketBase"** means nothing answered at that address: PocketBase isn't running,
   or this computer isn't on that network. On the Pi itself, if `http://meet.lan` doesn't answer,
   try the address PocketBase listens on there (often `http://127.0.0.1:8090`).
+- **"has the older icons"** means that PocketBase doesn't have this version of Morning Meeting
+  yet. Update it first (`DEPLOY.md`), then run the import again. Nothing was added.
 - **Some groups only:** add `--groups sports`, or `--groups animals,food,vehicles`.
 - **For the calendar too:** add `--calendar` to also offer the new icons on the Calendar
   Observances page. Without it, they are for guests only.
