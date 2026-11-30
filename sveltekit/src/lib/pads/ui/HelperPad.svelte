@@ -5,7 +5,8 @@
 	- The body asks about one person: their big picture, "How does Cora feel today?", the faces
 	  (their picks ringed; a tap picks or takes off, saved at once), and the big Next → to the next
 	  person in the bar without an answer, wrapping round. Next with nothing picked just moves on.
-	  When nobody else is left: "No one left to ask. Tap a face to change an answer."
+	  When nobody else is left: "No one else left to ask." (the person on screen hasn't answered),
+	  or "No one left to ask. Tap a face to change an answer." (they have too).
 	- While no question is open, the bar stays and the body says "Waiting for the board…".
 	The 0.4 s rule: a double tap on Next moves once, and whenever the person changes (Next, a jump,
 	or their leaving the bar) the faces wait 0.4 s, so a tap can't land on the next person.
@@ -176,7 +177,7 @@
 					/>
 				</div>
 				<div class="next">
-					<NextButton {nextName} {onNext} />
+					<NextButton {nextName} answered={answered.has(answererKey(person))} {onNext} />
 				</div>
 			</div>
 		{/if}
@@ -271,6 +272,21 @@
 	.next {
 		grid-area: next;
 	}
+	/* a narrow phone (an iPhone SE): the header's words a little closer, so "25 answered" fits
+	   beside Stop helping (and wraps rather than being cut, if it ever has to) */
+	@media (max-width: 400px) {
+		header {
+			gap: 0.4rem;
+			padding: 0 0.5rem;
+		}
+		.title {
+			font-size: 1.1rem;
+		}
+		.count {
+			line-height: 1.1;
+			white-space: normal;
+		}
+	}
 	/* a small phone: the picture sits beside the question, so the faces and Next still fit */
 	@media (orientation: portrait) and (max-height: 760px) {
 		.helper-pad {
@@ -322,6 +338,19 @@
 			min-height: 0;
 			overflow: hidden;
 			padding: 0.5rem 0.25rem 0;
+		}
+		/* the left side is narrow: the next person's name goes on to more lines rather than being
+		   cut ("Next: Grandma / Rose"), and Next grows with it (there is room above it) */
+		.next :global([data-next]) {
+			height: auto;
+			min-height: var(--next-height);
+			padding-block: 0.4rem;
+		}
+		.next :global([data-next] .name) {
+			line-height: 1.1;
+			text-align: center;
+			white-space: normal;
+			overflow-wrap: anywhere;
 		}
 	}
 	/* a phone on its side: a narrower left side, a smaller bar, so the faces stay at least 88 px */

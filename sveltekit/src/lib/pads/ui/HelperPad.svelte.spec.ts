@@ -1,7 +1,7 @@
 // Helper mode in a page (jsdom), with the saves faked: the bar (everyone invited, guests last in
 // check-in order; checks before Show, picks or one "A lot of Feelings!" badge after), Next →
 // (the next without an answer, guests too, wrapping round; a double tap moves once; the faces wait
-// 0.4 s after it), and "No one left to ask".
+// 0.4 s after it), and "No one else left to ask" / "No one left to ask".
 import { fireEvent, render } from '@testing-library/svelte';
 import { tick } from 'svelte';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
@@ -217,12 +217,29 @@ describe('Helper mode', () => {
 		expect(pad.next()?.textContent).toContain('Next: Ann');
 	});
 
-	it('says "No one left to ask" when nobody else is without an answer', async () => {
+	it('says "No one else left to ask" while the person on screen has no answer, "No one left to ask" once they have', async () => {
 		const pad = setup({ rows: INVITED.slice(1).map((a) => rowFor(a, picks('happy'))) });
 		await vi.waitFor(() => expect(pad.count()).toBe('6 answered'));
 		expect(pad.current()).toBe('Ann');
 		expect(pad.next()).toBeNull();
-		expect(pad.root.textContent).toContain('No one left to ask. Tap a face to change an answer.');
+		// Ann still has to be asked: it doesn't read as if she had been
+		expect(pad.root.querySelector('[data-nobody-left]')?.textContent?.trim()).toBe(
+			'No one else left to ask.'
+		);
+		expect(pad.root.textContent).not.toContain('No one left to ask');
+		await pad.click(pad.face('calm'));
+		await pad.settle();
+		expect(pad.count()).toBe('7 answered');
+		expect(pad.root.querySelector('[data-nobody-left]')?.textContent?.trim()).toBe(
+			'No one left to ask. Tap a face to change an answer.'
+		);
+		// taking her pick off again: back to "No one else"
+		await afterDoubleTap();
+		await pad.click(pad.face('calm'));
+		await pad.settle();
+		expect(pad.root.querySelector('[data-nobody-left]')?.textContent?.trim()).toBe(
+			'No one else left to ask.'
+		);
 	});
 
 	it('jumps to anyone tapped in the bar, to change an answer', async () => {

@@ -1,7 +1,9 @@
 <!--
 	@component
 	The Helper's big Next → at the thumb: on to the next person in the bar who has no answer yet.
-	When nobody else is left without one, a quiet line instead (information, not a celebration).
+	When nobody else is left without one, a quiet line instead (information, not a celebration):
+	"No one else left to ask." while the person on screen hasn't answered yet (so they still get
+	asked), and "No one left to ask." once they have too.
 -->
 <script lang="ts">
 	import ArrowRight from '@lucide/svelte/icons/arrow-right';
@@ -9,10 +11,12 @@
 	interface Props {
 		/** who Next goes to; undefined: nobody else is left */
 		nextName: string | undefined;
+		/** the person on screen has an answer (which line shows when nobody else is left) */
+		answered?: boolean;
 		onNext: () => void;
 	}
 
-	let { nextName, onNext }: Props = $props();
+	let { nextName, answered = false, onNext }: Props = $props();
 </script>
 
 {#if nextName !== undefined}
@@ -20,8 +24,10 @@
 		<span class="name">Next: {nextName}</span>
 		<ArrowRight class="arrow" aria-hidden="true" strokeWidth={3} />
 	</button>
+{:else if answered}
+	<p class="nobody" data-nobody-left="all">No one left to ask. Tap a face to change an answer.</p>
 {:else}
-	<p class="nobody" data-nobody-left>No one left to ask. Tap a face to change an answer.</p>
+	<p class="nobody" data-nobody-left="else">No one else left to ask.</p>
 {/if}
 
 <style>
