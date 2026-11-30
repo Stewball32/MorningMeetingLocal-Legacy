@@ -406,7 +406,7 @@ async function importIcons() {
 		process.exitCode = 1;
 	}
 	if (added)
-		console.log('Remove any you dislike on the Icons page (Delete, or switch off For guests).');
+		console.log('Remove any you dislike on the Icons page (Delete, or switch Guests off).');
 }
 
 /** "meet.lan", "http://meet.lan/", "http://meet.lan/api" and "http://meet.lan/_/" -> "http://meet.lan". */

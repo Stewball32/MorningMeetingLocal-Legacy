@@ -18,57 +18,63 @@ It never changes or deletes an icon. It only adds the pictures whose name isn't 
 yet. Upper and lower case don't count, so "ladybug" there means Ladybug is skipped. Running it
 twice adds nothing the second time.
 
-You need Node 22 or newer, the same Node the app uses. There is nothing to install. Run the
-commands below from the repo folder, the one with `DEPLOY.md` in it.
+You need Node 22 or newer (`node --version`), the same Node the app uses. There is nothing to
+install. Run the commands below in a terminal, from the repo folder (the one with `DEPLOY.md` in
+it). From any other folder, write the whole path to `guest-icons.mjs` instead of
+`tools/guest-icons/guest-icons.mjs`.
 
-## 1. Look at them first
-
-```bash
-node tools/guest-icons/guest-icons.mjs list            # the groups and how many pictures each has
-node tools/guest-icons/guest-icons.mjs list --names    # every name too
-node tools/guest-icons/guest-icons.mjs preview         # writes tools/guest-icons/preview.html
-```
-
-Open `tools/guest-icons/preview.html` in a web browser to see every picture with its name. It
-shows them once step 2 has downloaded them.
-
-## 2. Download the pictures (needs the internet)
+## 1. Download the pictures (needs the internet)
 
 ```bash
 node tools/guest-icons/guest-icons.mjs download
 ```
 
 This saves about 6 MB of pictures in `tools/guest-icons/png/`. Pictures already there are
-skipped, so you can run it again if it stops halfway. After that, step 3 needs no internet, so it
-works on the classroom network.
+skipped, so run it again if it stops halfway. After this, step 3 needs no internet, so it works on
+the classroom network.
+
+## 2. Look at them
+
+```bash
+node tools/guest-icons/guest-icons.mjs preview
+```
+
+Then open `tools/guest-icons/preview.html` in a web browser: every picture with its name, by
+group. `list` prints the groups and their counts, and `list --names` every name.
 
 ## 3. Add them
 
-Try it first. A dry run lists what it would add and changes nothing:
+First a dry run: it lists what it would add and changes nothing. Then the real thing. Use the
+commands for the PocketBase you want to add them to.
+
+**The classroom (the Pi):** on a laptop on the classroom network, or on the Pi itself:
 
 ```bash
 node tools/guest-icons/guest-icons.mjs import http://meet.lan --dry-run
-```
-
-Then add them for real:
-
-```bash
 node tools/guest-icons/guest-icons.mjs import http://meet.lan
 ```
 
-At the end it prints how many it added, how many it skipped (already there) and how many failed,
-with the reason.
+**Your laptop's own PocketBase** (the one you start yourself):
 
-- **On the classroom Pi**, or a laptop on the classroom network, the address is `http://meet.lan`.
-  If the Pi has no internet, either copy the whole `tools/guest-icons` folder (with `png/`) to it,
-  or run step 3 from your laptop on the classroom network.
-- **On your laptop's own PocketBase**, the address is `http://127.0.0.1:8090`.
-- **Some groups only:** `--groups sports`, or `--groups animals,food,vehicles`.
-- **For the calendar too:** `--calendar` also offers the new icons on the Calendar Observances
-  page. Without it, they are for guests only.
-- **To be extra careful:** make a PocketBase backup first (in the PocketBase dashboard: Settings,
-  then Backups). Restoring that backup takes away everything this added in one go, along with
-  anything else changed since the backup.
+```bash
+node tools/guest-icons/guest-icons.mjs import http://127.0.0.1:8090 --dry-run
+node tools/guest-icons/guest-icons.mjs import http://127.0.0.1:8090
+```
+
+At the end it prints how many it added, how many it skipped (already there) and how many failed,
+with the reason. If some failed or it stopped, run the same command again: it adds only the rest.
+
+- **The classroom network has no internet?** Do steps 1 and 2 at home, then step 3 on the
+  classroom network with the same laptop: the pictures are already in `png/`.
+- **"Can't reach PocketBase"** means nothing answered at that address: PocketBase isn't running,
+  or this computer isn't on that network. On the Pi itself, if `http://meet.lan` doesn't answer,
+  try the address PocketBase listens on there (often `http://127.0.0.1:8090`).
+- **Some groups only:** add `--groups sports`, or `--groups animals,food,vehicles`.
+- **For the calendar too:** add `--calendar` to also offer the new icons on the Calendar
+  Observances page. Without it, they are for guests only.
+- **To be extra careful:** make a PocketBase backup first (in the PocketBase dashboard, e.g.
+  `http://127.0.0.1:8090/_/` on your laptop: Settings, then Backups). Restoring that backup takes
+  away everything this added in one go, along with anything else changed since the backup.
 
 ## Removing one you don't like
 
