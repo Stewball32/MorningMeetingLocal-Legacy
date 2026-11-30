@@ -201,7 +201,7 @@
 			<a
 				href={resolve('/pad')}
 				class="btn preset-tonal-primary w-full gap-3 py-3 text-2xl"
-				data-tile="pad"
+				data-pad-link
 			>
 				<TabletSmartphone class="size-8" aria-hidden="true" />
 				Answer pad
