@@ -195,6 +195,17 @@
 		// (jsdom has no scrollIntoView)
 		if (problem) problemBox?.scrollIntoView?.({ block: 'nearest' });
 	});
+	// so is a question about the name, with its buttons, when it comes up (a long name's question
+	// on a small screen)
+	const questionFor = $derived(regular?.key ?? visitor?.key ?? '');
+	$effect(() => {
+		if (!questionFor) return;
+		tick().then(() =>
+			dialog
+				?.querySelector<HTMLElement>('[data-name-question]')
+				?.scrollIntoView?.({ block: 'nearest' })
+		);
+	});
 
 	onMount(() => {
 		// an empty name: the box (and the on-screen keyboard); a name from the search: the popup
