@@ -394,6 +394,13 @@
 	// (a long name wraps inside the popup, at its spaces, or anywhere if it has none)
 	const bigButton =
 		'btn text-size-2 max-w-full rounded-full border-2 px-[1em] py-[0.35em] text-center leading-tight font-bold [overflow-wrap:anywhere] whitespace-normal disabled:opacity-50';
+	/**
+	 * a title chip: bigger on a big screen (a little from 1280 px stages, more from 1792 px, like the
+	 * TV's 1920x1080); on a small screen they keep the size they have, so the question about a long
+	 * name still fits
+	 */
+	const chip =
+		'btn rounded-full border-2 px-[0.45em] py-[0.3em] text-base leading-tight disabled:opacity-50 lg:px-[0.65em] lg:py-[0.4em] xl:text-lg 3xl:text-2xl';
 	/** a choice (Teacher / Student, a title, He / She): filled when it is the one chosen */
 	const chosenClass = (chosen: boolean) =>
 		chosen ? 'preset-filled-primary-500' : 'preset-tonal-surface';
@@ -545,7 +552,7 @@
 						{#each [...GUEST_TITLES, ''] as value (value)}
 							<button
 								type="button"
-								class="btn min-w-[2.6em] rounded-full border-2 px-[0.45em] py-[0.3em] leading-tight font-bold disabled:opacity-50 lg:min-w-[3.2em] lg:px-[0.65em] lg:py-[0.5em] {chosenClass(
+								class="{chip} min-w-[2.6em] font-bold lg:min-w-[3.2em] {chosenClass(
 									titleChoice === value
 								)}"
 								aria-pressed={titleChoice === value}
@@ -559,7 +566,7 @@
 						{#if titleChoice === OTHER}
 							<input
 								bind:this={titleBox}
-								class="input w-[7em] rounded-full border-2 px-[0.6em] py-[0.25em] font-bold lg:px-[0.7em] lg:py-[0.45em]"
+								class="input 3xl:text-2xl w-[7em] rounded-full border-2 px-[0.6em] py-[0.25em] text-base leading-tight font-bold lg:px-[0.7em] lg:py-[0.35em] xl:text-lg"
 								type="text"
 								value={otherTitle}
 								maxlength={GUEST_TITLE_MAX}
@@ -582,7 +589,7 @@
 						{:else}
 							<button
 								type="button"
-								class="btn preset-tonal-surface rounded-full border-2 border-dashed px-[0.45em] py-[0.3em] leading-tight font-semibold disabled:opacity-50 lg:px-[0.65em] lg:py-[0.5em]"
+								class="{chip} preset-tonal-surface border-dashed font-semibold"
 								aria-pressed="false"
 								disabled={locked}
 								data-title-other
