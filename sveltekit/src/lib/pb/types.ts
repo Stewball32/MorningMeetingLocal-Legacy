@@ -7,6 +7,7 @@ import type {
 import type { ClassProps as ClassCalendarProps } from '#lib/slides/calendar/_types.ts';
 import type { SoundName, WeekStart } from '#lib/settings/app-settings.svelte.ts';
 import type { PadsColumn } from '#lib/pads/protocol.ts';
+import type { QuestionDay } from '#lib/questions.ts';
 
 export interface ClassDaily extends RecordModel {
 	date: string; // YYYY-MM-DD
@@ -20,6 +21,12 @@ export interface ClassDaily extends RecordModel {
 	 * padsColumn / openQuestion (#lib/pads/protocol.ts), which drop anything malformed.
 	 */
 	pads?: PadsColumn | null;
+	/**
+	 * The day's Question of the Day: which question was picked, and the follow-up's guesses.
+	 * Missing before the questions migration (1795344913_questions.js), and null on a day nothing
+	 * was picked. Read it through questionDayOf (#lib/questions.ts), which drops anything malformed.
+	 */
+	question?: QuestionDay | null;
 }
 
 /** A row of the `people` collection: every student and teacher, including regular guests. */
