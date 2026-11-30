@@ -770,8 +770,8 @@ export type NewGuestName =
  * Checks the name typed for a new guest (`title`: the title saved with it), against every guest
  * the guest screen has (`tiles`) and everyone on the People page (`people`). The same name, with
  * the title, as a regular guest's: check them in instead. As an earlier visitor's: the same person?
- * As an active student's or teacher's (or a regular guest's without their title): said, but allowed.
- * (Any case, with or without accents.)
+ * (Someone new needs another name: see tellApartNote.) As an active student's or teacher's (or a
+ * regular guest's without their title): said, but allowed. (Any case, with or without accents.)
  */
 export const checkNewGuestName = (
 	text: string,
@@ -835,6 +835,20 @@ export const namesakeNote = ({ person, tile }: Namesake) => {
 	const page = person.role === 'teacher' ? 'teacher' : 'student';
 	return `${who} is on the ${page} page already. If this is someone else, you can still add them.`;
 };
+
+/**
+ * What Add New Guest asks when the teacher says the new guest isn't the earlier visitor with
+ * their name (`visitor`: that name): to make the name different first. A regular guest with a
+ * visitor's name takes that visitor's place on the guest screen (see guestBoardTiles: a visitor
+ * added on the People page), so the earlier visitor would be gone from the board and the search.
+ * A student has no title.
+ */
+export const tellApartNote = (visitor: string, role: Person['role']) =>
+	`So the two can be told apart, please add ${role === 'teacher' ? 'a title, or ' : ''}something to the name (like “${cleanGuestName(visitor)} B.”).`;
+
+/** What Add says while the new guest still has the earlier visitor's name (see tellApartNote). */
+export const TELL_APART_FIRST =
+	'Please change the name a little first, so the two can be told apart.';
 
 /**
  * What is wrong with giving a new guest this picture (`avatar`: an icon id, or '' for the plain

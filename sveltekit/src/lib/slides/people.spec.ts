@@ -44,6 +44,7 @@ import {
 	rememberArrivals,
 	rememberGuests,
 	samePictureProblem,
+	tellApartNote,
 	searchGuests,
 	searchKey,
 	shuffled,
@@ -1603,6 +1604,17 @@ describe('Add New Guest: a regular guest on the People page', () => {
 			namesakeNote({ person: grandma, tile: { ...tile, checkIn: guest('t', 'Grandma') } })
 		).toBe(
 			'Grandma (a regular guest) is here today. If this is someone else, you can still add them.'
+		);
+	});
+});
+
+describe('tellApartNote', () => {
+	it("asks someone new with an earlier visitor's name for a title (a teacher) or more name", () => {
+		expect(tellApartNote(' Banjo  Bill ', 'teacher')).toBe(
+			'So the two can be told apart, please add a title, or something to the name (like “Banjo Bill B.”).'
+		);
+		expect(tellApartNote('Mom', 'student')).toBe(
+			'So the two can be told apart, please add something to the name (like “Mom B.”).'
 		);
 	});
 });

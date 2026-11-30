@@ -109,6 +109,8 @@ function setup({
 		title: (value: string) => dialog().querySelector<HTMLElement>(`[data-title="${value}"]`),
 		pressed: (element: HTMLElement | null) => element?.getAttribute('aria-pressed') === 'true',
 		namesake: () => dialog().querySelector('[data-namesake]')?.textContent?.trim() ?? '',
+		/** what is asked of someone new with an earlier visitor's name */
+		tellApart: () => dialog().querySelector('[data-tell-apart]')?.textContent?.trim() ?? '',
 		picture: (id: string) => dialog().querySelector<HTMLElement>(`[data-picture="${id}"]`)!,
 		/** the preview above Add (from 1024 px stages; a small one has just the picture, beside Add) */
 		preview: () => dialog().querySelector<HTMLElement>('[data-new-guest-preview]')!,
@@ -548,7 +550,7 @@ describe('Add New Guest: a name the guest screen has', () => {
 		});
 	});
 
-	it('adds someone new with that name, but not with the same picture', async () => {
+	it('adds someone new only once the name is a little different (the visitor stays on the board)', async () => {
 		// (ten pictures: all of them are shown, his too)
 		const ten = iconMap(Array.from({ length: 10 }, (_, i) => iconOf(i + 1)));
 		const popup = setup({ icons: ten, tiles: tilesWith(), name: 'Grandpa Joe' });
@@ -556,18 +558,58 @@ describe('Add New Guest: a name the guest screen has', () => {
 		expect(popup.preview()).toBeNull();
 		await popup.click(popup.button('No, someone new'));
 		expect(popup.text()).not.toContain('Is it the same person?');
-		expect(popup.preview().textContent).toContain('Grandpa Joe');
-		await popup.click(popup.picture(cat));
-		expect(popup.problem()).toBe(
-			'The other Grandpa Joe has this picture. Please pick a different one, so the two can be told apart.'
-		);
-		expect(popup.picture(cat).getAttribute('aria-pressed')).toBe('false');
+		const note =
+			'So the two can be told apart, please add a title, or something to the name (like “Grandpa Joe B.”).';
+		expect(popup.tellApart()).toBe(note);
+		// the name box gets the keyboard, after the name
+		await vi.waitFor(() => expect(document.activeElement).toBe(popup.nameBox()));
+		expect(popup.nameBox().selectionStart).toBe('Grandpa Joe'.length);
 		const other = popup.shownPictures().find((id) => id !== cat)!;
 		await popup.click(popup.picture(other));
 		await popup.click(popup.addButton());
+		expect(popup.problem()).toBe(
+			'Please change the name a little first, so the two can be told apart.'
+		);
+		expect(popup.added).toEqual([]);
+		// typing on (still the same name) doesn't ask again
+		await popup.type('grandpa joe ');
+		expect(popup.text()).not.toContain('Is it the same person?');
+		expect(popup.tellApart()).toBe(note);
+		expect(popup.problem()).toBe('');
+		// a student has no title
+		await popup.click(popup.role('student'));
+		expect(popup.tellApart()).toBe(
+			'So the two can be told apart, please add something to the name (like “Grandpa Joe B.”).'
+		);
+		await popup.click(popup.role('teacher'));
+		await popup.type('Grandpa Joe B.');
+		expect(popup.tellApart()).toBe('');
+		expect(popup.text()).not.toContain('Is it the same person?');
+		expect(popup.preview().textContent).toContain('Grandpa Joe B.');
+		await popup.click(popup.addButton());
 		await vi.waitFor(() => expect(popup.close).toHaveBeenCalled());
 		expect(popup.added).toEqual([
-			{ name: 'Grandpa Joe', role: 'teacher', title: '', pronoun: '', icon: other }
+			{ name: 'Grandpa Joe B.', role: 'teacher', title: '', pronoun: '', icon: other }
+		]);
+		expect(popup.checkedIn).toEqual([]);
+	});
+
+	it('takes a title as different enough, even with the picture the visitor had', async () => {
+		const ten = iconMap(Array.from({ length: 10 }, (_, i) => iconOf(i + 1)));
+		const popup = setup({ icons: ten, tiles: tilesWith(), name: 'Grandpa Joe' });
+		await popup.click(popup.button('No, someone new'));
+		// back to the visitor's name: still someone new (no question again)
+		await popup.click(popup.title('Mr.')!);
+		expect(popup.tellApart()).toBe('');
+		await popup.click(popup.picture(cat));
+		await popup.click(popup.title('')!);
+		expect(popup.tellApart()).not.toBe('');
+		expect(popup.text()).not.toContain('Is it the same person?');
+		await popup.click(popup.title('Mr.')!);
+		await popup.click(popup.addButton());
+		await vi.waitFor(() => expect(popup.close).toHaveBeenCalled());
+		expect(popup.added).toEqual([
+			{ name: 'Grandpa Joe', role: 'teacher', title: 'Mr.', pronoun: 'he', icon: cat }
 		]);
 	});
 
@@ -584,12 +626,15 @@ describe('Add New Guest: a name the guest screen has', () => {
 		);
 		expect(popup.added).toEqual([]);
 		await popup.click(popup.button('Yes, someone else'));
-		// the question is gone, and so is what Add said about it
+		// the question is gone, and so is what Add said about it: the name needs to be different
 		expect(popup.text()).not.toContain('Is this someone else');
 		expect(popup.problem()).toBeFalsy();
+		expect(popup.tellApart()).toContain('So the two can be told apart');
+		await popup.type('Grandpa Joe 2');
 		await popup.click(popup.addButton());
 		await vi.waitFor(() => expect(popup.close).toHaveBeenCalled());
 		expect(popup.added).toHaveLength(1);
+		expect(popup.added[0].name).toBe('Grandpa Joe 2');
 		expect(popup.checkedIn).toEqual([]);
 	});
 });

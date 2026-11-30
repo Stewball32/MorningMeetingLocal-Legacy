@@ -29,6 +29,8 @@
 		pronounForTitle,
 		samePictureProblem,
 		tapPronoun,
+		TELL_APART_FIRST,
+		tellApartNote,
 		topUpPictures,
 		type GuestPronoun,
 		type GuestTile,
@@ -88,8 +90,11 @@
 	let iconId = $state('');
 	/** what is wrong (shown above Add) */
 	let problem = $state('');
-	/** an earlier visitor had this name: the teacher said it is someone new */
-	let someoneNew = $state(false);
+	/**
+	 * The earlier visitor (their tile's key) the teacher said this isn't ("No, someone new", "Yes,
+	 * someone else"): the name then needs to be a little different (see tellApartNote).
+	 */
+	let someoneNewFor = $state('');
 	let saving = $state(false);
 	/**
 	 * An Add that put the guest on the People page, but couldn't check them in: the next Add only
@@ -113,7 +118,11 @@
 	);
 	const check = $derived(frozen ?? checkNewGuestName(typed, others, { title: savedTitle, people }));
 	const regular = $derived(!added && !check.ok ? check.tile : undefined);
-	const visitor = $derived(!added && check.ok && !someoneNew ? check.visitor : undefined);
+	const sameAsVisitor = $derived(!added && check.ok ? check.visitor : undefined);
+	/** the earlier visitor with this name: the same person? */
+	const visitor = $derived(sameAsVisitor?.key === someoneNewFor ? undefined : sameAsVisitor);
+	/** someone new with an earlier visitor's name: it needs to be a little different */
+	const renaming = $derived(sameAsVisitor?.key === someoneNewFor ? sameAsVisitor : undefined);
 	const namesake = $derived(!added && check.ok ? check.namesake : undefined);
 	/** nothing can change once the guest is on the People page (or while Add saves) */
 	const locked = $derived(saving || !!added);
@@ -198,7 +207,9 @@
 	// A question about the name comes into sight with its buttons when it comes up (a long name's
 	// question on a small screen), as far as the name box stays in sight too.
 	let column: HTMLElement | undefined = $state();
-	const questionFor = $derived(regular?.key ?? visitor?.key ?? '');
+	const questionFor = $derived(
+		regular?.key ?? visitor?.key ?? (renaming ? `rename:${renaming.key}` : '')
+	);
 	$effect(() => {
 		if (!questionFor) return;
 		tick().then(() => {
@@ -217,7 +228,6 @@
 
 	const changed = () => {
 		problem = '';
-		someoneNew = false;
 	};
 
 	const nameTyped = (value: string) => {
@@ -259,6 +269,21 @@
 		else close(true);
 	};
 
+	/**
+	 * "No, someone new" (or "Yes, someone else"): the name needs to be a little different, so the
+	 * name box gets the keyboard, after the name.
+	 */
+	const someoneElse = (tile: GuestTile) => {
+		someoneNewFor = tile.key;
+		// (Add's "tap an answer above" is done)
+		problem = '';
+		tick().then(() => {
+			if (!nameBox) return;
+			nameBox.focus();
+			nameBox.setSelectionRange?.(nameBox.value.length, nameBox.value.length);
+		});
+	};
+
 	/** moves the keyboard to the question about the name (it says what is needed) */
 	const toNameQuestion = () =>
 		tick().then(() => dialog?.querySelector<HTMLElement>('[data-name-question] button')?.focus());
@@ -288,7 +313,13 @@
 			nameBox?.focus();
 			return;
 		}
-		if (check.visitor && !someoneNew) {
+		if (check.visitor) {
+			// someone new: a regular guest with that name would take the visitor's place on the board
+			if (check.visitor.key === someoneNewFor) {
+				problem = TELL_APART_FIRST;
+				nameBox?.focus();
+				return;
+			}
 			problem = check.visitor.checkIn
 				? `${check.visitor.label} is already here today. If this is someone else, tap “Yes, someone else” above.`
 				: `${check.visitor.label} has been here before: is it the same person? Tap an answer above.`;
@@ -485,7 +516,7 @@
 						}}
 					/>
 					<!-- (it gives way to a question about the name, for room) -->
-					{#if tooLong || !(regular || visitor || namesake || added)}
+					{#if tooLong || !(regular || visitor || renaming || namesake || added)}
 						<span
 							id="new-guest-name-hint"
 							class="text-size-0 {tooLong ? 'text-error-700 font-semibold' : 'opacity-70'}"
@@ -597,11 +628,7 @@
 								<button
 									type="button"
 									class="{bigButton} preset-filled-primary-500 text-size-1"
-									onclick={() => {
-										someoneNew = true;
-										// (Add's "tap “Yes, someone else” above" is done)
-										problem = '';
-									}}
+									onclick={() => someoneElse(visitor)}
 								>
 									Yes, someone else
 								</button>
@@ -617,16 +644,24 @@
 								<button
 									type="button"
 									class="{bigButton} preset-tonal-surface text-size-1"
-									onclick={() => {
-										someoneNew = true;
-										problem = '';
-									}}
+									onclick={() => someoneElse(visitor)}
 								>
 									No, someone new
 								</button>
 							{/if}
 						</div>
 					</div>
+				{:else if renaming}
+					<!-- someone new with an earlier visitor's name: the two need different names (or the
+					visitor would be gone from the board) -->
+					<p
+						class="text-size-1 leading-tight font-semibold [overflow-wrap:anywhere]"
+						role="status"
+						data-name-question
+						data-tell-apart
+					>
+						{tellApartNote(renaming.label, role)}
+					</p>
 				{/if}
 				<!-- a student or teacher (or a regular guest with another title) has the name: said, but
 				Add adds them all the same -->
