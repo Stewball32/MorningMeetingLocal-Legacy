@@ -8,6 +8,7 @@ import { AnswerQueue, type SaveAnswer } from '../answers.ts';
 import { FEELINGS, FEELINGS_QUESTION } from '../feelings.ts';
 import { LiveAnswers } from '../liveAnswers.svelte.ts';
 import type { Answerer, AnswerRecord, PadQuestion } from '../protocol.ts';
+import { qotdQuestion } from '../qotd.ts';
 import { ann, answerRow, danIn, ICONS, nextStamp, PEOPLE, picks, TODAY } from '../testFixtures.ts';
 
 vi.mock('$app/env/public', () => ({ PUBLIC_POCKETBASE_URL: 'http://pocketbase.invalid' }));
@@ -298,5 +299,78 @@ describe('Me mode', () => {
 		const pad = setup({ missing: true });
 		await vi.waitFor(() => expect(pad.root.querySelector('[data-not-set-up]')).not.toBeNull());
 		expect(pad.root.querySelector('[data-choice]')).toBeNull();
+	});
+});
+
+describe('Me mode: a Question of the Day (Yes or No)', () => {
+	const YES_NO: PadQuestion = {
+		...qotdQuestion(
+			{ id: 'q12345678901234', text: 'Do you like snow?' },
+			'http://pocketbase.invalid/api/files/questions/q12345678901234/snow.png?thumb=100x100'
+		),
+		round: 0,
+		screen: 'screen000001',
+		at: '2026-11-30T09:00:00.000Z'
+	};
+	let errors: ReturnType<typeof vi.spyOn>;
+	beforeEach(() => {
+		errors = vi.spyOn(console, 'error').mockImplementation(() => {});
+	});
+	afterEach(() => errors.mockRestore());
+
+	it('shows the question with its small picture and two huge buttons, Yes then No', async () => {
+		const pad = setup({ question: YES_NO });
+		await pad.settle();
+		expect(pad.root.querySelector('[data-prompt]')?.textContent?.trim()).toBe('Do you like snow?');
+		expect(pad.root.querySelector('[data-prompt-picture]')?.getAttribute('src')).toContain(
+			'snow.png'
+		);
+		expect(pad.root.querySelector('[data-yesno-buttons]')).not.toBeNull();
+		expect(pad.root.querySelector('[data-choice-grid]')).toBeNull();
+		expect(
+			[...pad.root.querySelectorAll('[data-choice]')].map((b) => b.getAttribute('data-choice'))
+		).toEqual(['yes', 'no']);
+		expect(pad.face('yes').querySelector('[data-mark="yes"]')).not.toBeNull();
+		expect(pad.face('no').querySelector('[data-mark="no"]')).not.toBeNull();
+	});
+
+	it('one pick: the other switches, the same again takes it off; saved under the qotd key', async () => {
+		const pad = setup({ question: YES_NO });
+		await pad.settle();
+		await pad.tap('yes');
+		await pad.settle();
+		expect(pad.picked()).toEqual(['yes']);
+		expect(pad.face('yes').textContent).toContain('Mine!');
+		expect(pad.line()).toBe('Saved! Now look at the board.');
+		await afterDoubleTap();
+		await pad.tap('no');
+		await pad.settle();
+		expect(pad.picked()).toEqual(['no']);
+		await afterDoubleTap();
+		await pad.tap('no');
+		await pad.settle();
+		expect(pad.picked()).toEqual([]);
+		expect(pad.saves.map((s) => s.value)).toEqual([picks('yes'), picks('no'), null]);
+		expect(pad.saves[0]).toMatchObject({ question: 'qotd:q12345678901234', by: 'self' });
+	});
+
+	it('a quick double tap picks once', async () => {
+		const pad = setup({ question: YES_NO });
+		await pad.settle();
+		await fireEvent.click(pad.face('yes'));
+		await fireEvent.click(pad.face('yes'));
+		await pad.settle();
+		expect(pad.picked()).toEqual(['yes']);
+		expect(pad.saves).toHaveLength(1);
+	});
+
+	it('no picture: just the question; a picture that fails to load is left out', async () => {
+		const pad = setup({ question: { ...YES_NO, picture: undefined } });
+		await pad.settle();
+		expect(pad.root.querySelector('[data-prompt-picture]')).toBeNull();
+		await pad.view.rerender({ question: YES_NO });
+		const img = pad.root.querySelector('[data-prompt-picture]')!;
+		await fireEvent.error(img);
+		expect(pad.root.querySelector('[data-prompt-picture]')).toBeNull();
 	});
 });

@@ -21,6 +21,7 @@
 	import {
 		answererKey,
 		answererLook,
+		drawnLayout,
 		findAnswerer,
 		picksOf,
 		type Answerer,
@@ -35,7 +36,9 @@
 	import NotConnected from './NotConnected.svelte';
 	import NotSetUp from './NotSetUp.svelte';
 	import Picture from './Picture.svelte';
+	import PromptPicture from './PromptPicture.svelte';
 	import { TapGuard } from './tapGuard.ts';
+	import YesNoButtons from './YesNoButtons.svelte';
 
 	/** How long "Look at the board!" shows when the board taps Show. */
 	const FLASH_MS = 3000;
@@ -137,18 +140,30 @@
 		{:else if !here}
 			<AwayCard name={look.name} />
 		{:else if question && me}
-			<h1 class="prompt" data-prompt>{question.prompt}</h1>
+			<h1 class="prompt" data-prompt>
+				<PromptPicture src={question.picture} />{question.prompt}
+			</h1>
 			{#if question.hint}
 				<p class="hint">{question.hint}</p>
 			{/if}
 			{#if answers.loaded}
-				<ChoiceGrid
-					choices={question.choices}
-					{picked}
-					badge="mine"
-					avatar={look.picture}
-					onTap={tap}
-				/>
+				{#if drawnLayout(question) === 'yesno'}
+					<YesNoButtons
+						choices={question.choices}
+						{picked}
+						badge="mine"
+						avatar={look.picture}
+						onTap={tap}
+					/>
+				{:else}
+					<ChoiceGrid
+						choices={question.choices}
+						{picked}
+						badge="mine"
+						avatar={look.picture}
+						onTap={tap}
+					/>
+				{/if}
 				<p class="line" data-line={line.kind} aria-live="polite">
 					{#if line.kind === 'lots'}
 						<span class="lots">{line.text}</span>
