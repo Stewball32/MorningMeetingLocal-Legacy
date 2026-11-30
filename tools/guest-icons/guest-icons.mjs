@@ -345,6 +345,7 @@ async function importIcons() {
 	);
 
 	const existing = await existingNames(base);
+	await checkVersion(base);
 	const toAdd = [];
 	let skipped = 0;
 	for (const icon of icons) {
@@ -499,6 +500,29 @@ async function existingNames(base) {
 			if (!names.has(nameKey(item.name))) names.set(nameKey(item.name), item.name);
 		if (page >= json.totalPages) return names;
 	}
+}
+
+/**
+ * Stops unless the icons are this version's: a name and a picture, with the Guests switch. Before
+ * the update (DEPLOY.md), icons also need an emoji, so PocketBase would refuse every one.
+ * PocketBase refuses a filter on a field the collection doesn't have (HTTP 400).
+ */
+async function checkVersion(base) {
+	const status = async (filter) => {
+		try {
+			const query = `perPage=1&fields=id&filter=${encodeURIComponent(filter)}`;
+			return (await pocketbase(base, `/api/collections/icons/records?${query}`)).status;
+		} catch (error) {
+			if (error instanceof Unreachable) throw new Stop(`${error.message} Nothing was changed.`);
+			throw error;
+		}
+	};
+	const update =
+		'Update Morning Meeting there first (DEPLOY.md), then run this again. Nothing was changed.';
+	if ((await status("emoji != ''")) === 200)
+		throw new Stop(`${base} has the older icons, which need an emoji. ${update}`);
+	if ((await status('for_guests = true')) !== 200)
+		throw new Stop(`${base} has no Guests switch on its icons. ${update}`);
 }
 
 /** Adds one icon. `stop`: the next ones would fail the same way. */
