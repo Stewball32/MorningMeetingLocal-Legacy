@@ -1,7 +1,7 @@
 // PocketBase access for the people editor (/people): list, create, update and delete people, and
 // count the history deleted with them. The page follows changes live through LiveList
 // (#lib/editor/live-list.svelte.ts); the request options are explained in requests.ts.
-import { pb } from '#lib/pb/index.ts';
+import { isNotFound, pb } from '#lib/pb/index.ts';
 import {
 	countRecords,
 	recordFileUrl,
@@ -17,6 +17,8 @@ import { DEFAULT_AVATAR } from '#lib/people/people.ts';
 export const PEOPLE = 'people';
 export const PEOPLE_DAILIES = 'people_dailies';
 export const GUEST_DAILIES = 'guest_dailies';
+/** The answer pads' answers (migration 1795344911_answer_pads.js); missing before it. */
+export const ANSWERS = 'answers';
 
 /** A new picture to upload, null to remove the current one, undefined to leave it alone. */
 export type AvatarChange = FileChange;
@@ -87,8 +89,9 @@ export function updatePerson(
 }
 
 /**
- * Permanent. PocketBase also deletes the person's attendance history (people_dailies) and their
- * guest check-ins (guest_dailies linked to them): both relations cascade.
+ * Permanent. PocketBase also deletes the person's attendance history (people_dailies), their
+ * guest check-ins (guest_dailies linked to them), and their answers (their own, and those of
+ * their guest check-ins): every one of these relations cascades.
  */
 export function deletePerson(id: string): Promise<boolean> {
 	return pb.collection(PEOPLE).delete(id, writeOptions());
@@ -100,16 +103,30 @@ export interface PersonHistory {
 	days: number;
 	/** guest check-ins (guest_dailies rows linked to them) */
 	guestCheckIns: number;
+	/**
+	 * days with feelings saved: their Feelings answers with picks, their own (as a student or
+	 * teacher) and as a guest (through their check-ins). One answer is one day, however many picks.
+	 */
+	feelings: number;
 }
 
 /** Counts the history deleted with the person. */
 export async function countPersonHistory(id: string): Promise<PersonHistory> {
 	const filter = pb.filter('person = {:id}', { id });
-	const [days, guestCheckIns] = await Promise.all([
+	const feelingsFilter = pb.filter(
+		'(person = {:id} || guest.person = {:id}) && question = {:question} && value != null',
+		{ id, question: 'feelings' }
+	);
+	const [days, guestCheckIns, feelings] = await Promise.all([
 		countRecords(PEOPLE_DAILIES, filter),
-		countRecords(GUEST_DAILIES, filter)
+		countRecords(GUEST_DAILIES, filter),
+		// before the answer pads migration there is no answers collection: nothing to count
+		countRecords(ANSWERS, feelingsFilter).catch((error: unknown) => {
+			if (isNotFound(error)) return 0;
+			throw error;
+		})
 	]);
-	return { days, guestCheckIns };
+	return { days, guestCheckIns, feelings };
 }
 
 export function personAvatarUrl(person: Pick<Person, 'collectionId' | 'id' | 'avatar'>): string {
