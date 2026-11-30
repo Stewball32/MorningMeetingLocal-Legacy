@@ -16,6 +16,9 @@
 		{#snippet preview(url)}<Picture src={url} fallback="/defaults/default.png" class="size-32" />{/snippet}
 	</PicturePicker>
 	```
+
+	`choose(file)` (with bind:this) takes a picture got some other way, e.g. an icon's copied
+	picture: it is checked and got ready like one chosen here.
 -->
 <script lang="ts">
 	import ImagePlus from '@lucide/svelte/icons/image-plus';
@@ -54,6 +57,8 @@
 		 * ever shown small (SMALL_PICTURE_SIDE in picture.ts). By default only very big ones are.
 		 */
 		maxSide?: number;
+		/** The choose button's words while there is no picture (default "Choose picture"). */
+		chooseLabel?: string;
 		/** Width of the column, e.g. "md:w-52". */
 		class?: string;
 	}
@@ -72,6 +77,7 @@
 		removedHint = 'The picture is removed when you save; the slides then show the default one.',
 		note,
 		maxSide,
+		chooseLabel = 'Choose picture',
 		class: className = ''
 	}: Props = $props();
 
@@ -122,6 +128,11 @@
 		newPictureUrl = URL.createObjectURL(result.file);
 		removePicture = false;
 		change = result.file;
+	}
+
+	/** Takes a picture got some other way (e.g. copied from an icon), as if it had been chosen. */
+	export function choose(file: File) {
+		return usePicture(file);
 	}
 
 	function onFileChosen(event: Event & { currentTarget: HTMLInputElement }) {
@@ -191,7 +202,7 @@
 			onclick={() => fileInput?.click()}
 		>
 			<ImagePlus class="size-5" aria-hidden="true" />
-			{pictureUrl ? 'Replace picture' : 'Choose picture'}
+			{pictureUrl ? 'Replace picture' : chooseLabel}
 		</button>
 		{#if pictureUrl}
 			<button
