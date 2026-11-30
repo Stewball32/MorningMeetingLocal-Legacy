@@ -678,6 +678,54 @@ describe('Feelings: → and ←, and the pads', () => {
 		expect(t.writes).toHaveLength(0);
 	});
 
+	it("a double tap that closes the sheet doesn't go on to the slide's arrows under it; the keys never wait", async () => {
+		const t = setup({ rows: [answerRow('p:ann', ['happy'])] });
+		await settle();
+		// the slide's ← or → (NavArrows): outside this screen, with no 0.4 s rule of their own
+		const arrow = document.createElement('button');
+		const paged = vi.fn();
+		arrow.addEventListener('click', paged);
+		document.body.append(arrow);
+		const tapArrow = async () => {
+			await fireEvent.click(arrow);
+			await settle();
+		};
+		// a double tap on a picture: the sheet opens, and the second tap waits
+		await click('[data-row-key="p:ann"]');
+		await tapArrow();
+		expect(paged).not.toHaveBeenCalled();
+		expect(sheet()).not.toBeNull();
+		// a double tap on Done: the sheet closes, and the second tap waits
+		await afterHold();
+		await click('[data-sheet-done]');
+		expect(sheet()).toBeNull();
+		await tapArrow();
+		expect(paged).not.toHaveBeenCalled();
+		// a double tap just outside the sheet: the same
+		await afterHold();
+		await click('[data-row-key="p:bob"]');
+		await afterHold();
+		await click('[data-sheet-backdrop]');
+		expect(sheet()).toBeNull();
+		await tapArrow();
+		expect(paged).not.toHaveBeenCalled();
+		// the keys never wait
+		await fireEvent.keyDown(window, { key: 'ArrowRight' });
+		expect(t.props.pageRight).toHaveBeenCalledTimes(1);
+		// Show (and Hide): the screen changes under a finger too
+		await afterHold();
+		await click('[data-eye]');
+		expect(document.querySelector('[data-feelings]')?.getAttribute('data-feelings')).toBe('shown');
+		await tapArrow();
+		expect(paged).not.toHaveBeenCalled();
+		// 0.4 s later the arrows work as always (and, as before, have no hold of their own)
+		await afterHold();
+		await tapArrow();
+		await tapArrow();
+		expect(paged).toHaveBeenCalledTimes(2);
+		arrow.remove();
+	});
+
 	it('arriving: the question goes on the pads once the answers have loaded', async () => {
 		const t = setup({ arrived: true, pads: { now: null } });
 		await settle();

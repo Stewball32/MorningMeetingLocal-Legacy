@@ -9,6 +9,10 @@
 
 	A `role="dialog" aria-modal="true"` element, so the presenter's midnight reload waits for it
 	(and a tap after midnight reloads instead of saving: LiveAnswers.toggle).
+
+	The sheet ends left of the slide's ← → arrows (NavArrows: the slide's right 8%), so Done is
+	never over them: a tap there is outside the sheet and closes it, and the 0.4 s rule then holds
+	a second tap (Feelings).
 -->
 <script lang="ts">
 	import Check from '@lucide/svelte/icons/check';
@@ -73,7 +77,7 @@
 		aria-modal="true"
 		aria-labelledby="feelings-sheet-prompt"
 		tabindex="-1"
-		class="card flex h-[95%] w-[95%] flex-col items-center gap-[1.5%] rounded-3xl border-2 bg-[#fffdf5] p-[1.5%] shadow-xl outline-none"
+		class="card flex h-[95%] w-[81%] flex-col items-center gap-[1.5%] rounded-3xl border-2 bg-[#fffdf5] p-[1.5%] shadow-xl outline-none"
 		data-sheet={who.key}
 	>
 		<img
