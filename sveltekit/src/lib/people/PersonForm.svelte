@@ -9,6 +9,8 @@
 	import { createPerson, personAvatarUrl, updatePerson } from '#lib/pb/people.ts';
 	import type { FileChange } from '#lib/pb/requests.ts';
 	import { MONTH_NAMES } from '#lib/birthdays.ts';
+	import { clipName } from '#lib/videos.ts';
+	import VideoPicker from '#lib/videos/VideoPicker.svelte';
 	import {
 		birthdayDayChoices,
 		DAY_TYPING_MS,
@@ -66,8 +68,16 @@
 	let picture: FileChange = $state();
 	let preparingPicture = $state(false);
 
-	// The welcome video (values.video, a video of the Videos list) has no input here yet: the form
-	// keeps what is saved, and sends it only when it changes.
+	// --- Welcome video -----------------------------------------------------------------------
+
+	// values.video: a video of the Videos list (its id), chosen with the VideoPicker; sent only
+	// when it changes.
+	let picker: ReturnType<typeof VideoPicker> | undefined = $state();
+
+	function setVideo(video: string) {
+		values.video = video;
+		clearError('video');
+	}
 
 	type TextField = 'name' | 'title';
 	function setText(field: TextField, text: string) {
@@ -178,9 +188,13 @@
 		}
 	}
 
-	/** For Escape: the dialog stays open while saving, and asks before changes are thrown away. */
+	/**
+	 * For Escape: the dialog stays open while saving, and asks before changes are thrown away. An
+	 * open video lookup (or "New video") is closed first.
+	 */
 	export function canClose(): boolean {
 		if (saving) return false;
+		if (picker && !picker.canClose()) return false;
 		if (picture === undefined && !preparingPicture && sameForm(values, initial)) return true;
 		return confirm('Discard your changes?');
 	}
@@ -411,6 +425,27 @@
 				</p>
 			</div>
 		</div>
+
+		<fieldset
+			class="border-surface-200-800 rounded-container space-y-2 border px-4 pt-2 pb-3"
+			data-welcome-video
+		>
+			<legend class="label-text px-1">Welcome video</legend>
+			<p class="text-sm opacity-80">
+				Plays on {birthdayWho}'s page at attendance. Pick one from the Videos list, or add a new
+				one.
+			</p>
+			<VideoPicker
+				bind:this={picker}
+				value={values.video}
+				onChange={setVideo}
+				label="Welcome video"
+				noneText="No welcome video: their picture shows instead."
+				suggestName={() => clipName(values.name.trim() ? shownAs : '')}
+				error={errors.video}
+				disabled={saving}
+			/>
+		</fieldset>
 	</div>
 
 	<footer class="border-surface-200-800 shrink-0 space-y-3 border-t px-6 py-3">

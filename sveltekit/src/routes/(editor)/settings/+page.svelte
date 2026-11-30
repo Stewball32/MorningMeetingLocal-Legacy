@@ -43,7 +43,8 @@
 	} from '#lib/settings/settings.ts';
 	import SoundRow from '#lib/settings/SoundRow.svelte';
 	import { playFile, soundMap, stopSound } from '#lib/sounds.ts';
-	import { clipTimes, isYouTubeVideo } from '#lib/videos.ts';
+	import { WELCOME_SONG_NAME } from '#lib/videos.ts';
+	import VideoPicker from '#lib/videos/VideoPicker.svelte';
 
 	// --- Loading and live updates ------------------------------------------------------------
 
@@ -117,19 +118,13 @@
 
 	// --- The welcome song --------------------------------------------------------------------
 
-	// The welcome song is a video of the Videos list (values.welcomeVideo). This page shows which
-	// one; choosing another one comes with the Videos list's picker.
-	const welcomeVideo = $derived(
-		record?.welcome_video ? (record.expand?.welcome_video ?? null) : null
-	);
-	const welcomeSong = $derived.by(() => {
-		if (!record?.welcome_video) return 'The original song the guests always had.';
-		if (!welcomeVideo) return 'A video of the Videos list.';
-		const times = clipTimes(welcomeVideo);
-		return isYouTubeVideo(welcomeVideo)
-			? `“${welcomeVideo.name}”, ${times}.`
-			: `“${welcomeVideo.name}”, which isn't a YouTube video: the slides play the original song.`;
-	});
+	// The welcome song is a video of the Videos list (values.welcomeVideo, '' for the original
+	// song), chosen with the VideoPicker.
+	function setWelcomeVideo(video: string) {
+		if (!values) return;
+		values.welcomeVideo = video;
+		clearErrors('welcomeVideo');
+	}
 
 	function clearErrors(...fields: (keyof SettingsErrors)[]) {
 		if (fields.some((field) => errors[field])) {
@@ -443,16 +438,27 @@
 
 			<fieldset class="m-0 min-w-0 space-y-4 border-0 p-0" disabled={saving}>
 				<section
-					class="card bg-surface-50-950 space-y-2 p-6 shadow-lg"
+					class="card bg-surface-50-950 space-y-4 p-6 shadow-lg"
 					aria-labelledby="welcome-title"
 					data-welcome-song
 				>
-					<h2 id="welcome-title" class="h4">Welcome song for guests</h2>
-					<p class="text-sm opacity-80">
-						Plays on the Welcome screen, which comes after the guests when someone is checked in. It
-						doesn't start by itself: press play on the board.
-					</p>
-					<p class="font-semibold" data-welcome-current>{welcomeSong}</p>
+					<div>
+						<h2 id="welcome-title" class="h4">Welcome song for guests</h2>
+						<p class="text-sm opacity-80">
+							Plays on the Welcome screen, which comes after the guests when someone is checked in.
+							It doesn't start by itself: press play on the board.
+						</p>
+					</div>
+					<VideoPicker
+						value={values.welcomeVideo}
+						onChange={setWelcomeVideo}
+						label="Welcome song"
+						noneText="The original song the guests always had."
+						removeLabel="Use the original song"
+						suggestName={() => WELCOME_SONG_NAME}
+						error={errors.welcomeVideo}
+						disabled={saving}
+					/>
 				</section>
 
 				<section
