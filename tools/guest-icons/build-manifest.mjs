@@ -78,6 +78,7 @@ const EXCLUDE = {
 	'clinking glasses': 'alcohol',
 	'tumbler glass': 'alcohol',
 	'kitchen knife': 'a knife',
+	'water pistol': "a toy gun (many schools don't allow toy guns)",
 	'slot machine': 'gambling',
 	'spade suit': 'a card suit (a symbol, not a picture)',
 	'heart suit': 'a card suit (a symbol, not a picture)',

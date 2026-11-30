@@ -9,7 +9,7 @@ them. The groups:
 | `plants`   |       29 | yes                                |
 | `food`     |      122 | yes                                |
 | `sports`   |       33 | yes                                |
-| `games`    |       19 | yes                                |
+| `games`    |       18 | yes                                |
 | `art`      |        7 | yes                                |
 | `vehicles` |       73 | only when you ask (`--groups`)     |
 | `sky`      |       48 | only when you ask: sky and weather |
@@ -89,7 +89,8 @@ Chicken Leg, Juice Box, Football, Golf and Dice. If the Icons page already has t
 example "Lady Beetle"), the renamed picture is skipped too, so you don't get the same picture
 twice.
 
-Some are left out: alcohol, the kitchen knife, the slot machine and the four card suits.
+Some are left out: alcohol, the kitchen knife, the water pistol (a toy gun), the slot machine and
+the four card suits.
 `node tools/guest-icons/guest-icons.mjs list` shows them.
 
 ## License
