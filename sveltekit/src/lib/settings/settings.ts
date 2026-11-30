@@ -1,15 +1,21 @@
 // The class's settings (pure, so they can be tested): what the one `settings` record means for the
 // slides, the Settings page's form, and the Home tile's summary.
 //
-// - The record: see the migration 1795344910_settings.js and SettingsRecord in #lib/pb/types.ts.
+// - The record: see the migrations 1795344910_settings.js and 1795344912_videos.js (the welcome
+//   song is a video of the Videos list), and SettingsRecord in #lib/pb/types.ts.
 // - Loading it and following it live for the slides: follow.ts. PocketBase access:
 //   #lib/pb/settings.ts.
 // - What the slides use: `appSettings` in app-settings.svelte.ts.
+//
+// The welcome song's link box (VideoValues, withVideoText & co. below) is what the Settings page
+// used before the Videos list; the Videos list's "New video" form can use it (VideoFormValues in
+// #lib/videos.ts has the same `video`, `start` and `end`).
 import { plural } from '#lib/editor/list.ts';
 import type { FieldErrors } from '#lib/editor/form.ts';
 import type { SettingsRecord } from '#lib/pb/types.ts';
 import { MAX_SECONDS, formatTime, parseTime, parseYouTube } from '#lib/people/youtube.ts';
 import type { VideoClip } from '#lib/slides/attendance/video.ts';
+import { clipOf } from '#lib/videos.ts';
 import {
 	DEFAULT_WELCOME_CLIP,
 	DEFAULT_WEEK_START,
@@ -123,19 +129,38 @@ const savedSeconds = (value: unknown): number =>
 		: 0;
 
 /**
- * The welcome song the slides play. The page saves a video id; a whole link typed in the dashboard
- * works too. Anything else (or nothing) plays the original song. An end that isn't after the start
- * is left out (it plays on).
+ * The fields the settings had for the welcome song before the videos migration. A server without
+ * it still has them; the slides read them then (see clipFromRecord).
  */
-export function clipFromRecord(record: Partial<SettingsRecord> | null | undefined): VideoClip {
-	const video = parseYouTube(String(record?.welcome_video_id ?? ''));
-	if (video.kind !== 'video') return { ...DEFAULT_WELCOME_CLIP };
-	const start = savedSeconds(record?.welcome_start);
-	const end = savedSeconds(record?.welcome_end);
-	const clip: VideoClip = { id: video.id };
-	if (start) clip.start = start;
-	if (end > start) clip.end = end;
-	return clip;
+export interface LegacyWelcomeFields {
+	welcome_video_id?: string;
+	welcome_start?: number;
+	welcome_end?: number;
+}
+
+/**
+ * The welcome song the slides play: the settings' video (`welcome_video`, with
+ * `expand.welcome_video` as findSettings loads it), played as clipOf (#lib/videos.ts) plays any
+ * video. No video (as an empty one before), a video that is gone, or one that isn't a YouTube
+ * video, plays the original song. Before the videos migration (no `welcome_video` field at all)
+ * the old welcome_video_id / welcome_start / welcome_end are read the same way: a whole link typed
+ * in the dashboard works too, an end that isn't after the start is left out (it plays on).
+ */
+export function clipFromRecord(
+	record: (Partial<SettingsRecord> & LegacyWelcomeFields) | null | undefined
+): VideoClip {
+	if (!record) return { ...DEFAULT_WELCOME_CLIP };
+	const clip =
+		record.welcome_video !== undefined
+			? record.welcome_video
+				? clipOf(record.expand?.welcome_video)
+				: null
+			: clipOf({
+					youtube_id: String(record.welcome_video_id ?? ''),
+					start: record.welcome_start ?? 0,
+					end: record.welcome_end ?? 0
+				});
+	return clip ?? { ...DEFAULT_WELCOME_CLIP };
 }
 
 /** Anything but 'monday' (e.g. never set) is Sunday, as before the Settings page. */
@@ -212,7 +237,11 @@ export interface SoundValue {
 	upload: string;
 }
 
-/** The welcome song's part of the form: text exactly as typed. */
+/**
+ * A video link box with its times, text exactly as typed: what the welcome song's part of the
+ * form was before the Videos list (now the "New video" form's; see VideoFormValues in
+ * #lib/videos.ts).
+ */
 export interface VideoValues {
 	/** A YouTube link or a bare video id. */
 	video: string;
@@ -222,12 +251,14 @@ export interface VideoValues {
 	end: string;
 }
 
-export interface SettingsForm extends VideoValues {
+export interface SettingsForm {
+	/** The welcome song: a video of the Videos list (its id); '' plays the original song. */
+	welcomeVideo: string;
 	weekStart: WeekStart;
 	sounds: Record<SoundName, SoundValue>;
 }
 
-export type SettingsField = keyof VideoValues | 'weekStart' | ReturnType<typeof soundField>;
+export type SettingsField = 'welcomeVideo' | 'weekStart' | ReturnType<typeof soundField>;
 export type SettingsErrors = FieldErrors<SettingsField>;
 
 /** A saved time as the form shows it: m:ss, '' for none. */
@@ -236,7 +267,7 @@ const timeText = (seconds: unknown) => {
 	return value ? formatTime(value) : '';
 };
 
-/** The original song, as the form shows it ("Use the original song"). */
+/** The original song, as a link box shows it. */
 export function originalSong(): VideoValues {
 	return {
 		video: DEFAULT_WELCOME_CLIP.id,
@@ -253,15 +284,12 @@ export function formFromRecord(record: SettingsRecord | null | undefined): Setti
 		const choice: SoundChoice = record?.[offField(name)] ? 'off' : file ? 'file' : 'default';
 		sounds[name] = { choice, file, upload: '' };
 	}
-	// No video saved: the slides play the original song, so that is what the form shows.
-	const video = record?.welcome_video_id?.trim()
-		? {
-				video: record.welcome_video_id.trim(),
-				start: timeText(record.welcome_start),
-				end: timeText(record.welcome_end)
-			}
-		: originalSong();
-	return { ...video, weekStart: weekStartOf(record?.week_start), sounds };
+	return {
+		// '' (none, or a server without the videos migration): the original song plays
+		welcomeVideo: record?.welcome_video ?? '',
+		weekStart: weekStartOf(record?.week_start),
+		sounds
+	};
 }
 
 /** A deep copy (the page keeps the saved form and the edited one apart). */
@@ -279,8 +307,7 @@ export const FORM_PARTS: readonly FormPart[] = ['video', 'weekStart', ...SOUND_N
 
 /** A part of the form, to compare (text without the spaces around it). */
 function partOf(form: SettingsForm, part: FormPart): string {
-	if (part === 'video')
-		return JSON.stringify([form.video.trim(), form.start.trim(), form.end.trim()]);
+	if (part === 'video') return form.welcomeVideo;
 	if (part === 'weekStart') return form.weekStart;
 	const { choice, file, upload } = form.sounds[part];
 	// A saved file only counts while it is used (an unused one is removed when saving).
@@ -325,7 +352,7 @@ export function mergeSaved(
 		const changedThere = partOf(remote, part) !== partOf(saved, part);
 		if (!changedHere) {
 			if (changedThere) updated.push(part);
-			if (part === 'video') Object.assign(next, pickVideo(remote));
+			if (part === 'video') next.welcomeVideo = remote.welcomeVideo;
 			else if (part === 'weekStart') next.weekStart = remote.weekStart;
 			else next.sounds[part] = { ...remote.sounds[part] };
 		} else {
@@ -505,11 +532,15 @@ const TIME_HELP = 'Use minutes and seconds, like 3:21 (or just seconds, like 201
 const TOO_LONG = `Times can be up to 24 hours (${formatTime(MAX_SECONDS)}).`;
 
 /**
- * Checks the form. `saved` is the form as saved: the song is only checked once it is changed, so
- * an odd value saved in the dashboard doesn't stop the rest from being saved (it is kept as it is).
+ * Checks a video link box (`saved`: as saved; it is only checked once it is changed, so an odd
+ * value saved long ago doesn't stop the rest from being saved: it is kept as it is). The "New
+ * video" form checks its own (validateVideoForm in #lib/videos.ts).
  */
-export function validateSettings(values: SettingsForm, saved?: SettingsForm): SettingsErrors {
-	const errors: SettingsErrors = {};
+export function validateVideoValues(
+	values: VideoValues,
+	saved?: VideoValues
+): FieldErrors<keyof VideoValues> {
+	const errors: FieldErrors<keyof VideoValues> = {};
 	const edited = (field: keyof VideoValues) =>
 		!saved || values[field].trim() !== saved[field].trim();
 
@@ -532,6 +563,12 @@ export function validateSettings(values: SettingsForm, saved?: SettingsForm): Se
 		else if (to && from !== undefined && to <= from)
 			errors.end = `The end must be after the start (${formatTime(from)}).`;
 	}
+	return errors;
+}
+
+/** Checks the form. (The welcome song is a video picked from the Videos list: nothing to check.) */
+export function validateSettings(values: SettingsForm): SettingsErrors {
+	const errors: SettingsErrors = {};
 
 	if (values.weekStart !== 'sunday' && values.weekStart !== 'monday')
 		errors.weekStart = 'Please choose Sunday or Monday.';
@@ -545,20 +582,13 @@ export function validateSettings(values: SettingsForm, saved?: SettingsForm): Se
 }
 
 /** The record's fields the form saves (not the files: see fileChanges). */
-export type SettingsFields = Pick<
-	SettingsRecord,
-	'welcome_video_id' | 'welcome_start' | 'welcome_end' | 'week_start'
-> &
+export type SettingsFields = Required<Pick<SettingsRecord, 'welcome_video' | 'week_start'>> &
 	Record<ReturnType<typeof offField>, boolean>;
 
 /** The record fields for valid form values (run validateSettings first). */
 export function fieldsFromForm(values: SettingsForm): SettingsFields {
-	const parsed = parseYouTube(values.video);
 	const fields = {
-		// An odd saved id only gets past validateSettings unchanged: it is kept as it was.
-		welcome_video_id: parsed.kind === 'video' ? parsed.id : values.video.trim(),
-		welcome_start: parseTime(values.start) ?? 0,
-		welcome_end: parseTime(values.end) ?? 0,
+		welcome_video: values.welcomeVideo,
 		week_start: values.weekStart
 	} as SettingsFields;
 	for (const name of SOUND_NAMES) fields[offField(name)] = values.sounds[name].choice === 'off';
@@ -581,9 +611,7 @@ export function fileChanges(values: SettingsForm): Partial<Record<SoundName, 'up
 
 /** PocketBase field names -> form fields, for its validation errors. */
 export const SETTINGS_FIELD_OF: Record<string, SettingsField> = {
-	welcome_video_id: 'video',
-	welcome_start: 'start',
-	welcome_end: 'end',
+	welcome_video: 'welcomeVideo',
 	week_start: 'weekStart',
 	...Object.fromEntries(SOUND_NAMES.map((name) => [soundField(name), soundField(name)]))
 };

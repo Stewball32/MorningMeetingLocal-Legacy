@@ -10,7 +10,16 @@
 		pb,
 		saveClassDaily
 	} from '#lib/pb/index.ts';
-	import type { ClassDaily, IconRecord, GuestDaily, Person, PersonDaily } from '#lib/pb/types.ts';
+	import type {
+		ClassDaily,
+		IconRecord,
+		GuestDaily,
+		Person,
+		PersonDaily,
+		VideoRecord
+	} from '#lib/pb/types.ts';
+	import { getVideoMap } from '#lib/pb/videos.ts';
+	import { applyVideoEvent, VIDEOS } from '#lib/videos.ts';
 	import { onMount } from 'svelte';
 	import type { RecordSubscription } from 'pocketbase';
 	import { updateSound } from '#lib/sounds.ts';
@@ -49,6 +58,8 @@
 	let guestDailies: GuestDaily[] = $state(loaded.guestDailies);
 	// every icon by id (Add New Guest only offers the ones for guests)
 	let guestAvatarMap: Map<string, IconRecord> = $state(loaded.guestAvatarMap);
+	// the Videos list by id: people's welcome videos (and the questions' videos)
+	let videoMap: Map<string, VideoRecord> = $state(loaded.videoMap);
 	// let currentPerson: Person | undefined = $state(undefined);
 
 	let peopleById: Map<string, Person> = $derived(new Map(people.map((p) => [p.id, p])));
@@ -84,7 +95,7 @@
 	let slide = $state(startSlide(sync.current.slide));
 
 	// Bumped by every realtime event, so a refetch that started before an event doesn't undo it.
-	const changes = { people: 0, personDailies: 0, guestDailies: 0, icons: 0 };
+	const changes = { people: 0, personDailies: 0, guestDailies: 0, icons: 0, videos: 0 };
 	const refetch = async <T,>(
 		key: keyof typeof changes,
 		fetch: () => Promise<T>,
@@ -112,6 +123,7 @@
 					(value) => (guestDailies = value)
 				),
 				refetch('icons', getIconMap, (value) => (guestAvatarMap = value)),
+				refetch('videos', getVideoMap, (value) => (videoMap = value)),
 				sync.unsaved.length || !sync.current.id
 					? sync.flush()
 					: findClassDaily(todayISOString).then((record) => record && sync.receive(record))
@@ -202,6 +214,15 @@
 			})
 		);
 
+		// videos changed on the Videos page (a person's welcome video) show up right away; a video
+		// deleted there leaves the map (PocketBase also clears it from people, live)
+		subscriptions.add(`${VIDEOS}/*`, () =>
+			pb.collection(VIDEOS).subscribe('*', (e: RecordSubscription<VideoRecord>) => {
+				changes.videos++;
+				videoMap = applyVideoEvent(videoMap, e.action, e.record);
+			})
+		);
+
 		subscriptions.add('PB_CONNECT', () => pb.realtime.subscribe('PB_CONNECT', reloadToday));
 
 		// a new day: create today's record now, so every screen shares it from the start
@@ -263,6 +284,7 @@
 		{personDailyMap}
 		guestDailies={visibleGuests}
 		{guestAvatarMap}
+		{videoMap}
 		{slideLeft}
 		{slideRight}
 		{updateClassDailySlide}

@@ -59,8 +59,12 @@ export const COLOR_CSS: Record<ColorToken, string> = {
 
 /** What a choice id may look like. The server check (pb_hooks/answers_check.js) uses the same. */
 export const CHOICE_ID = /^[a-zA-Z0-9_-]{1,40}$/;
-/** What a question key (answers.question) may look like, e.g. 'feelings', 'outfit.head'. */
-export const QUESTION_KEY = /^[a-z][a-zA-Z0-9]*(\.[a-z][a-zA-Z0-9]*)*$/;
+/**
+ * What a question key (answers.question) may look like, e.g. 'feelings', 'outfit.head', or a
+ * Question of the Day's 'qotd:<question id>' (#lib/pads/qotd.ts; the questions migration lets the
+ * server take those).
+ */
+export const QUESTION_KEY = /^([a-z][a-zA-Z0-9]*(\.[a-z][a-zA-Z0-9]*)*|qotd:[a-z0-9]{15})$/;
 export const QUESTION_KEY_MAX = 60;
 /** The most picks one answer can hold (the server refuses more): the number of faces. */
 export const MAX_PICKS = 9;
@@ -108,6 +112,11 @@ export interface PadQuestion {
 	promptFor: string;
 	/** a small line for adults under the prompt; never a number */
 	hint?: string;
+	/**
+	 * a picture that goes with the question (the Question of the Day's), drawn small by the
+	 * prompt: a same-origin URL or a PocketBase file URL
+	 */
+	picture?: string;
 	/** 'one': another tap replaces the pick. 'many': any number of picks, no limit. */
 	kind: PadKind;
 	layout: PadLayout;
@@ -480,6 +489,7 @@ export const checkQuestion = (value: unknown): QuestionCheck => {
 	for (const field of ['prompt', 'promptFor', 'layout', 'screen', 'at'] as const)
 		if (typeof value[field] !== 'string') return no(`no ${field}`);
 	if (value.hint !== undefined && typeof value.hint !== 'string') return no('bad hint');
+	if (value.picture !== undefined && typeof value.picture !== 'string') return no('bad picture');
 	if (value.who !== 'present' && value.who !== 'presentStudents') return no('bad who');
 	if (!Number.isInteger(value.round) || (value.round as number) < 0) return no('bad round');
 	if (!Array.isArray(value.choices) || value.choices.length === 0) return no('no choices');

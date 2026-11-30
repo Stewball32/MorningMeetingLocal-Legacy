@@ -7,7 +7,9 @@
 // - on an update, date, question, person and guest stay as they were (an answer never changes
 //   whose or which day's it is);
 // - `value` is null (no answer), or {choices, colors?} with 1 to 9 different ids, each one of the
-//   nine feelings for the Feelings question.
+//   nine feelings for the Feelings question;
+// - a Question of the Day's answer (question "qotd:<question id>") names a question that exists,
+//   and its value is null or exactly one of "yes" and "no" (no colours).
 // The check itself is in answers_check.js (see there why). Records saved by migrations, or
 // deleted with their person or check-in, don't go through it.
 

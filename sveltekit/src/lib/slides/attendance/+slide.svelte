@@ -1,6 +1,13 @@
 <script lang="ts">
 	import { updatePersonDaily } from '#lib/pb/index.ts';
-	import type { ClassDaily, IconRecord, GuestDaily, Person, PersonDaily } from '#lib/pb/types.ts';
+	import type {
+		ClassDaily,
+		IconRecord,
+		GuestDaily,
+		Person,
+		PersonDaily,
+		VideoRecord
+	} from '#lib/pb/types.ts';
 	import { displayName } from '#lib/people/people.ts';
 	import { isNewer } from '#lib/present/classDaily.ts';
 	import { clearSaveError, reportSaveError } from '#lib/present/saveStatus.svelte.ts';
@@ -31,6 +38,7 @@
 		personDailyMap: Map<string, PersonDaily>;
 		guestDailies: GuestDaily[]; // today's check-ins (the guest screen, Welcome, How Many People?)
 		guestAvatarMap: Map<string, IconRecord>;
+		videoMap: Map<string, VideoRecord>; // the Videos list by id (people's welcome videos), live
 		slideLeft: () => void;
 		slideRight: () => void;
 		updateClassDailySlide: (
@@ -48,6 +56,7 @@
 		personDailyMap = $bindable(new Map<string, PersonDaily>()),
 		guestDailies = $bindable([]),
 		guestAvatarMap = $bindable(new Map<string, IconRecord>()),
+		videoMap = new Map<string, VideoRecord>(),
 		slideLeft = () => {},
 		slideRight = () => {},
 		updateClassDailySlide = async (column: string, partialClassDaily: Partial<ClassDaily>) => {}
@@ -221,6 +230,7 @@
 	<WhoIsHere
 		people={students}
 		dailyMap={personDailyMap}
+		videos={videoMap}
 		{updateAttendance}
 		bind:currentPerson
 		title="Let's Take Attendance!"
@@ -248,6 +258,7 @@
 	<WhoIsHere
 		people={teachers}
 		dailyMap={personDailyMap}
+		videos={videoMap}
 		{updateAttendance}
 		bind:currentPerson
 		title="Attendance: Part 2!"

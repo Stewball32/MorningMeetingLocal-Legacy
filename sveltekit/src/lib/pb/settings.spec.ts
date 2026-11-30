@@ -16,8 +16,8 @@ const notUnique = () =>
 	});
 
 const collection = {
-	getFullList: vi.fn(async (options: { filter: string }) => {
-		calls.push(`list ${options.filter}`);
+	getFullList: vi.fn(async (options: { filter: string; expand?: string }) => {
+		calls.push(`list ${options.filter}${options.expand ? ` expand ${options.expand}` : ''}`);
 		if (missingCollection) throw notFound();
 		return stored ? [stored] : [];
 	}),
@@ -74,7 +74,8 @@ describe('findSettings', () => {
 		expect(await findSettings()).toBeNull();
 		stored = existing();
 		expect(await findSettings()).toEqual(stored);
-		expect(calls[0]).toBe("list key = 'class'");
+		// with the welcome song's video
+		expect(calls[0]).toBe("list key = 'class' expand welcome_video");
 	});
 
 	it('says so when PocketBase has no settings collection yet', async () => {
@@ -116,8 +117,10 @@ describe('saveSettings', () => {
 		expect(calls[0]).toContain('key');
 		expect(calls[0]).toContain('sound_present');
 		expect(calls[0]).not.toContain('sound_bonk,');
-		expect(calls[0]).toContain('welcome_video_id');
-		expect(saved).toMatchObject({ key: 'class', week_start: 'monday', welcome_start: 201 });
+		// the welcome song: none picked here, so the original song (the old fields are gone)
+		expect(calls[0]).toContain('welcome_video');
+		expect(calls[0]).not.toContain('welcome_video_id');
+		expect(saved).toMatchObject({ key: 'class', week_start: 'monday', welcome_video: '' });
 	});
 
 	it('makes it again when it was deleted while the page was open', async () => {

@@ -1,6 +1,5 @@
 <script lang="ts">
 	import { Dialog, SegmentedControl } from '@skeletonlabs/skeleton-svelte';
-	import ExternalLink from '@lucide/svelte/icons/external-link';
 	import { tick, untrack } from 'svelte';
 	import { describeError } from '#lib/editor/errors.ts';
 	import { changedFields, type SaveOutcome } from '#lib/editor/form.ts';
@@ -28,14 +27,6 @@
 	} from './form.ts';
 	import PersonAvatar from './PersonAvatar.svelte';
 	import { displayName, groupOf, PERSON_ERRORS } from './people.ts';
-	import {
-		MAX_SECONDS,
-		describeTimeIssues,
-		formatTime,
-		parseTime,
-		parseYouTube,
-		slideVideoUrl
-	} from './youtube.ts';
 
 	interface Props {
 		/** The person to edit, or null to add someone new. */
@@ -75,96 +66,14 @@
 	let picture: FileChange = $state();
 	let preparingPicture = $state(false);
 
-	// --- Video -------------------------------------------------------------------------------
+	// The welcome video (values.video, a video of the Videos list) has no input here yet: the form
+	// keeps what is saved, and sends it only when it changes.
 
-	const video = $derived(parseYouTube(values.video));
-	/** A video ID saved long ago that isn't one: it is kept as it is unless it is changed. */
-	const oddSavedVideo = $derived(
-		video.kind === 'invalid' &&
-			!!initial.video.trim() &&
-			values.video.trim() === initial.video.trim()
-	);
-	const start = $derived(parseTime(values.start));
-	const end = $derived(parseTime(values.end));
-	const testUrl = $derived(
-		video.kind === 'video'
-			? slideVideoUrl({ video_id: video.id, video_start: start ?? 0, video_end: end ?? 0 })
-			: ''
-	);
-
-	/** Which times were filled in from the link (until they are edited). */
-	let fromLink = $state({ start: false, end: false });
-	/** The times were cleared because another video was chosen. */
-	let timesReset = $state(false);
-	/** The video the times belong to; '' when they were typed with no video (for the next one). */
-	let timesFor = untrack(() => {
-		const parsed = parseYouTube(initial.video);
-		return parsed.kind === 'video' ? parsed.id : initial.video.trim();
-	});
-	// A pasted link with ?t=90 fills in the start time once; editing the start afterwards sticks,
-	// even if the link text is touched again.
-	let appliedLink = '';
-	function applyLink(text: string) {
-		const parsed = parseYouTube(text);
-		if (parsed.kind !== 'video') return;
-		const key = `${parsed.id}|${parsed.start ?? ''}|${parsed.end ?? ''}`;
-		if (key === appliedLink) return;
-		appliedLink = key;
-		if (timesFor && timesFor !== parsed.id) {
-			// Another video: the old one's times don't fit it.
-			timesReset = !!(values.start.trim() || values.end.trim());
-			values.start = '';
-			values.end = '';
-			fromLink = { start: false, end: false };
-		}
-		timesFor = parsed.id;
-		for (const field of ['start', 'end'] as const) {
-			const seconds = parsed[field];
-			if (seconds !== undefined) {
-				values[field] = String(seconds);
-				fromLink[field] = true;
-			} else if (fromLink[field]) {
-				// It came from an earlier version of the link, which had it.
-				values[field] = '';
-				fromLink[field] = false;
-			}
-			clearError(field);
-		}
-	}
-
-	/** After "Video <id>": where the times came from, and link times that couldn't be used. */
-	const videoNote = $derived.by(() => {
-		if (video.kind !== 'video') return '';
-		const times =
-			fromLink.start || fromLink.end
-				? ', times taken from the link'
-				: timesReset
-					? ', times reset for the new video'
-					: '';
-		const issues = video.issues
-			? `. ${describeTimeIssues(video.issues)} Enter the time below.`
-			: '';
-		return times + issues;
-	});
-
-	type TextField = 'name' | 'title' | 'video' | 'start' | 'end';
+	type TextField = 'name' | 'title';
 	function setText(field: TextField, text: string) {
 		values[field] = text;
 		clearError(field);
-		if (field === 'video') applyLink(text);
-		if (field === 'start' || field === 'end') {
-			fromLink[field] = false;
-			timesReset = false;
-			if (video.kind !== 'invalid') timesFor = video.kind === 'video' ? video.id : '';
-		}
 	}
-
-	const timeHint = (seconds: number | undefined, text: string, empty: string) => {
-		if (!text.trim()) return empty;
-		if (seconds === undefined || seconds > MAX_SECONDS) return '';
-		const shown = `${formatTime(seconds)} (${seconds} ${seconds === 1 ? 'second' : 'seconds'})`;
-		return video.kind === 'empty' ? `${shown}; not used without a video` : shown;
-	};
 
 	// --- Where they show up ------------------------------------------------------------------
 
@@ -228,7 +137,7 @@
 	async function save(event: SubmitEvent) {
 		event.preventDefault();
 		if (saving || preparingPicture) return;
-		const problems = validateForm(values, original ? initial : undefined);
+		const problems = validateForm(values);
 		errors = { ...problems, avatar: errors.avatar };
 		if (Object.values(problems).some(Boolean)) {
 			message = 'Please fix the highlighted fields.';
@@ -502,93 +411,6 @@
 				</p>
 			</div>
 		</div>
-
-		<!-- Welcome video -->
-		<fieldset class="border-surface-200-800 rounded-container space-y-2 border px-4 pt-2 pb-3">
-			<legend class="label-text px-1">Welcome video</legend>
-			<div class="grid gap-3 sm:grid-cols-[1fr_9rem_9rem]">
-				<div class="space-y-1">
-					<label class="label" for={id('video')}>
-						<span class="label-text">YouTube link or video ID</span>
-						<input
-							id={id('video')}
-							class={inputClass}
-							autocomplete="off"
-							spellcheck="false"
-							placeholder="Paste a YouTube link"
-							value={values.video}
-							oninput={(event) => setText('video', event.currentTarget.value)}
-							aria-invalid={!!errors.video}
-							aria-describedby="{id('video-hint')}{errors.video ? ` ${id('video-error')}` : ''}"
-						/>
-					</label>
-					<p id={id('video-hint')} class="text-sm opacity-80">
-						{#if video.kind === 'video'}
-							Video <code class="font-mono">{video.id}</code>{videoNote}
-						{:else if video.kind === 'empty'}
-							A YouTube link (watch, youtu.be, shorts, embed) or an 11-character video ID.
-						{:else if oddSavedVideo}
-							The saved video ID <code class="font-mono break-all">{initial.video.trim()}</code> doesn't
-							look like a YouTube video ID; it is kept as it is unless you change it.
-						{/if}
-					</p>
-					{@render fieldError('video')}
-				</div>
-				<div class="space-y-1">
-					<label class="label" for={id('start')}>
-						<span class="label-text">Start at</span>
-						<input
-							id={id('start')}
-							class={inputClass}
-							inputmode="numeric"
-							autocomplete="off"
-							placeholder="e.g. 0:15"
-							value={values.start}
-							oninput={(event) => setText('start', event.currentTarget.value)}
-							aria-invalid={!!errors.start}
-							aria-describedby="{id('start-hint')}{errors.start ? ` ${id('start-error')}` : ''}"
-						/>
-					</label>
-					<p id={id('start-hint')} class="text-sm opacity-80">
-						{timeHint(start, values.start, 'from the start')}
-					</p>
-				</div>
-				<div class="space-y-1">
-					<label class="label" for={id('end')}>
-						<span class="label-text">End at</span>
-						<input
-							id={id('end')}
-							class={inputClass}
-							inputmode="numeric"
-							autocomplete="off"
-							placeholder="e.g. 0:45"
-							value={values.end}
-							oninput={(event) => setText('end', event.currentTarget.value)}
-							aria-invalid={!!errors.end}
-							aria-describedby="{id('end-hint')}{errors.end ? ` ${id('end-error')}` : ''}"
-						/>
-					</label>
-					<p id={id('end-hint')} class="text-sm opacity-80">
-						{timeHint(end, values.end, 'to the end')}
-					</p>
-				</div>
-			</div>
-			{@render fieldError('start')}
-			{@render fieldError('end')}
-			{#if testUrl}
-				<!-- eslint-disable svelte/no-navigation-without-resolve -- an external YouTube link -->
-				<a
-					href={testUrl}
-					target="_blank"
-					rel="noopener noreferrer"
-					class="btn preset-tonal px-3 py-2"
-				>
-					<ExternalLink class="size-5" aria-hidden="true" />
-					Test the video (opens YouTube like the slides do)
-				</a>
-				<!-- eslint-enable svelte/no-navigation-without-resolve -->
-			{/if}
-		</fieldset>
 	</div>
 
 	<footer class="border-surface-200-800 shrink-0 space-y-3 border-t px-6 py-3">
