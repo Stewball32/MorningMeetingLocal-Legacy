@@ -7,6 +7,9 @@
 	guest screen) and Done. A tap on a face picks it or takes it off, saved at once. Done, or a tap
 	outside, closes it. Nothing here jumps to the next person.
 
+	The Question of the Day (`layout="yesno"`) has a big Yes and a big No in one row instead, with
+	their marks (a check, a cross) in place of pictures.
+
 	Until today's answers are in (`loading`), soft dots stand where the faces go: a tap before the
 	saved picks are known would replace them.
 
@@ -25,6 +28,7 @@
 	import { fade } from 'svelte/transition';
 	import { DEFAULT_AVATAR } from '#lib/slides/people.ts';
 	import AnswersLoading from '../ui/AnswersLoading.svelte';
+	import ChoiceMark from '../ui/ChoiceMark.svelte';
 	import HoldButton from '../ui/HoldButton.svelte';
 	import { COLOR_CSS, type PadChoice } from '../protocol.ts';
 
@@ -47,6 +51,10 @@
 		onaway?: () => void;
 		/** prefers-reduced-motion */
 		reduced?: boolean;
+		/** 'yesno': two big choices in one row, drawn with their marks (the Question of the Day) */
+		layout?: 'faces' | 'yesno';
+		/** what the choices are, for screen readers */
+		label?: string;
 	}
 
 	let {
@@ -58,20 +66,23 @@
 		ontoggle,
 		ondone,
 		onaway,
-		reduced = false
+		reduced = false,
+		layout = 'faces',
+		label = 'Feelings'
 	}: Props = $props();
 
 	// the focus goes to the sheet when it opens (Tab then starts in it)
 	const focusOnOpen = (node: HTMLElement) => node.focus();
 
 	const isPicked = (id: string) => picked.includes(id);
-	/** 5 + 4: the first row has the one more */
+	/** 5 + 4: the first row has the one more (Yes and No: one row) */
 	const rows = $derived.by(() => {
+		if (layout === 'yesno') return [choices];
 		const first = Math.ceil(choices.length / 2);
 		return [choices.slice(0, first), choices.slice(first)].filter((row) => row.length > 0);
 	});
-	/** a face's size: five across (and the gaps), two rows down */
-	const TILE = 'min(17cqw, 46cqh)';
+	/** a face's size: five across (and the gaps), two rows down; Yes and No: two big ones */
+	const TILE = $derived(layout === 'yesno' ? 'min(34cqw, 92cqh)' : 'min(17cqw, 46cqh)');
 	const colorOf = (choice: PadChoice) => (choice.color ? COLOR_CSS[choice.color] : COLOR_CSS.gray);
 	// a tap outside the sheet closes it (not one inside it)
 	const onBackdrop = (event: MouseEvent) => {
@@ -118,13 +129,13 @@
 		<div
 			class="[container-type:size] flex min-h-0 w-full flex-1 flex-col items-center justify-center gap-[5cqh]"
 			role="group"
-			aria-label="Feelings"
+			aria-label={label}
 		>
 			{#if loading}
 				<AnswersLoading />
 			{:else}
 				{#each rows as row, r (r)}
-					<div class="flex justify-center gap-x-[2.2cqw]">
+					<div class="flex justify-center {layout === 'yesno' ? 'gap-x-[6cqw]' : 'gap-x-[2.2cqw]'}">
 						{#each row as choice (choice.id)}
 							{@const on = isPicked(choice.id)}
 							<button
@@ -142,14 +153,26 @@
 								data-sheet-face={choice.id}
 								onclick={() => ontoggle(choice.id)}
 							>
-								<img
-									class="aspect-square shrink-0 object-contain"
-									style:width="calc({TILE} * 0.64)"
-									src={choice.picture}
-									alt=""
-									draggable={false}
-								/>
-								<span class="text-size-2 leading-none font-bold">{choice.label}</span>
+								{#if choice.picture}
+									<img
+										class="aspect-square shrink-0 object-contain"
+										style:width="calc({TILE} * 0.64)"
+										src={choice.picture}
+										alt=""
+										draggable={false}
+									/>
+									<span class="text-size-2 leading-none font-bold">{choice.label}</span>
+								{:else}
+									<!-- (Yes and No: their mark in a circle of their colour) -->
+									<span
+										class="flex aspect-square shrink-0 items-center justify-center rounded-full text-white"
+										style:width="calc({TILE} * 0.5)"
+										style:background-color={colorOf(choice)}
+									>
+										<ChoiceMark id={choice.id} class="size-[72%]" strokeWidth={3.5} />
+									</span>
+									<span class="text-size-6 leading-none font-black">{choice.label}</span>
+								{/if}
 								{#if on}
 									<span
 										class="text-size-1 absolute -top-[0.7em] -right-[0.7em] flex aspect-square h-[1.9em] items-center justify-center rounded-full border-4 border-white text-white shadow"
