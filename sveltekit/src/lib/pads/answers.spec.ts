@@ -454,8 +454,8 @@ describe('the save queue', () => {
 		calls[0].reject(new ClientResponseError({ status: 0 }));
 		await flush();
 		queue.retryNow();
-		expect(calls).toHaveLength(2);
 		queue.retryNow(); // already on its way
+		await flush();
 		expect(calls).toHaveLength(2);
 	});
 
@@ -495,6 +495,51 @@ describe('the save queue', () => {
 		expect(queue.isPending(slot())).toBe(false);
 	});
 
+	it('always looks the row up for that check: the live rows may have missed it', async () => {
+		const newer = row({ value: picks('sad'), updated: '2026-11-30 09:00:00.000Z' });
+		const find = vi.fn(async () => newer);
+		const { queue, calls, live, tap, slot } = setup({ find });
+		live.set('feelings|p:ann', row({ value: picks('calm') })); // stale: realtime was down too
+		tap('happy');
+		calls[0].reject(new ClientResponseError({ status: 0 }));
+		await flush();
+		queue.retryNow();
+		await flush();
+		expect(find).toHaveBeenCalledOnce();
+		expect(calls).toHaveLength(1);
+		expect(queue.isPending(slot())).toBe(false);
+	});
+
+	it('a retry that finds its own set saved (an earlier try got through) just stops', async () => {
+		const find = vi.fn(async () =>
+			row({ value: picks('happy'), updated: '2026-11-30 09:00:00.000Z' })
+		);
+		const { queue, calls, tap, slot } = setup({ find });
+		tap('happy');
+		calls[0].reject(new ClientResponseError({ status: 0 })); // its answer was lost
+		await flush();
+		queue.retryNow();
+		await flush();
+		expect(calls).toHaveLength(1);
+		expect(queue.isPending(slot())).toBe(false);
+		expect(warnings).not.toHaveBeenCalled();
+	});
+
+	it("a retry that still can't reach PocketBase keeps the set", async () => {
+		const find = vi.fn(async () => {
+			throw new ClientResponseError({ status: 0 });
+		});
+		const { queue, calls, tap, slot, show } = setup({ find });
+		tap('happy');
+		calls[0].reject(new ClientResponseError({ status: 0 }));
+		await flush();
+		queue.retryNow();
+		await flush();
+		expect(calls).toHaveLength(1);
+		expect(queue.isPending(slot())).toBe(true);
+		expect(show()).toEqual(picks('happy'));
+	});
+
 	it('looks the row up for that check when the screen is gone', async () => {
 		const newer = row({ value: picks('sad'), updated: '2026-11-30 09:00:00.000Z' });
 		const find = vi.fn(async () => newer);
@@ -523,6 +568,7 @@ describe('the save queue', () => {
 		queue.receive(first);
 		expect(queue.isPending(slot())).toBe(true);
 		queue.retryNow();
+		await flush();
 		expect(calls).toHaveLength(3);
 		expect(calls[2].save.value).toEqual(picks('happy', 'calm'));
 	});

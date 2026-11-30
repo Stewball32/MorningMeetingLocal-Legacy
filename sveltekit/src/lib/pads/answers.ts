@@ -7,19 +7,21 @@
 //   taps collapse into one save. The whole set is saved (null once the last pick is off); the
 //   last set saved wins.
 // - The queue lives at module level: the board's saves keep going after Feelings is left (→
-//   never waits for them), and a retry with no live rows (the screen is gone) looks the row up.
+//   never waits for them).
 // - A save that can't reach PocketBase is tried again every 5 s while the page is visible, when
 //   it becomes visible, and when the live connection comes back (retryNow). Pending sets live in
 //   memory only: a reload drops an unsent set.
 // - A newer row from elsewhere (a teacher's correction) drops a set waiting for a retry, and so
-//   does a retry that finds one: a pad that was offline never overwrites a later correction.
-//   This device's own saves never count as newer.
+//   does a retry that finds one (a retry always looks the row up first: the live rows may be as
+//   stale as the set, right after the connection came back): a pad that was offline never
+//   overwrites a later correction. This device's own saves never count as newer.
 // - A 400 (the server check, pb_hooks/answers.pb.js) or a 404 on create (no answers collection,
 //   or a guest whose check-in was just taken back) is never retried: the set is dropped, the
 //   live row shows again, and the console says why.
 
 import { ClientResponseError } from 'pocketbase';
 import { isISOString } from '#lib';
+import { sameContent } from '#lib/present/classDaily.ts';
 import { isNotFound, isNotUnique, pb, writeOptions } from '#lib/pb/index.ts';
 import {
 	answererKey,
@@ -421,12 +423,15 @@ export class AnswerQueue {
 		const slot = { date: entry.date, question: entry.question, answerer: entry.answerer };
 		try {
 			let live = this.#liveRow(entry);
-			// a retry with no live rows (the screen is gone): look the row up first
-			if (retry && !live && this.#sources.size === 0) live = (await this.#find(slot)) ?? undefined;
+			// a retry: what PocketBase has now (the live rows may have missed changes, or be gone
+			// with the screen), and drop the set if the row changed elsewhere since it was tapped
+			if (retry) live = newerRow(live, (await this.#find(slot)) ?? undefined);
 			if (retry && live && live.updated > entry.knownUpdated) {
-				console.warn(
-					`answer pads: ${entry.key}'s ${entry.question} answer changed elsewhere meanwhile; this device's unsent one is dropped`
-				);
+				if (!sameContent(live.value, entry.value))
+					console.warn(
+						`answer pads: ${entry.key}'s ${entry.question} answer changed elsewhere meanwhile; this device's unsent one is dropped`
+					);
+				// (the same set: an earlier try did get through, its answer was lost)
 				this.#entries.delete(id);
 				return;
 			}
