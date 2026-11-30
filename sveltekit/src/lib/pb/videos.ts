@@ -69,8 +69,9 @@ export function updateVideo(id: string, fields: Partial<VideoFields>): Promise<V
 /**
  * Permanent. PocketBase takes the video off whatever used it (people's `video`, the settings'
  * `welcome_video`, questions' `video` are cleared, none of them required; checked on 0.26.6),
- * and every open screen gets those records' updates live, before the video's own delete. A
- * person then has no welcome video, the guests hear the original song again, and a question
+ * and every open screen gets those records' updates and the video's delete live, in no set order
+ * (so a screen must cope with either first: look a video up, and take one it can't find as none).
+ * A person then has no welcome video, the guests hear the original song again, and a question
  * shows nothing. Say what uses it first (videoUsage, usageText).
  */
 export function deleteVideo(id: string): Promise<boolean> {

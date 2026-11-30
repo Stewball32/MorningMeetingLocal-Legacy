@@ -26,8 +26,8 @@ const fromRecord = (record: SettingsRecord | null) => settingsFromRecord(record,
  *
  * - A change saved anywhere comes in live; a deleted record means the defaults again.
  * - The welcome song is a video of the Videos list: a change to that video (its link or times, on
- *   the Videos page) comes in live too. Deleting it takes it off the settings (PocketBase does,
- *   and the settings' update comes in): the original song again.
+ *   the Videos page) comes in live too. Deleting it takes it off the settings (PocketBase does):
+ *   the settings' update or the video's delete, whichever comes first, plays the original song.
  * - When PocketBase can't be reached, `target` keeps what it has: the defaults until the settings
  *   could be loaded once. When the live connection comes back, the settings are loaded again.
  * - Without a settings collection (the migration isn't applied yet), the defaults stay; without

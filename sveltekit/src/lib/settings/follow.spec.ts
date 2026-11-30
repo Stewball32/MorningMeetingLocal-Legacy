@@ -147,13 +147,13 @@ describe('followSettings', () => {
 		stop();
 	});
 
-	it('plays the original song once the welcome video is deleted (PocketBase clears it first)', async () => {
+	it('plays the original song once the welcome video is deleted, whichever event comes first', async () => {
 		const song = video('vid000000000002', 'dQw4w9WgXcQ', 10, 40);
 		answers = [answer(record(withSong(song)))];
 		const target = defaultSettings();
 		const stop = followSettings(target);
 		await vi.advanceTimersByTimeAsync(0);
-		// PocketBase's order: the settings' update (no video), then the video's delete
+		// the settings' update (no video), then the video's delete (PocketBase sends them in either order)
 		watchOf('settings').watch.onChange({
 			action: 'update',
 			record: record({ welcome_video: '', expand: {} })

@@ -32,10 +32,11 @@ is in `#lib/pb/*` and the pure helpers, tested without PocketBase, are beside th
 - **`people.video`**, **`settings.welcome_video`**, **`questions.video`**: optional single relations.
   An empty `welcome_video` plays the original song (`DEFAULT_WELCOME_CLIP`), as an empty id did.
 - **Deleting a video in use** (checked on PocketBase 0.26.6): PocketBase clears every link to it
-  itself (none of them is required), sends each changed record's `update` live, then the video's
-  `delete`. No hook or app code is needed; still, every reader looks a video up and treats one it
-  can't find as none (`personClip`, `questionVideo`, `clipFromRecord`), so a dangling id never
-  breaks a screen. Say what uses it first: `videoUsage(id)` + `usageText(usage)`.
+  itself (none of them is required), and sends each changed record's `update` and the video's
+  `delete` live, **in no set order** (seen both ways). No hook or app code is needed; every reader
+  looks a video up and treats one it can't find as none (`personClip`, `questionVideo`,
+  `clipFromRecord`, the presenter's map), so either event alone takes the video off, and a dangling
+  id never breaks a screen. Say what uses it first: `videoUsage(id)` + `usageText(usage)`.
 - **`questions`** `{ text, random, media, image, video, last_asked }`: `text` required, at most
   200; `random` "Use for random picks" (send `true` from the page; the hook sets it for a create
   without it); `media` `'none' | 'picture' | 'video'` (`''` reads as none); `image` an image file,
