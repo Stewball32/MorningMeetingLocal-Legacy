@@ -1,0 +1,12 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 100 100" width="100" height="100">
+	<title>Happy</title>
+	<!-- Feelings face 1 of 9 (green zone): open eyes, a big smile, pink cheeks. -->
+	<circle cx="50" cy="50" r="40" fill="#8ed46f" stroke="#3d9a3a" stroke-width="4" />
+	<ellipse cx="26" cy="58" rx="6" ry="4" fill="#ffaabb" />
+	<ellipse cx="74" cy="58" rx="6" ry="4" fill="#ffaabb" />
+	<ellipse cx="37" cy="40" rx="5" ry="7" fill="#2b1d14" />
+	<ellipse cx="63" cy="40" rx="5" ry="7" fill="#2b1d14" />
+	<circle cx="38.5" cy="37.5" r="1.8" fill="#fff" />
+	<circle cx="64.5" cy="37.5" r="1.8" fill="#fff" />
+	<path d="M28 55 Q50 84 72 55" fill="none" stroke="#2b1d14" stroke-width="5" stroke-linecap="round" />
+</svg>

@@ -1,0 +1,8 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 100 100" width="100" height="100">
+	<title>Mad</title>
+	<!-- Feelings face 9 of 9 (red zone): brows angled down, narrowed eyes, a tight frown. -->
+	<circle cx="50" cy="50" r="40" fill="#f26450" stroke="#b8331f" stroke-width="4" />
+	<path d="M27 27 L45 35 M73 27 L55 35" fill="none" stroke="#2b1d14" stroke-width="5.5" stroke-linecap="round" />
+	<path d="M31 39 L43 43 A6 6 0 0 1 31 41 Z M69 39 L57 43 A6 6 0 0 0 69 41 Z" fill="#2b1d14" />
+	<path d="M37 69 Q50 61 63 69" fill="none" stroke="#2b1d14" stroke-width="5.5" stroke-linecap="round" />
+</svg>

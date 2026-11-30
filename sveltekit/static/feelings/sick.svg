@@ -1,0 +1,15 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 100 100" width="100" height="100">
+	<title>Sick</title>
+	<!-- Feelings face 7 of 9 (blue zone): sorry brows, weary shut eyes, green cheeks, a thermometer
+	     held in a wobbly mouth. -->
+	<circle cx="50" cy="50" r="40" fill="#74b9f2" stroke="#2b6fc4" stroke-width="4" />
+	<ellipse cx="26" cy="56" rx="7.5" ry="5.5" fill="#7fd36a" />
+	<ellipse cx="74" cy="56" rx="7.5" ry="5.5" fill="#7fd36a" />
+	<path d="M29 32 L43 27 M57 27 L71 32" fill="none" stroke="#2b1d14" stroke-width="4" stroke-linecap="round" />
+	<path d="M30 43 Q37 49 44 43 M56 43 Q63 49 70 43" fill="none" stroke="#2b1d14" stroke-width="4.5" stroke-linecap="round" />
+	<g transform="rotate(30 50 67)">
+		<rect x="47" y="62.5" width="42" height="9" rx="4.5" fill="#fff" stroke="#2b1d14" stroke-width="2.5" />
+		<path d="M56 67 H80" stroke="#e53935" stroke-width="4" stroke-linecap="round" />
+	</g>
+	<path d="M37 67 Q41.5 62.5 46 67 Q50.5 71.5 55 67" fill="none" stroke="#2b1d14" stroke-width="4" stroke-linecap="round" />
+</svg>
