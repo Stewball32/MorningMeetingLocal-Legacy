@@ -197,8 +197,9 @@ async function downloadPictures(icons) {
 	let got = 0;
 	const failed = [];
 	await eachAtOnce(needed, 6, async (icon) => {
-		let reason;
-		for (let attempt = 0; attempt < 2; attempt++) {
+		let saved = false;
+		let reason = 'unknown problem';
+		for (let attempt = 0; attempt < 2 && !saved; attempt++) {
 			if (attempt > 0) await new Promise((resolve) => setTimeout(resolve, 1000));
 			try {
 				const response = await fetch(`${CDN}/${icon.file.replace(/\.png$/, '')}/512.png`, {
@@ -216,13 +217,12 @@ async function downloadPictures(icons) {
 				// Written whole, then renamed: an interrupted download leaves no half picture.
 				await writeFile(`${PNG_DIR}${icon.file}.part`, bytes);
 				await rename(`${PNG_DIR}${icon.file}.part`, PNG_DIR + icon.file);
-				reason = undefined;
-				break;
+				saved = true;
 			} catch (error) {
 				reason = networkProblem(error);
 			}
 		}
-		if (reason) failed.push({ icon, reason });
+		if (!saved) failed.push({ icon, reason });
 		else if (++got % 50 === 0) console.log(`  ${got} of ${needed.length}`);
 	});
 	return { got, failed };
@@ -237,17 +237,30 @@ async function eachAtOnce(items, width, job) {
 	await Promise.all(Array.from({ length: width }, worker));
 }
 
-/** What went wrong with a fetch that didn't get an answer, in words. */
+/**
+ * What went wrong with a fetch that didn't get an answer, in words (never empty). Node gives the
+ * reason as a code on the error's cause, or on each address it tried (an AggregateError with an
+ * empty message), or as the error's name for a timeout.
+ */
 function networkProblem(error) {
-	const code = error?.cause?.code ?? error?.code ?? error?.name;
-	if (code === 'ECONNREFUSED') return 'nothing answered there (connection refused)';
-	if (code === 'ENOTFOUND' || code === 'EAI_AGAIN')
+	const cause = error?.cause ?? error;
+	const tries = Array.isArray(cause?.errors) ? cause.errors : [];
+	const codes = [cause?.code, error?.code, cause?.name, error?.name, ...tries.map((e) => e?.code)];
+	const has = (...wanted) => codes.some((code) => wanted.includes(code));
+	if (has('ECONNREFUSED')) return 'nothing answered there (connection refused)';
+	if (has('ENOTFOUND', 'EAI_AGAIN'))
 		return "this computer couldn't find that address (no internet, or not on that network?)";
-	if (code === 'TimeoutError' || code === 'UND_ERR_CONNECT_TIMEOUT' || code === 'ETIMEDOUT')
-		return 'no answer in time';
-	if (code === 'ECONNRESET' || code === 'UND_ERR_SOCKET') return 'the connection was cut off';
-	const message = String(error?.cause?.message ?? error?.message ?? error).trim();
-	if (/SSL|TLS|certificate/i.test(`${code} ${message}`))
+	if (has('ENETUNREACH', 'EHOSTUNREACH', 'ENETDOWN', 'EADDRNOTAVAIL'))
+		return 'this computer has no way to that address (no internet, or not on that network?)';
+	if (has('TimeoutError', 'UND_ERR_CONNECT_TIMEOUT', 'ETIMEDOUT')) return 'no answer in time';
+	if (has('ECONNRESET', 'UND_ERR_SOCKET', 'EPIPE')) return 'the connection was cut off';
+	const message =
+		[cause?.message, ...tries.map((e) => e?.message), error?.message]
+			.map((text) => String(text ?? '').trim())
+			.find(Boolean) ??
+		codes.find((code) => typeof code === 'string') ??
+		'an unknown network problem';
+	if (/SSL|TLS|certificate/i.test(`${codes.join(' ')} ${message}`))
 		return `a secure (https) connection didn't work (${message.split('\n')[0]})`;
 	return message;
 }
