@@ -52,7 +52,14 @@ const rowFor = (answerer: Answerer, value: ReturnType<typeof picks> | null) =>
 		updated: nextStamp()
 	});
 
-function setup(options: { rows?: AnswerRecord[]; question?: PadQuestion | null } = {}) {
+function setup(
+	options: {
+		rows?: AnswerRecord[];
+		question?: PadQuestion | null;
+		/** today's answers come in only when this resolves (a busy Pi, a slow Wi-Fi) */
+		loadAfter?: Promise<void>;
+	} = {}
+) {
 	const saves: SaveAnswer[] = [];
 	const queue = new AnswerQueue({
 		save: async (save) => {
@@ -64,7 +71,10 @@ function setup(options: { rows?: AnswerRecord[]; question?: PadQuestion | null }
 	const answers = new LiveAnswers({
 		date: TODAY,
 		queue,
-		load: async () => options.rows ?? [],
+		load: async () => {
+			await options.loadAfter;
+			return options.rows ?? [];
+		},
 		watch: (async () => async () => {}) as never,
 		today: () => TODAY
 	});
@@ -275,6 +285,44 @@ describe('Helper mode', () => {
 		await tick();
 		expect(pad.current()).toBe('Dan');
 		expect(pad.bar().map((b) => b.name)).not.toContain('Grandma Rose');
+	});
+
+	it("chooses nobody and shows no faces until today's answers are in", async () => {
+		let answersIn = () => {};
+		const pad = setup({
+			rows: [rowFor(INVITED[0], picks('happy', 'sad'))],
+			loadAfter: new Promise<void>((done) => (answersIn = done))
+		});
+		await pad.settle();
+		expect(pad.bar()).toHaveLength(7);
+		expect(pad.current()).toBeUndefined();
+		expect(pad.root.querySelector('[data-answers-loading]')).not.toBeNull();
+		expect(pad.face('happy')).toBeNull();
+		answersIn();
+		// then it starts on the first without an answer, never on Ann, who answered
+		await vi.waitFor(() => expect(pad.current()).toBe('Bo'));
+		expect(pad.prompt()).toBe('How does Bo feel today?');
+		expect(pad.root.querySelector('[data-answers-loading]')).toBeNull();
+		// and a tap for Ann adds to her saved picks
+		await pad.jump('Ann');
+		expect(pad.picked()).toEqual(['happy', 'sad']);
+		await afterDoubleTap();
+		await pad.click(pad.face('calm'));
+		await pad.settle();
+		expect(pad.saves.at(-1)?.value).toEqual(picks('happy', 'sad', 'calm'));
+	});
+
+	it('keeps a person jumped to before the answers are in', async () => {
+		let answersIn = () => {};
+		const pad = setup({ loadAfter: new Promise<void>((done) => (answersIn = done)) });
+		await pad.settle();
+		await pad.jump('Cy');
+		expect(pad.current()).toBe('Cy');
+		expect(pad.face('happy')).toBeNull();
+		answersIn();
+		await vi.waitFor(() => expect(pad.face('happy')).not.toBeNull());
+		expect(pad.current()).toBe('Cy');
+		expect(pad.prompt()).toBe('How does Cy feel today?');
 	});
 
 	it('keeps the bar and says "Waiting for the board…" with no question', async () => {

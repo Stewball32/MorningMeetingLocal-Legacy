@@ -32,6 +32,8 @@ function setup(
 		rows?: AnswerRecord[];
 		hold?: boolean;
 		missing?: boolean;
+		/** today's answers come in only when this resolves (a busy Pi, a slow Wi-Fi) */
+		loadAfter?: Promise<void>;
 	} = {}
 ) {
 	const answerer = options.answerer ?? { person: ann };
@@ -57,6 +59,7 @@ function setup(
 		queue,
 		load: async () => {
 			if (options.missing) throw Object.assign(new Error('404'), { status: 404 });
+			await options.loadAfter;
 			return options.rows ?? [];
 		},
 		watch: (async () => async () => {}) as never,
@@ -193,6 +196,26 @@ describe('Me mode', () => {
 	it("rings today's saved picks when it opens", async () => {
 		const pad = setup({ rows: [answerRow({ value: picks('tired', 'sick') })] });
 		await vi.waitFor(() => expect(pad.picked()).toEqual(['tired', 'sick']));
+	});
+
+	it("shows no faces, and saves nothing, until today's answers are in", async () => {
+		let answersIn = () => {};
+		const pad = setup({
+			rows: [answerRow({ value: picks('happy', 'sad', 'tired') })],
+			loadAfter: new Promise<void>((done) => (answersIn = done))
+		});
+		await pad.settle();
+		expect(pad.text()).toContain('How do you feel today?');
+		expect(pad.root.querySelector('[data-answers-loading]')).not.toBeNull();
+		expect(pad.root.querySelector('[data-choice]')).toBeNull();
+		expect(pad.root.querySelector('[data-line]')).toBeNull();
+		answersIn();
+		await vi.waitFor(() => expect(pad.picked()).toEqual(['happy', 'tired', 'sad']));
+		expect(pad.root.querySelector('[data-answers-loading]')).toBeNull();
+		// a tap now adds to the saved picks, never replaces them
+		await pad.tap('calm');
+		await pad.settle();
+		expect(pad.saves.map((s) => s.value)).toEqual([picks('happy', 'sad', 'tired', 'calm')]);
 	});
 
 	it('a guest answers as their check-in', async () => {

@@ -9,6 +9,8 @@
 	- While no question is open, the bar stays and the body says "Waiting for the board…".
 	The 0.4 s rule: a double tap on Next moves once, and after Next (or a jump) the faces wait 0.4 s,
 	so a tap can't land on the next person.
+	Nobody is chosen, and no faces are shown, until today's answers are in: the Helper never starts
+	on someone who already answered, and a tap can't replace picks it doesn't know yet.
 -->
 <script lang="ts">
 	import { untrack } from 'svelte';
@@ -28,6 +30,7 @@
 		type AnswererKey,
 		type PadQuestion
 	} from '../protocol.ts';
+	import AnswersLoading from './AnswersLoading.svelte';
 	import ChoiceGrid from './ChoiceGrid.svelte';
 	import ConnectionDot from './ConnectionDot.svelte';
 	import HelperBar from './HelperBar.svelte';
@@ -83,25 +86,22 @@
 		})
 	);
 
-	// The person the Helper is on. When they leave the bar (marked absent, a check-in taken back),
-	// or at first: the first without an answer from where they were. Until the Helper moves, that
-	// first one is picked again once today's answers have loaded.
+	// The person the Helper is on. At first, once today's answers are in: the first without an
+	// answer. When they leave the bar (marked absent, a check-in taken back): the first without an
+	// answer from where they were.
 	let chosen: AnswererKey | undefined = $state();
-	let moved = false;
-	/** the first person was picked with today's answers loaded */
-	let startedLoaded = false;
 	let lastIndex = 0;
 	const person = $derived(chosen ? findAnswerer(invited, chosen) : undefined);
 	$effect(() => {
 		const list = invited;
-		const loaded = answers.loaded;
-		if (person && (moved || !loaded || startedLoaded)) {
+		if (person) {
 			lastIndex = list.indexOf(person);
 			return;
 		}
-		startedLoaded = loaded;
+		if (!answers.loaded) return;
 		const start = untrack(() => startAt(list, answered, lastIndex));
-		chosen = start && answererKey(start);
+		const key = start && answererKey(start);
+		chosen = key;
 	});
 
 	const personLook = $derived(person && answererLook(person, peopleById, icons));
@@ -110,7 +110,6 @@
 	const nextName = $derived(next ? answererLook(next, peopleById, icons).name : undefined);
 
 	const goTo = (key: AnswererKey) => {
-		moved = true;
 		if (key === chosen) return;
 		chosen = key;
 		// the screen changes under the finger: the faces wait 0.4 s
@@ -125,7 +124,8 @@
 		goTo(key);
 	};
 	const tap = (id: string) => {
-		if (!question || !person || !taps.tap(`face:${id}`)) return;
+		// (no faces are shown before today's answers are in; this keeps it so)
+		if (!question || !person || !answers.loaded || !taps.tap(`face:${id}`)) return;
 		answers.toggle({ question, answerer: person, choiceId: id, by: 'helper' });
 	};
 
@@ -156,6 +156,8 @@
 			<NotSetUp />
 		{:else if !question}
 			<LookAtBoard message="Waiting for the board…" date={padDateLabel(today)} />
+		{:else if !answers.loaded}
+			<AnswersLoading />
 		{:else if !person || !personLook}
 			<p class="nobody">Nobody is on today's list yet.</p>
 		{:else}

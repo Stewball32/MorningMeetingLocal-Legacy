@@ -3,7 +3,9 @@
 	Me mode: a child's own pad (or a guest's, for the day). Their picture and name at the top, then:
 	- while the board has a question open: the prompt and the faces. A tap picks a feeling, another
 	  tap takes it off, any number of them, each saved at once. Under the faces "Saved! Now look at
-	  the board." once something is picked, or "A lot of Feelings!" from 4 picks; nothing with none;
+	  the board." once something is picked, or "A lot of Feelings!" from 4 picks; nothing with none.
+	  The faces wait for today's answers to be in: a tap before the saved picks are known would
+	  replace them;
 	- while no question is open: "Look at the board!", and what they said today;
 	- while they aren't on today's list: "You're marked not here today" (it can't answer).
 	When the board taps Show, "Look at the board!" flashes big for 3 s. Pads are silent.
@@ -24,6 +26,7 @@
 		type Answerer,
 		type PadQuestion
 	} from '../protocol.ts';
+	import AnswersLoading from './AnswersLoading.svelte';
 	import AwayCard from './AwayCard.svelte';
 	import ChoiceGrid from './ChoiceGrid.svelte';
 	import ConnectionDot from './ConnectionDot.svelte';
@@ -86,7 +89,8 @@
 	});
 
 	const tap = (id: string) => {
-		if (!question || !me || !taps.tap(`face:${id}`)) return;
+		// (no faces are shown before today's answers are in; this keeps it so)
+		if (!question || !me || !answers.loaded || !taps.tap(`face:${id}`)) return;
 		answers.toggle({ question, answerer: me, choiceId: id, by: 'self' });
 	};
 
@@ -140,22 +144,26 @@
 			{#if question.hint}
 				<p class="hint">{question.hint}</p>
 			{/if}
-			<ChoiceGrid
-				choices={question.choices}
-				{picked}
-				badge="mine"
-				avatar={look.picture}
-				onTap={tap}
-			/>
-			<p class="line" data-line={line.kind} aria-live="polite">
-				{#if line.kind === 'lots'}
-					<span class="lots">{line.text}</span>
-				{:else if line.kind === 'saved'}
-					Saved! Now look at the board.
-				{:else if line.kind === 'sending'}
-					<span class="sending" aria-label="Saving">•</span>
-				{/if}
-			</p>
+			{#if answers.loaded}
+				<ChoiceGrid
+					choices={question.choices}
+					{picked}
+					badge="mine"
+					avatar={look.picture}
+					onTap={tap}
+				/>
+				<p class="line" data-line={line.kind} aria-live="polite">
+					{#if line.kind === 'lots'}
+						<span class="lots">{line.text}</span>
+					{:else if line.kind === 'saved'}
+						Saved! Now look at the board.
+					{:else if line.kind === 'sending'}
+						<span class="sending" aria-label="Saving">•</span>
+					{/if}
+				</p>
+			{:else}
+				<AnswersLoading />
+			{/if}
 		{:else}
 			<LookAtBoard said={question ? [] : said} date={padDateLabel(today)} />
 		{/if}
