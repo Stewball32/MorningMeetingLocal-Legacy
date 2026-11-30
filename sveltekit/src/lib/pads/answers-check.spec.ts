@@ -82,6 +82,23 @@ describe('the server check on answers', () => {
 		);
 	});
 
+	it('treats ids named like what every object has (constructor, __proto__) as plain ids', () => {
+		for (const id of ['constructor', 'toString', 'hasOwnProperty', 'valueOf', '__proto__']) {
+			expect(problem({ question: 'quiz', value: { choices: [id] } }), id).toBe('');
+			expect(problem({ question: 'quiz', value: { choices: [id, id] } }), id).toMatch(/twice/);
+			expect(problem({ value: { choices: [id] } }), id).toMatch(/isn't one of the feelings/);
+			expect(
+				problem({ question: 'outfit.head', value: { choices: ['cap'], colors: { [id]: 'red' } } }),
+				id
+			).toMatch(/isn't picked/);
+		}
+		// as JSON.parse gives it: a "__proto__" key of its own
+		const colors = JSON.parse('{"__proto__":"red"}');
+		expect(problem({ question: 'outfit.head', value: { choices: ['cap'], colors } })).toMatch(
+			/isn't picked/
+		);
+	});
+
 	it('wants exactly one of person and guest', () => {
 		expect(problem({ person: '', guest: '' })).toMatch(/needs a person or a guest/);
 		expect(problem({ person: 'ann', guest: 'today' })).toMatch(/never both/);

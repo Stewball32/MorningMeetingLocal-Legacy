@@ -98,7 +98,9 @@ What it does by itself: loads, follows `answers/*` live (a `delete` removes the 
 failed load or subscription every 5 s, loads again when the connection comes back or the page
 becomes visible, retries unsent saves (every 5 s while visible, and at once on reconnect; a
 retry looks the row up first, so a correction made meanwhile wins and the unsent set is
-dropped), drops a set the server refuses (400) without retrying, and lets queued saves finish
+dropped; a tap on an unsent set is sent as a retry too, and a row the retry found is shown
+until the live rows have it; a row holding exactly what this device last sent is its own save
+that got through after all, and later taps go on top of it), drops a set the server refuses (400) without retrying, and lets queued saves finish
 after the screen is gone (the queue is module-level: → never waits).
 
 **After midnight** `toggle` saves nothing and reloads the page (`onDayChanged`; the presenter's

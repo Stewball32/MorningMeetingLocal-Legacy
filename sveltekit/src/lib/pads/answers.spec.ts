@@ -459,14 +459,147 @@ describe('the save queue', () => {
 		expect(calls).toHaveLength(2);
 	});
 
-	it('a tap while offline tries at once, with the newest set', async () => {
-		const { calls, tap } = setup();
+	it('a tap while offline tries at once (as a retry: the row looked up first), with the newest set', async () => {
+		const find = vi.fn(async () => null);
+		const { calls, tap } = setup({ find });
 		tap('happy');
 		calls[0].reject(new ClientResponseError({ status: 0 }));
 		await flush();
 		tap('calm');
+		await flush();
+		expect(find).toHaveBeenCalledOnce();
 		expect(calls).toHaveLength(2);
 		expect(calls[1].save.value).toEqual(picks('happy', 'calm'));
+	});
+
+	it('a tap on a set waiting for its retry loses to a correction made meanwhile, unheard of', async () => {
+		const correction = row({ value: picks('sad'), updated: '2026-11-30 09:00:00.000Z' });
+		let server: AnswerRecord | null = null;
+		const { queue, calls, live, tap, slot, show } = setup({ find: async () => server });
+		live.set('feelings|p:ann', row({ value: picks('calm') }));
+		tap('happy'); // the pad, offline
+		calls[0].reject(new ClientResponseError({ status: 0 }));
+		await flush();
+		server = correction; // the teacher corrects Ann on the board; the pad doesn't hear it
+		tap('tired'); // the Wi-Fi is back: the child taps before any retry or reconnect
+		await flush();
+		expect(calls).toHaveLength(1); // nothing overwrites the correction
+		expect(queue.isPending(slot())).toBe(false);
+		expect(show()).toEqual(picks('sad'));
+	});
+
+	it("a tap on a waiting set keeps the set's base: a correction heard during its failed save wins", async () => {
+		const correction = row({ value: picks('sad'), updated: '2026-11-30 09:00:00.000Z' });
+		const { queue, calls, live, tap, slot } = setup({ find: async () => correction });
+		live.set('feelings|p:ann', row({ value: picks('calm') }));
+		tap('happy'); // in flight
+		live.set('feelings|p:ann', correction); // the correction arrives meanwhile
+		queue.receive(correction); // (a save in flight is never dropped)
+		calls[0].reject(new ClientResponseError({ status: 0 }));
+		await flush();
+		// the pad still shows its own set (calm, happy), and adds to it: that is the set's base,
+		// not the correction it has in its live rows
+		tap('tired');
+		await flush();
+		expect(calls).toHaveLength(1);
+		expect(queue.isPending(slot())).toBe(false);
+	});
+
+	it('shows the newer row a retry found, until the live rows have it, and taps work from it', async () => {
+		const correction = row({ value: picks('sad'), updated: '2026-11-30 09:00:00.000Z' });
+		const { queue, calls, live, tap, show } = setup({ find: async () => correction });
+		live.set('feelings|p:ann', row({ value: picks('calm') })); // stale: realtime is down too
+		tap('happy');
+		calls[0].reject(new ClientResponseError({ status: 0 }));
+		await flush();
+		queue.retryNow();
+		await flush();
+		expect(calls).toHaveLength(1);
+		expect(show()).toEqual(picks('sad'));
+		expect(queue.ownSets(DATE, 'feelings')).toEqual([{ key: 'p:ann', round: 0 }]);
+		tap('tired');
+		expect(calls[1].save.value).toEqual(picks('sad', 'tired'));
+		// once the live rows catch up (here with this device's own save), it is the live row again
+		const saved = row({ value: picks('sad', 'tired'), updated: '2026-11-30 09:00:05.000Z' });
+		calls[1].resolve(saved);
+		await flush();
+		live.set('feelings|p:ann', saved);
+		queue.receive(saved);
+		expect(queue.ownSets(DATE, 'feelings')).toEqual([]);
+		expect(show()).toEqual(picks('sad', 'tired'));
+	});
+
+	it('a save that got through but failed here (its answer lost), then a tap: the tap goes on top', async () => {
+		const landed = row({ value: picks('happy'), updated: '2026-11-30 09:00:00.000Z' });
+		const { queue, calls, tap, slot } = setup({ find: async () => landed });
+		tap('happy');
+		calls[0].reject(new ClientResponseError({ status: 0 })); // a timeout: it did reach PocketBase
+		await flush();
+		tap('calm');
+		await flush();
+		expect(calls).toHaveLength(2);
+		expect(calls[1].save.value).toEqual(picks('happy', 'calm'));
+		expect(calls[1].save.known).toMatchObject({ updated: landed.updated });
+		expect(warnings).not.toHaveBeenCalled();
+		calls[1].resolve(row({ value: picks('happy', 'calm'), updated: '2026-11-30 09:00:01.000Z' }));
+		await flush();
+		expect(queue.isPending(slot())).toBe(false);
+	});
+
+	it('the same with a tap during that request: the retry saves it on top', async () => {
+		const landed = row({ value: picks('happy'), updated: '2026-11-30 09:00:00.000Z' });
+		const { queue, calls, tap } = setup({ find: async () => landed });
+		tap('happy');
+		tap('calm'); // while the first save is on its way
+		calls[0].reject(new ClientResponseError({ status: 0 }));
+		await flush();
+		queue.retryNow();
+		await flush();
+		expect(calls).toHaveLength(2);
+		expect(calls[1].save.value).toEqual(picks('happy', 'calm'));
+		expect(warnings).not.toHaveBeenCalled();
+	});
+
+	it("the same when that save's echo comes first: the set waits on top of it, then is saved", async () => {
+		const landed = row({ value: picks('happy'), updated: '2026-11-30 09:00:00.000Z' });
+		const { queue, calls, live, tap, slot, show } = setup({ find: async () => landed });
+		tap('happy');
+		tap('calm');
+		calls[0].reject(new ClientResponseError({ status: 0 }));
+		await flush();
+		live.set('feelings|p:ann', landed);
+		queue.receive(landed); // its own save, not a change made elsewhere
+		expect(queue.isPending(slot())).toBe(true);
+		expect(show()).toEqual(picks('happy', 'calm'));
+		queue.retryNow();
+		await flush();
+		expect(calls[1].save.value).toEqual(picks('happy', 'calm'));
+		expect(warnings).not.toHaveBeenCalled();
+	});
+
+	it('still drops the set when the row found holds something else than this device sent', async () => {
+		const correction = row({ value: picks('happy', 'sad'), updated: '2026-11-30 09:00:00.000Z' });
+		const { queue, calls, tap, slot } = setup({ find: async () => correction });
+		tap('happy');
+		calls[0].reject(new ClientResponseError({ status: 0 }));
+		await flush();
+		tap('calm');
+		await flush();
+		expect(calls).toHaveLength(1);
+		expect(queue.isPending(slot())).toBe(false);
+		expect(warnings).toHaveBeenCalledOnce();
+	});
+
+	it("doesn't keep the row a retry found when the live rows already have it", async () => {
+		const correction = row({ value: picks('sad'), updated: '2026-11-30 09:00:00.000Z' });
+		const { queue, calls, live, tap } = setup({ find: async () => correction });
+		tap('happy');
+		calls[0].reject(new ClientResponseError({ status: 0 }));
+		await flush();
+		live.set('feelings|p:ann', correction); // heard while the retry was being set off
+		queue.retryNow();
+		await flush();
+		expect(queue.ownSets(DATE, 'feelings')).toEqual([]);
 	});
 
 	it("drops an unsent set when a newer row comes from elsewhere: the teacher's correction wins", async () => {
