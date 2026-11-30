@@ -8,6 +8,7 @@
 	import { appSettings } from '#lib/settings/app-settings.svelte.ts';
 	import { SETTINGS_WAIT_MS, settingsLoad } from '#lib/settings/loaded.svelte.ts';
 	import { onMount } from 'svelte';
+	import { SLIDES } from '../order.ts';
 
 	interface SlideProps {
 		students: Person[];
@@ -96,6 +97,8 @@
 	};
 
 	let totalSlides = 2; // total number of slides
+	// → on the last page goes on to the next slide (the Question of the Day), if there is one
+	const lastSlide = SLIDES.indexOf('calendar') === SLIDES.length - 1;
 	const pageLeft = () => {
 		if (page > 0) {
 			page--;
@@ -116,7 +119,7 @@
 	{classDaily}
 	{page}
 	{totalSlides}
-	rightDisabled={page == totalSlides - 1}
+	rightDisabled={lastSlide && page == totalSlides - 1}
 	{pageLeft}
 	{pageRight}
 />

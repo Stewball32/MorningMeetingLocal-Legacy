@@ -13,8 +13,8 @@
 	interface Props {
 		/** the hint switch, when the box has one: on shows the pictures */
 		hint?: { checked: boolean; ontoggle: () => void };
-		/** the name */
-		children: Snippet;
+		/** the name (none: an empty line, so the box lines up with its neighbours) */
+		children?: Snippet;
 	}
 
 	let { hint, children }: Props = $props();
@@ -51,5 +51,5 @@
 			</Switch.Control>
 		</Switch>
 	{/if}
-	{@render children()}
+	{#if children}{@render children()}{:else}&nbsp;{/if}
 </h1>

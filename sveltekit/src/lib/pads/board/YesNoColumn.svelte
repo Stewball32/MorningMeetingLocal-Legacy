@@ -65,7 +65,7 @@
 	<button
 		type="button"
 		class={[
-			'flex min-h-0 w-full shrink-0 items-center justify-center gap-[0.35em] rounded-t-[1.25rem] px-[4%] pt-[2%] transition-[height] duration-200',
+			'text-size-6 flex min-h-0 w-full shrink-0 items-center justify-center gap-[0.3em] rounded-t-[1.25rem] px-[4%] pt-[2%] leading-none font-black',
 			{ wiggle: wiggling }
 		]}
 		style:height={revealed ? '24%' : '42%'}
@@ -75,12 +75,12 @@
 		onanimationend={() => (wiggling = false)}
 	>
 		<span
-			class="flex aspect-square h-[78%] max-h-[2.2em] shrink-0 items-center justify-center rounded-full text-white shadow"
+			class="flex aspect-square h-[1.1em] max-h-full shrink-0 items-center justify-center rounded-full text-white shadow"
 			style:background-color={color}
 		>
-			<ChoiceMark id={choice.id} class="size-[72%]" strokeWidth={4} />
+			<ChoiceMark id={choice.id} class="size-[70%]" strokeWidth={4} />
 		</span>
-		<span class="text-size-6 leading-none font-black" style:color>{choice.label}</span>
+		<span style:color>{choice.label}</span>
 	</button>
 	{#if revealed}
 		<!-- how many sit here -->

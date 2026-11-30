@@ -38,6 +38,7 @@
 	import { followSettings } from '#lib/settings/follow.ts';
 	import Attendance from '#lib/slides/attendance/+slide.svelte';
 	import Calendar from '#lib/slides/calendar/+slide.svelte';
+	import Question from '#lib/slides/question/+slide.svelte';
 	import { SLIDES, startSlide } from '#lib/slides/order.ts';
 
 	let { data }: { data: PageData } = $props();
@@ -93,6 +94,10 @@
 	// let searchParams: URLSearchParams = $state(data.searchParams);
 	// the slide this screen shows: the saved one, if it is one (SLIDES, in #lib/slides/order.ts)
 	let slide = $state(startSlide(sync.current.slide));
+	// a person moved to another slide (its arrows or keys), rather than the page being loaded on
+	// it: the Question of the Day then takes the answer pads for its question, where a load only
+	// adopts (see #lib/pads/padQuestion.svelte.ts)
+	let arrivedAtSlide = $state(false);
 
 	// Bumped by every realtime event, so a refetch that started before an event doesn't undo it.
 	const changes = { people: 0, personDailies: 0, guestDailies: 0, icons: 0, videos: 0 };
@@ -246,12 +251,14 @@
 	const slideLeft = () => {
 		if (slide > 0) {
 			slide--;
+			arrivedAtSlide = true;
 			sync.update({ slide });
 		}
 	};
 	const slideRight = () => {
 		if (slide < SLIDES.length - 1) {
 			slide++;
+			arrivedAtSlide = true;
 			sync.update({ slide });
 		}
 	};
@@ -297,6 +304,19 @@
 		{personDailyMap}
 		guestDailies={visibleGuests}
 		{guestAvatarMap}
+		{slideLeft}
+		{slideRight}
+		{updateClassDailySlide}
+	/>
+{:else if slide === 2}
+	<Question
+		{peopleById}
+		{personDailyMap}
+		guestDailies={visibleGuests}
+		{guestAvatarMap}
+		{videoMap}
+		{classDaily}
+		arrived={arrivedAtSlide}
 		{slideLeft}
 		{slideRight}
 		{updateClassDailySlide}
