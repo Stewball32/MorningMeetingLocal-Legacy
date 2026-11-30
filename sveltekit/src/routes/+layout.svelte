@@ -4,13 +4,16 @@
 	import { page } from '$app/state';
 
 	let { children } = $props();
+
+	// the answer pad (/pad) has its own frame, sized to what Safari leaves (routes/pad/+layout.svelte)
+	const pad = $derived(page.url.pathname === '/pad' || page.url.pathname.startsWith('/pad/'));
 </script>
 
 <svelte:head>
 	<title>Morning Meeting</title>
 </svelte:head>
 
-{#if dev && !page.url.pathname.startsWith('/present')}
+{#if dev && !page.url.pathname.startsWith('/present') && !pad}
 	<!-- the current Tailwind breakpoint, while developing only (the presenter's slides pick their
 	     layout from the stage, not the window: see lib/slides/stage.ts) -->
 	<div class="absolute top-0 left-0 z-10 text-xl text-blue-600">
@@ -25,7 +28,9 @@
 {/if}
 
 <!-- w-full, not min-w-screen: 100vw counts the scrollbar, so a page that scrolls down would be a
-     few pixels wider than the window and scroll sideways too (Firefox). -->
-<div class="relative min-h-screen w-full">
+     few pixels wider than the window and scroll sideways too (Firefox). The pad's frame is as tall
+     as what Safari leaves (100dvh): min-h-screen (100vh) would make the page scroll under Safari's
+     bar there. -->
+<div class={['relative w-full', { 'min-h-screen': !pad }]}>
 	{@render children()}
 </div>
