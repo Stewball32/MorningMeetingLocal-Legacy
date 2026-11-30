@@ -164,7 +164,6 @@
 			<div class="ask">
 				<div class="pic">
 					<Picture src={personLook.picture} class="helper-picture" />
-					<span class="turn">{personLook.name}'s turn</span>
 				</div>
 				<h1 class="prompt" data-prompt>{askFor(question, personLook.name)}</h1>
 				<div class="faces">
@@ -253,12 +252,6 @@
 		height: var(--pic);
 		border: 3px solid #d8d2c4;
 	}
-	.turn {
-		display: none;
-		font-size: 1.25rem;
-		font-weight: 700;
-		text-align: center;
-	}
 	.prompt {
 		grid-area: prompt;
 		align-self: center;
@@ -311,45 +304,61 @@
 			font-size: 1.15rem;
 		}
 	}
-	/* on its side: the person and Next on the left, the question and faces on the right */
+	/* on its side: the person, the question and Next on the left, the faces on the right, with
+	   the whole height (Safari's bars take some of it) */
 	@media (orientation: landscape) {
 		.helper-pad {
 			--pic: min(180px, 24vh);
 			--next-height: 88px;
 		}
 		.ask {
-			grid-template-areas: 'pic prompt' 'pic grid' 'next grid';
+			grid-template-areas: 'pic grid' 'prompt grid' 'next grid';
 			grid-template-columns: minmax(180px, 30%) minmax(0, 1fr);
 			grid-template-rows: auto minmax(0, 1fr) auto;
 			column-gap: 1rem;
 		}
-		.turn {
-			display: block;
+		.prompt {
+			align-self: start;
+			min-height: 0;
+			overflow: hidden;
+			padding: 0.5rem 0.25rem 0;
 		}
 	}
+	/* a phone on its side: a narrower left side, a smaller bar, so the faces stay at least 88 px */
 	@media (orientation: landscape) and (max-height: 500px) {
 		.helper-pad {
-			--bar-face: 40px;
-			--pic: 56px;
+			--bar-face: 36px;
+			--pic: 44px;
 			--next-height: 64px;
 		}
 		header {
-			height: 40px;
+			height: 36px;
+		}
+		header :global([data-hold-button]) {
+			min-height: 34px;
+			padding-block: 0;
+		}
+		.helper-pad :global([data-helper-bar]) {
+			padding-top: 0.15rem;
+			padding-bottom: 0.1rem;
 		}
 		.ask {
-			grid-template-columns: minmax(124px, 22%) minmax(0, 1fr);
+			grid-template-columns: minmax(112px, 18%) minmax(0, 1fr);
 			column-gap: 0.5rem;
-			padding-top: 0.25rem;
-		}
-		.turn {
-			font-size: 1rem;
+			padding: 0.25rem 0.5rem 0.5rem;
 		}
 		.next :global([data-next]) {
 			padding: 0 0.5rem;
-			font-size: 1.1rem;
+			font-size: 1.05rem;
+		}
+		.next :global([data-next] .name) {
+			line-height: 1.1;
+			text-align: center;
+			white-space: normal;
 		}
 		.prompt {
-			font-size: 1.2rem;
+			padding-top: 0.25rem;
+			font-size: 1rem;
 		}
 	}
 </style>

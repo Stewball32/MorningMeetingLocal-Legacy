@@ -1,8 +1,10 @@
 <!--
 	@component
 	One choice on a pad (a feeling): its picture and label in a square tile. A pick gets a thick
-	green ring and a badge: "Mine!" with the child's tiny picture in Me mode, the person's tiny
-	picture and a check in Helper mode. A tap picks or takes off (the parent applies the 0.4 s rule).
+	green ring and a badge on the top left corner: "Mine!" with the child's tiny picture in Me
+	mode, the person's tiny picture and a check in Helper mode (not the top right, where Tired has
+	its "zZ" and Excited a sparkle). A tap picks or takes off (the parent applies the 0.4 s rule).
+	When a tile is short (a phone on its side), the face gets smaller, never the label.
 -->
 <script lang="ts">
 	import Check from '@lucide/svelte/icons/check';
@@ -109,7 +111,10 @@
 	.face {
 		width: min(calc(var(--size) * 0.66), calc(var(--height) * 0.58));
 		height: min(calc(var(--size) * 0.66), calc(var(--height) * 0.58));
-		flex-shrink: 0;
+		/* a short tile shrinks the face (kept round), so the label always has its whole line */
+		flex: 0 1 auto;
+		min-height: 0;
+		object-fit: contain;
 		pointer-events: none;
 	}
 	.swatch {
@@ -118,17 +123,19 @@
 	}
 	.choice-label {
 		max-width: 100%;
+		flex-shrink: 0;
 		overflow: hidden;
 		font-size: max(13px, calc(var(--size) * 0.14));
 		font-weight: 700;
-		line-height: 1.1;
+		/* room for the tails of y and g ("Happy", "Silly") */
+		line-height: 1.3;
 		text-overflow: ellipsis;
 		white-space: nowrap;
 	}
 	.pick-badge {
 		position: absolute;
-		top: calc(var(--size) * -0.045);
-		right: calc(var(--size) * -0.045);
+		top: -6px;
+		left: -6px;
 		display: flex;
 		align-items: center;
 		gap: 0.2em;
@@ -136,7 +143,7 @@
 		border-radius: 9999px;
 		background: #1f8a3b;
 		color: white;
-		font-size: max(11px, calc(var(--size) * 0.1));
+		font-size: clamp(11px, calc(var(--size) * 0.085), 17px);
 		font-weight: 800;
 		line-height: 1;
 		box-shadow: 0 1px 3px rgb(0 0 0 / 0.25);

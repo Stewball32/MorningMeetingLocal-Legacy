@@ -125,7 +125,7 @@
 
 <div class="me-pad" data-me-pad={key}>
 	<header>
-		<Picture src={look.picture} size={44} />
+		<Picture src={look.picture} class="me-picture" />
 		<span class="who" data-me-name>{look.name}</span>
 		<ConnectionDot {status} />
 		<HoldButton label="Not me" onHold={onNotMe} />
@@ -188,6 +188,10 @@
 		gap: 0.6rem;
 		padding: 0 0.6rem;
 		border-bottom: 2px solid #ece6d6;
+	}
+	header :global(.me-picture) {
+		width: 44px;
+		height: 44px;
 	}
 	.who {
 		flex: 1 1 0;
@@ -270,6 +274,44 @@
 		.prompt {
 			padding-top: 0.25rem;
 			font-size: 1.3rem;
+		}
+	}
+	/* a phone on its side: the question sits in the header row, between the name and Not me, and
+	   the hint (for adults) is left out, so the faces keep the height (at least 100 px) */
+	@media (orientation: landscape) and (max-height: 460px) {
+		header {
+			height: 48px;
+			gap: 0.5rem;
+			padding: 0 0.5rem;
+		}
+		header :global(.me-picture) {
+			width: 34px;
+			height: 34px;
+		}
+		.who {
+			max-width: 24%;
+			margin-right: auto;
+			font-size: 1.15rem;
+		}
+		.prompt {
+			position: absolute;
+			top: 0;
+			left: 50%;
+			max-width: 42%;
+			overflow: hidden;
+			padding: 0;
+			font-size: 1.15rem;
+			line-height: 48px;
+			text-overflow: ellipsis;
+			white-space: nowrap;
+			transform: translateX(-50%);
+		}
+		.hint {
+			display: none;
+		}
+		.line {
+			height: 30px;
+			font-size: 1.1rem;
 		}
 	}
 </style>

@@ -22,8 +22,9 @@
 
 	let { choices, picked, badge, avatar, onTap, max = 220 }: Props = $props();
 
-	/** room around the grid for the badges that stick out of the corner tiles */
-	const EDGE = 12;
+	/** room around the grid for the badges that stick out of the corner tiles (6 px) and a
+	 *  picked tile's ring */
+	const EDGE = 8;
 	const GAP = 10;
 	/** clientWidth / clientHeight are rounded: a box of 469.6 px says 470, and 5 tiles of 470
 	 *  would wrap. Keep a little spare. */
@@ -77,7 +78,7 @@
 		align-items: center;
 		justify-content: center;
 		overflow: hidden;
-		padding: 12px;
+		padding: 8px;
 	}
 	.choice-grid {
 		display: flex;
