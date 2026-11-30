@@ -442,66 +442,6 @@
 					</div>
 				</div>
 
-				<!-- a teacher's title (a student has none, like on the People page) -->
-				{#if role === 'teacher'}
-					<div
-						class="text-size-1 flex flex-wrap items-center gap-[0.35em]"
-						role="group"
-						aria-label="Title"
-						data-titles
-					>
-						{#each [...GUEST_TITLES, ''] as value (value)}
-							<button
-								type="button"
-								class="btn min-w-[3.2em] rounded-full border-2 px-[0.65em] py-[0.5em] leading-tight font-bold disabled:opacity-50 {chosenClass(
-									titleChoice === value
-								)}"
-								aria-pressed={titleChoice === value}
-								disabled={locked}
-								data-title={value}
-								onclick={() => pickTitle(value)}
-							>
-								{value || 'No title'}
-							</button>
-						{/each}
-						{#if titleChoice === OTHER}
-							<input
-								bind:this={titleBox}
-								class="input w-[7em] rounded-full border-2 px-[0.7em] py-[0.45em] font-bold"
-								type="text"
-								value={otherTitle}
-								maxlength={GUEST_TITLE_MAX}
-								placeholder="e.g. Coach"
-								aria-label="Title"
-								autocomplete="off"
-								autocapitalize="words"
-								spellcheck="false"
-								enterkeyhint="next"
-								readonly={locked}
-								data-title-other-box
-								oninput={(event) => titleTyped(event.currentTarget.value)}
-								onkeydown={(event) => {
-									if (event.key === 'Enter') {
-										event.preventDefault();
-										nameBox?.focus();
-									}
-								}}
-							/>
-						{:else}
-							<button
-								type="button"
-								class="btn preset-tonal-surface rounded-full border-2 border-dashed px-[0.65em] py-[0.5em] leading-tight font-semibold disabled:opacity-50"
-								aria-pressed="false"
-								disabled={locked}
-								data-title-other
-								onclick={() => pickTitle(OTHER)}
-							>
-								Other…
-							</button>
-						{/if}
-					</div>
-				{/if}
-
 				<label class="flex flex-col gap-[0.2em]" for="new-guest-name">
 					<span class={label}>Name</span>
 					<!-- no maxlength: it counts an emoji as two characters; Add says when it is too long -->
@@ -541,6 +481,66 @@
 						</span>
 					{/if}
 				</label>
+
+				<!-- a teacher's title, under the name (a student has none, like on the People page) -->
+				{#if role === 'teacher'}
+					<div
+						class="text-size-1 flex flex-wrap items-center gap-[0.3em] lg:gap-[0.35em]"
+						role="group"
+						aria-label="Title"
+						data-titles
+					>
+						{#each [...GUEST_TITLES, ''] as value (value)}
+							<button
+								type="button"
+								class="btn min-w-[2.6em] rounded-full border-2 px-[0.45em] py-[0.3em] leading-tight font-bold disabled:opacity-50 lg:min-w-[3.2em] lg:px-[0.65em] lg:py-[0.5em] {chosenClass(
+									titleChoice === value
+								)}"
+								aria-pressed={titleChoice === value}
+								disabled={locked}
+								data-title={value}
+								onclick={() => pickTitle(value)}
+							>
+								{value || 'No title'}
+							</button>
+						{/each}
+						{#if titleChoice === OTHER}
+							<input
+								bind:this={titleBox}
+								class="input w-[7em] rounded-full border-2 px-[0.6em] py-[0.25em] font-bold lg:px-[0.7em] lg:py-[0.45em]"
+								type="text"
+								value={otherTitle}
+								maxlength={GUEST_TITLE_MAX}
+								placeholder="e.g. Coach"
+								aria-label="Title"
+								autocomplete="off"
+								autocapitalize="words"
+								spellcheck="false"
+								enterkeyhint="done"
+								readonly={locked}
+								data-title-other-box
+								oninput={(event) => titleTyped(event.currentTarget.value)}
+								onkeydown={(event) => {
+									if (event.key === 'Enter') {
+										event.preventDefault();
+										addGuest();
+									}
+								}}
+							/>
+						{:else}
+							<button
+								type="button"
+								class="btn preset-tonal-surface rounded-full border-2 border-dashed px-[0.45em] py-[0.3em] leading-tight font-semibold disabled:opacity-50 lg:px-[0.65em] lg:py-[0.5em]"
+								aria-pressed="false"
+								disabled={locked}
+								data-title-other
+								onclick={() => pickTitle(OTHER)}
+							>
+								Other…
+							</button>
+						{/if}
+					</div>
+				{/if}
 
 				<!-- a guest with this name is there already: check them in instead? -->
 				{#if regular}
