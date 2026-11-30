@@ -195,16 +195,19 @@
 		// (jsdom has no scrollIntoView)
 		if (problem) problemBox?.scrollIntoView?.({ block: 'nearest' });
 	});
-	// so is a question about the name, with its buttons, when it comes up (a long name's question
-	// on a small screen)
+	// A question about the name comes into sight with its buttons when it comes up (a long name's
+	// question on a small screen), as far as the name box stays in sight too.
+	let column: HTMLElement | undefined = $state();
 	const questionFor = $derived(regular?.key ?? visitor?.key ?? '');
 	$effect(() => {
 		if (!questionFor) return;
-		tick().then(() =>
-			dialog
-				?.querySelector<HTMLElement>('[data-name-question]')
-				?.scrollIntoView?.({ block: 'nearest' })
-		);
+		tick().then(() => {
+			const question = dialog?.querySelector('[data-name-question]');
+			if (!question || !column || !nameBox) return;
+			const below = question.getBoundingClientRect().bottom - column.getBoundingClientRect().bottom;
+			const room = nameBox.getBoundingClientRect().top - column.getBoundingClientRect().top;
+			if (below > 0 && room > 0) column.scrollTop += Math.min(below, room);
+		});
 	});
 
 	onMount(() => {
@@ -403,7 +406,10 @@
 		pictures get the whole height) -->
 		<div class="flex w-[40%] min-w-0 flex-col gap-[0.6em]">
 			<!-- (on a small screen, what doesn't fit scrolls here: Add stays in sight below) -->
-			<div class="flex min-h-0 flex-1 flex-col gap-[0.5em] overflow-y-auto pr-[0.5%]">
+			<div
+				bind:this={column}
+				class="flex min-h-0 flex-1 flex-col gap-[0.5em] overflow-y-auto pr-[0.5%]"
+			>
 				<div class="flex items-start justify-between gap-[0.5em]">
 					<h2 id="new-guest-title" class="text-size-3 leading-tight font-black">Add New Guest</h2>
 					<button
