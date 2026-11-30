@@ -53,12 +53,18 @@ export function roleLabel(role: Person['role']): string {
 
 /**
  * The history deleted with a person, in words: ["12 days of attendance history",
- * "3 guest check-ins"], leaving out what they have none of.
+ * "3 guest check-ins", "34 days of feelings"], leaving out what they have none of.
  */
-export function historyParts(history: { days: number; guestCheckIns: number }): string[] {
+export function historyParts(history: {
+	days: number;
+	guestCheckIns: number;
+	feelings?: number;
+}): string[] {
 	const parts: string[] = [];
 	if (history.days > 0) parts.push(`${plural(history.days, 'day')} of attendance history`);
 	if (history.guestCheckIns > 0) parts.push(plural(history.guestCheckIns, 'guest check-in'));
+	if ((history.feelings ?? 0) > 0)
+		parts.push(`${plural(history.feelings ?? 0, 'day')} of feelings`);
 	return parts;
 }
 

@@ -1,0 +1,150 @@
+// The server check (pocketbase/pb_hooks/answers_check.js), run in Node: what pb_hooks/answers.pb.js
+// refuses. The same cases run against a real PocketBase in the core builder's server-check suite.
+import { createRequire } from 'node:module';
+import { fileURLToPath } from 'node:url';
+import { describe, expect, it } from 'vitest';
+import { FEELING_IDS } from './feelings.ts';
+
+interface Answer {
+	date: string;
+	question: string;
+	person: string;
+	guest: string;
+	value: unknown;
+}
+const check = createRequire(import.meta.url)(
+	fileURLToPath(new URL('../../../../pocketbase/pb_hooks/answers_check.js', import.meta.url))
+) as {
+	answerProblem: (
+		answer: Answer,
+		original: Answer | null,
+		guestDate: (id: string) => string | null
+	) => string;
+	recordProblem: (
+		app: {
+			findRecordById: (collection: string, id: string) => { getString: (f: string) => string };
+		},
+		record: { getString: (field: string) => string },
+		original: { getString: (field: string) => string } | null
+	) => string;
+};
+
+const checkIns: Record<string, string> = { today: '2026-11-30', yesterday: '2026-11-29' };
+const guestDate = (id: string) => checkIns[id] ?? null;
+const answer = (fields: Partial<Answer>): Answer => ({
+	date: '2026-11-30',
+	question: 'feelings',
+	person: 'ann',
+	guest: '',
+	value: { choices: ['happy'] },
+	...fields
+});
+const problem = (fields: Partial<Answer>, original: Partial<Answer> | null = null) =>
+	check.answerProblem(answer(fields), original && answer(original), guestDate);
+
+describe('the server check on answers', () => {
+	it('lets a good answer through, and null (no answer)', () => {
+		expect(problem({})).toBe('');
+		expect(problem({ value: null })).toBe('');
+		expect(problem({ value: { choices: [...FEELING_IDS] } })).toBe('');
+	});
+
+	it('refuses ten ids, a repeat, an unknown feeling and an empty list', () => {
+		expect(problem({ value: { choices: [...FEELING_IDS, 'happy'] } })).toMatch(/more than 9/);
+		expect(problem({ value: { choices: ['happy', 'sad', 'happy'] } })).toMatch(/twice/);
+		expect(problem({ value: { choices: ['grumpy'] } })).toMatch(/isn't one of the feelings/);
+		expect(problem({ value: { choices: [] } })).toMatch(/at least one/);
+	});
+
+	it('refuses values of the wrong shape', () => {
+		for (const value of [
+			['happy'],
+			'happy',
+			3,
+			true,
+			{},
+			{ choices: 'happy' },
+			{ choices: ['a b'] }
+		])
+			expect(problem({ value }), JSON.stringify(value)).not.toBe('');
+		expect(problem({ value: { choices: ['happy'], extra: 1 } })).toMatch(/unknown key/);
+	});
+
+	it('takes any well-formed ids for another question, and colours only for ids picked', () => {
+		expect(
+			problem({ question: 'outfit.head', value: { choices: ['cap'], colors: { cap: 'red' } } })
+		).toBe('');
+		expect(
+			problem({ question: 'outfit.head', value: { choices: ['cap'], colors: { hat: 'red' } } })
+		).toMatch(/isn't picked/);
+		expect(problem({ question: 'outfit.head', value: { choices: ['cap'], colors: [] } })).toMatch(
+			/must be an object/
+		);
+	});
+
+	it('treats ids named like what every object has (constructor, __proto__) as plain ids', () => {
+		for (const id of ['constructor', 'toString', 'hasOwnProperty', 'valueOf', '__proto__']) {
+			expect(problem({ question: 'quiz', value: { choices: [id] } }), id).toBe('');
+			expect(problem({ question: 'quiz', value: { choices: [id, id] } }), id).toMatch(/twice/);
+			expect(problem({ value: { choices: [id] } }), id).toMatch(/isn't one of the feelings/);
+			expect(
+				problem({ question: 'outfit.head', value: { choices: ['cap'], colors: { [id]: 'red' } } }),
+				id
+			).toMatch(/isn't picked/);
+		}
+		// as JSON.parse gives it: a "__proto__" key of its own
+		const colors = JSON.parse('{"__proto__":"red"}');
+		expect(problem({ question: 'outfit.head', value: { choices: ['cap'], colors } })).toMatch(
+			/isn't picked/
+		);
+	});
+
+	it('wants exactly one of person and guest', () => {
+		expect(problem({ person: '', guest: '' })).toMatch(/needs a person or a guest/);
+		expect(problem({ person: 'ann', guest: 'today' })).toMatch(/never both/);
+		expect(problem({ person: '', guest: 'today' })).toBe('');
+	});
+
+	it("wants a guest's answer on the date of their check-in, which must exist", () => {
+		expect(problem({ person: '', guest: 'yesterday' })).toMatch(/date of their check-in/);
+		expect(problem({ person: '', guest: 'yesterday', date: '2026-11-29' })).toBe('');
+		expect(problem({ person: '', guest: 'nosuch' })).toMatch(/no guest check-in/);
+	});
+
+	it("never lets an update change an answer's date, question, person or guest", () => {
+		const original = answer({});
+		expect(problem({ value: null }, original)).toBe('');
+		expect(problem({ date: '2026-11-29' }, original)).toMatch(/date can't change/);
+		expect(problem({ question: 'calendar.month' }, original)).toMatch(/question can't change/);
+		expect(problem({ person: 'bo' }, original)).toMatch(/person can't change/);
+		expect(problem({ person: '', guest: 'today' }, original)).toMatch(/can't change/);
+	});
+
+	it("reads a PocketBase record's fields (value as JSON text)", () => {
+		const record = (fields: Record<string, string>) => ({
+			getString: (field: string) => fields[field] ?? ''
+		});
+		const app = {
+			findRecordById: (_: string, id: string) => {
+				if (!checkIns[id]) throw new Error('not found');
+				return record({ date: checkIns[id] });
+			}
+		};
+		const base = { date: '2026-11-30', question: 'feelings', person: 'ann', guest: '' };
+		expect(check.recordProblem(app, record({ ...base, value: '{"choices":["sad"]}' }), null)).toBe(
+			''
+		);
+		expect(check.recordProblem(app, record({ ...base, value: 'null' }), null)).toBe('');
+		expect(check.recordProblem(app, record({ ...base, value: '' }), null)).toBe('');
+		expect(check.recordProblem(app, record({ ...base, value: '{oops' }), null)).toMatch(/not JSON/);
+		const guest = { ...base, person: '', guest: 'nosuch', value: 'null' };
+		expect(check.recordProblem(app, record(guest), null)).toMatch(/no guest check-in/);
+		expect(
+			check.recordProblem(
+				app,
+				record({ ...base, value: 'null' }),
+				record({ ...base, person: 'bo' })
+			)
+		).toMatch(/person can't change/);
+	});
+});
