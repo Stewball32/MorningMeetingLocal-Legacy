@@ -35,7 +35,7 @@ const change = (action: string, record: AnswerRecord): RecordSubscription<Answer
 });
 
 /** A LiveAnswers with a fake load, a fake live connection and its own queue. */
-const setup = () => {
+const setup = (options: { find?: () => Promise<AnswerRecord | null> } = {}) => {
 	const loads: { resolve: (rows: AnswerRecord[]) => void; reject: (e: unknown) => void }[] = [];
 	const load = vi.fn(
 		() => new Promise<AnswerRecord[]>((resolve, reject) => loads.push({ resolve, reject }))
@@ -59,6 +59,7 @@ const setup = () => {
 	}[] = [];
 	const queue = new AnswerQueue({
 		save: (save) => new Promise((resolve, reject) => saves.push({ save, resolve, reject })),
+		find: options.find,
 		visible: () => true
 	});
 	const clock = { today: DATE };
@@ -274,6 +275,28 @@ describe('LiveAnswers', () => {
 		answers.toggle({ question: Q, answerer: ann, choiceId: 'happy', by: 'board' });
 		expect(answers.current('feelings', 0).has('p:ann')).toBe(false);
 		expect(answers.valueOf('feelings', ann)).toBeNull();
+		answers.stop();
+	});
+
+	it("an offline pad's tap after a correction it didn't hear shows the correction, and saves nothing", async () => {
+		const correction = row({ value: picks('sad'), updated: '2026-11-30 09:00:00.000Z' });
+		let server: AnswerRecord | null = null;
+		const { answers, loads, saves } = setup({ find: async () => server });
+		answers.start();
+		loads[0].resolve([row({ value: picks('calm') })]);
+		await flush();
+		answers.toggle({ question: Q, answerer: ann, choiceId: 'happy', by: 'self' });
+		saves[0].reject(new ClientResponseError({ status: 0 }));
+		await flush();
+		expect(answers.current('feelings', 0).get('p:ann')).toEqual(picks('calm', 'happy'));
+		server = correction; // made on the board while the pad was offline; its live rows missed it
+		answers.toggle({ question: Q, answerer: ann, choiceId: 'tired', by: 'self' });
+		await flush();
+		expect(saves).toHaveLength(1);
+		expect(answers.current('feelings', 0).get('p:ann')).toEqual(picks('sad'));
+		expect(answers.valueOf('feelings', ann)).toEqual(picks('sad'));
+		expect(answers.isPending('feelings', ann)).toBe(false);
+		expect(answers.unsentSince).toBeNull();
 		answers.stop();
 	});
 
