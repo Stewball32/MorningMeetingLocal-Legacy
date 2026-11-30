@@ -1,12 +1,18 @@
-// Add New Guest in a page (jsdom): one page with the name, he / she (optional, no Skip), and a
-// random set of pictures (made the same every run with a seeded `random`), "Other pictures",
-// the picture picked kept, Add, and the problems said inside the popup. The sizes, the keyboard
-// and the real saves are checked in the browsers.
+// Add New Guest in a page (jsdom): one page with Teacher / Student, a teacher's title, the name,
+// He / She (no question, no Skip), and a random set of pictures (made the same every run with a
+// seeded `random`), "Other pictures", the picture picked kept, Add (a People guest, then the
+// check-in, tried again on its own when only that failed), and the problems said inside the
+// popup. The sizes, the keyboard and the real saves are checked in the browsers.
 import { fireEvent, render } from '@testing-library/svelte';
 import { tick } from 'svelte';
 import { describe, expect, it, vi } from 'vitest';
-import type { GuestDaily, IconRecord } from '#lib/pb/types.ts';
-import { guestBoardTiles, type GuestCheckInFields, type GuestTile } from '#lib/slides/people.ts';
+import type { GuestDaily, IconRecord, Person } from '#lib/pb/types.ts';
+import {
+	guestBoardTiles,
+	type GuestTile,
+	type NewGuest as NewGuestInput,
+	type NewGuestOutcome
+} from '#lib/slides/people.ts';
 import NewGuest from './NewGuest.svelte';
 
 // (jsdom has no dev server to hand out the env: the address is never asked for)
@@ -33,33 +39,39 @@ const seeded = (seed: number) => () => {
 interface Options {
 	icons?: Map<string, IconRecord>;
 	tiles?: GuestTile[];
+	people?: Person[];
 	inUse?: Set<string>;
 	name?: string;
-	/** what adding answers (undefined: they are in) */
-	add?: (fields: GuestCheckInFields) => Promise<string | undefined>;
+	/** what adding answers ({}: they are in) */
+	add?: (guest: NewGuestInput, made?: Person) => Promise<NewGuestOutcome>;
 	checkIn?: (tile: GuestTile) => Promise<string | undefined>;
 }
 
 function setup({
 	icons = iconMap(Array.from({ length: 40 }, (_, i) => iconOf(i + 1))),
 	tiles = [],
+	people = [],
 	inUse = new Set<string>(),
 	name = '',
-	add = async () => undefined,
+	add = async () => ({}),
 	checkIn = async () => undefined
 }: Options = {}) {
-	const added: GuestCheckInFields[] = [];
+	const added: NewGuestInput[] = [];
+	/** the person each Add was given (an earlier Add made them) */
+	const madeBefore: (Person | undefined)[] = [];
 	const checkedIn: GuestTile[] = [];
 	const close = vi.fn();
 	const view = render(NewGuest, {
 		icons,
 		tiles,
+		people,
 		inUse,
 		name,
 		random: seeded(42),
-		add: async (fields: GuestCheckInFields) => {
-			added.push(fields);
-			return add(fields);
+		add: async (guest: NewGuestInput, made?: Person) => {
+			added.push(guest);
+			madeBefore.push(made);
+			return add(guest, made);
 		},
 		checkIn: async (tile: GuestTile) => {
 			checkedIn.push(tile);
@@ -79,17 +91,26 @@ function setup({
 		[...dialog().querySelectorAll<HTMLElement>('[data-picture]')].map((b) => b.dataset.picture!);
 	return {
 		added,
+		madeBefore,
 		checkedIn,
 		close,
 		/** the presenter's live maps changed */
 		show: (props: { icons?: Map<string, IconRecord> }) => view.rerender(props),
 		text,
+		dialog,
 		button,
 		buttons,
 		click,
 		shownPictures,
 		nameBox: () => dialog().querySelector<HTMLInputElement>('#new-guest-name')!,
 		pronoun: (value: string) => dialog().querySelector<HTMLElement>(`[data-pronoun="${value}"]`)!,
+		role: (value: string) => dialog().querySelector<HTMLElement>(`[data-role="${value}"]`)!,
+		/** a title chip ('' is "No title"), or null when there are none (a student) */
+		title: (value: string) => dialog().querySelector<HTMLElement>(`[data-title="${value}"]`),
+		pressed: (element: HTMLElement | null) => element?.getAttribute('aria-pressed') === 'true',
+		namesake: () => dialog().querySelector('[data-namesake]')?.textContent?.trim() ?? '',
+		/** what is asked of someone new with an earlier visitor's name */
+		tellApart: () => dialog().querySelector('[data-tell-apart]')?.textContent?.trim() ?? '',
 		picture: (id: string) => dialog().querySelector<HTMLElement>(`[data-picture="${id}"]`)!,
 		/** the preview above Add (from 1024 px stages; a small one has just the picture, beside Add) */
 		preview: () => dialog().querySelector<HTMLElement>('[data-new-guest-preview]')!,
@@ -103,11 +124,25 @@ function setup({
 }
 
 describe('Add New Guest: one page', () => {
-	it('has the name, he / she and the pictures on one page, with no Skip and no steps', () => {
+	it('has Teacher / Student, the titles, the name, he / she and the pictures on one page', () => {
 		const popup = setup();
 		expect(popup.text()).toContain('Add New Guest');
-		expect(popup.text()).toContain('He or she? (optional)');
 		expect(popup.text()).toContain('Pick a picture');
+		// He and She without a question
+		expect(popup.text()).not.toMatch(/He or she\?|\(optional\)/i);
+		const pronouns = popup.pronoun('he').closest('[role="group"]')!;
+		expect(pronouns.getAttribute('aria-label')).toBe('He or she');
+		expect([...pronouns.querySelectorAll('button')].map((b) => b.textContent?.trim())).toEqual([
+			'He',
+			'She'
+		]);
+		// a teacher, with no title, by default
+		expect(popup.pressed(popup.role('teacher'))).toBe(true);
+		expect(popup.pressed(popup.role('student'))).toBe(false);
+		expect(
+			[...popup.dialog().querySelectorAll('[data-titles] button')].map((b) => b.textContent?.trim())
+		).toEqual(['Mr.', 'Mrs.', 'Ms.', 'Miss', 'Dr.', 'No title', 'Other…']);
+		expect(popup.pressed(popup.title(''))).toBe(true);
 		expect(popup.button('Skip')).toBeUndefined();
 		expect(popup.button('Next →')).toBeUndefined();
 		expect(popup.text()).not.toMatch(/Step \d/);
@@ -126,7 +161,7 @@ describe('Add New Guest: one page', () => {
 	});
 
 	it('toggles he and she: tapping the chosen one again unselects it', async () => {
-		const popup = setup({ name: 'Ms. Rivera' });
+		const popup = setup({ name: 'Rivera' });
 		await popup.click(popup.pronoun('she'));
 		expect(popup.pronoun('she').getAttribute('aria-pressed')).toBe('true');
 		expect(popup.pronoun('he').getAttribute('aria-pressed')).toBe('false');
@@ -139,7 +174,9 @@ describe('Add New Guest: one page', () => {
 		await popup.click(popup.picture(first));
 		await popup.click(popup.addButton());
 		await vi.waitFor(() => expect(popup.close).toHaveBeenCalled());
-		expect(popup.added).toEqual([{ name: 'Ms. Rivera', pronoun: '', avatar: first, person: '' }]);
+		expect(popup.added).toEqual([
+			{ name: 'Rivera', role: 'teacher', title: '', pronoun: '', icon: first }
+		]);
 	});
 
 	it('adds the guest with the name, pronoun and picture picked', async () => {
@@ -153,10 +190,125 @@ describe('Add New Guest: one page', () => {
 		await popup.click(popup.addButton());
 		await vi.waitFor(() => expect(popup.close).toHaveBeenCalled());
 		expect(popup.added).toEqual([
-			{ name: 'Aunt Lily', pronoun: 'she', avatar: picture, person: '' }
+			{ name: 'Aunt Lily', role: 'teacher', title: '', pronoun: 'she', icon: picture }
 		]);
 		// (closed with the guest in: the guest screen holds taps for a moment)
 		expect(popup.close).toHaveBeenCalledWith(true);
+	});
+
+	it('adds a teacher with a title: shown with it, saved apart from the name', async () => {
+		const popup = setup();
+		await popup.type('Lopez');
+		await popup.click(popup.title('Mr.')!);
+		expect(popup.pressed(popup.title('Mr.'))).toBe(true);
+		expect(popup.pressed(popup.title(''))).toBe(false);
+		expect(popup.preview().textContent).toContain('Mr. Lopez');
+		expect(popup.addButton().textContent?.trim()).toBe('Add Mr. Lopez');
+		await popup.click(popup.picture(popup.shownPictures()[0]));
+		await popup.click(popup.addButton());
+		await vi.waitFor(() => expect(popup.close).toHaveBeenCalledWith(true));
+		expect(popup.added).toEqual([
+			{
+				name: 'Lopez',
+				role: 'teacher',
+				title: 'Mr.',
+				pronoun: 'he',
+				icon: popup.shownPictures()[0]
+			}
+		]);
+	});
+
+	it('picks He for Mr., and She for Mrs., Ms. and Miss, unless one was tapped by hand', async () => {
+		const popup = setup({ name: 'Lopez' });
+		const chosen = () =>
+			['he', 'she'].filter((value) => popup.pressed(popup.pronoun(value))).join() || 'none';
+		await popup.click(popup.title('Mr.')!);
+		expect(chosen()).toBe('he');
+		for (const title of ['Mrs.', 'Ms.', 'Miss']) {
+			await popup.click(popup.title(title)!);
+			expect(chosen()).toBe('she');
+		}
+		await popup.click(popup.title('Dr.')!);
+		expect(chosen()).toBe('none');
+		await popup.click(popup.title('Mr.')!);
+		await popup.click(popup.title('')!);
+		expect(chosen()).toBe('none');
+		// tapped by hand: a title never changes it
+		await popup.click(popup.pronoun('he'));
+		await popup.click(popup.title('Mrs.')!);
+		expect(chosen()).toBe('he');
+		await popup.click(popup.title('Dr.')!);
+		expect(chosen()).toBe('he');
+		// tapped again: none chosen, and the next title chooses again
+		await popup.click(popup.pronoun('he'));
+		expect(chosen()).toBe('none');
+		await popup.click(popup.title('Miss')!);
+		expect(chosen()).toBe('she');
+	});
+
+	it('takes another title typed with Other…', async () => {
+		const popup = setup({ name: 'Dan' });
+		await popup.click(popup.dialog().querySelector<HTMLElement>('[data-title-other]')!);
+		const box = popup.dialog().querySelector<HTMLInputElement>('[data-title-other-box]')!;
+		expect(box.maxLength).toBe(20);
+		await vi.waitFor(() => expect(document.activeElement).toBe(box));
+		await fireEvent.input(box, { target: { value: '  Officer ' } });
+		await tick();
+		expect(popup.preview().textContent).toContain('Officer Dan');
+		expect(popup.pressed(popup.title(''))).toBe(false);
+		await popup.click(popup.picture(popup.shownPictures()[1]));
+		await popup.click(popup.addButton());
+		await vi.waitFor(() => expect(popup.close).toHaveBeenCalled());
+		expect(popup.added[0]).toMatchObject({ name: 'Dan', role: 'teacher', title: 'Officer' });
+	});
+
+	it('adds a student without a title (it is kept in case Teacher is tapped again)', async () => {
+		const popup = setup({ name: 'Maya' });
+		await popup.click(popup.title('Ms.')!);
+		await popup.click(popup.role('student'));
+		expect(popup.pressed(popup.role('student'))).toBe(true);
+		expect(popup.title('Ms.')).toBeNull();
+		expect(popup.preview().textContent).toContain('Maya');
+		expect(popup.preview().textContent).not.toContain('Ms.');
+		await popup.click(popup.role('teacher'));
+		expect(popup.pressed(popup.title('Ms.'))).toBe(true);
+		await popup.click(popup.role('student'));
+		await popup.click(popup.picture(popup.shownPictures()[0]));
+		await popup.click(popup.addButton());
+		await vi.waitFor(() => expect(popup.close).toHaveBeenCalled());
+		// (Ms. chose She; that stays)
+		expect(popup.added).toEqual([
+			{ name: 'Maya', role: 'student', title: '', pronoun: 'she', icon: popup.shownPictures()[0] }
+		]);
+	});
+
+	it('only checks in the person made before when their check-in failed, and says so', async () => {
+		const made = { id: 'p2lopezxxxxxxxx', name: 'Lopez', title: 'Mr.' } as Person;
+		const answers: NewGuestOutcome[] = [
+			{
+				problem:
+					"Mr. Lopez is on the People page now, but isn't checked in: can't reach PocketBase. Tap “Try again” in a moment.",
+				made
+			},
+			{}
+		];
+		const popup = setup({ name: 'Lopez', add: async () => answers.shift()! });
+		await popup.click(popup.title('Mr.')!);
+		await popup.click(popup.picture(popup.shownPictures()[0]));
+		await popup.click(popup.addButton());
+		await vi.waitFor(() => expect(popup.problem()).toContain('is on the People page now'));
+		expect(popup.close).not.toHaveBeenCalled();
+		expect(popup.addButton().textContent?.trim()).toBe('Try again');
+		// nothing can change now: they are on the People page as they are
+		expect(popup.role('student').hasAttribute('disabled')).toBe(true);
+		expect(popup.title('Mrs.')!.hasAttribute('disabled')).toBe(true);
+		expect(popup.pronoun('she').hasAttribute('disabled')).toBe(true);
+		expect(popup.nameBox().readOnly).toBe(true);
+		await popup.click(popup.addButton());
+		await vi.waitFor(() => expect(popup.close).toHaveBeenCalledWith(true));
+		expect(popup.added).toHaveLength(2);
+		expect(popup.added[1]).toEqual(popup.added[0]);
+		expect(popup.madeBefore).toEqual([undefined, made]);
 	});
 
 	it('says what is missing: a name, then a picture', async () => {
@@ -175,10 +327,10 @@ describe('Add New Guest: one page', () => {
 	});
 
 	it('saves once on a double tap, and says inside the popup what went wrong', async () => {
-		let answer: (value: string | undefined) => void = () => {};
+		let answer: (value: string) => void = () => {};
 		const popup = setup({
 			name: 'Mom',
-			add: () => new Promise((done) => (answer = done))
+			add: () => new Promise((done) => (answer = (problem) => done({ problem })))
 		});
 		await popup.click(popup.picture(popup.shownPictures()[0]));
 		await fireEvent.click(popup.addButton());
@@ -197,10 +349,10 @@ describe('Add New Guest: one page', () => {
 	});
 
 	it("doesn't close on Escape while Add saves (like Cancel), so what went wrong is said", async () => {
-		let answer: (value: string | undefined) => void = () => {};
+		let answer: (value: string) => void = () => {};
 		const popup = setup({
 			name: 'Uncle Bob',
-			add: () => new Promise((done) => (answer = done))
+			add: () => new Promise((done) => (answer = (problem) => done({ problem })))
 		});
 		await popup.click(popup.picture(popup.shownPictures()[0]));
 		await popup.click(popup.addButton());
@@ -244,7 +396,7 @@ describe('Add New Guest: the pictures', () => {
 		expect(popup.shownPictures()).toContain(picked);
 		expect(popup.preview().textContent).toContain('Uncle Bob');
 		await popup.click(popup.addButton());
-		await vi.waitFor(() => expect(popup.added[0]?.avatar).toBe(picked));
+		await vi.waitFor(() => expect(popup.added[0]?.icon).toBe(picked));
 	});
 
 	it('shows all of fewer than 25 pictures, with nothing else to deal', () => {
@@ -293,7 +445,9 @@ describe('Add New Guest: the pictures', () => {
 		expect(popup.preview().querySelector('img')?.getAttribute('src')).toBe('/defaults/avatar.png');
 		await popup.click(popup.addButton());
 		await vi.waitFor(() => expect(popup.close).toHaveBeenCalled());
-		expect(popup.added).toEqual([{ name: 'Pat', pronoun: '', avatar: '', person: '' }]);
+		expect(popup.added).toEqual([
+			{ name: 'Pat', role: 'teacher', title: '', pronoun: '', icon: '' }
+		]);
 	});
 });
 
@@ -332,6 +486,73 @@ describe('Add New Guest: a name the guest screen has', () => {
 		expect(popup.added).toEqual([]);
 	});
 
+	it('finds the regular guest by the name with the title picked, any case and accents', async () => {
+		const popup = setup({ tiles: tilesWith(), name: 'dàn' });
+		// without the title: someone else may have the name, so it is only said (with a check-in)
+		expect(popup.namesake()).toBe(
+			'Officer Dan is a regular guest already. If this is someone else, you can still add them.'
+		);
+		expect(popup.button('Check in Officer Dan')).toBeDefined();
+		await popup.click(popup.dialog().querySelector<HTMLElement>('[data-title-other]')!);
+		await fireEvent.input(popup.dialog().querySelector('[data-title-other-box]')!, {
+			target: { value: 'OFFICER' }
+		});
+		await tick();
+		expect(popup.text()).toContain('Officer Dan is one of the regular guests already');
+		expect(popup.button('Check in Officer Dan')).toBeDefined();
+		// another title: someone else
+		await popup.click(popup.title('Mr.')!);
+		expect(popup.text()).not.toContain('one of the regular guests');
+		expect(popup.namesake()).toContain('Officer Dan is a regular guest already.');
+	});
+
+	it('checks in the regular guest whose name was typed without the title, if asked', async () => {
+		const popup = setup({ tiles: tilesWith(), name: 'Dan' });
+		await popup.click(popup.button('Check in Officer Dan'));
+		await vi.waitFor(() => expect(popup.close).toHaveBeenCalledWith(true));
+		expect(popup.checkedIn.map((tile) => tile.key)).toEqual(['person:p1danxxxxxxxxxx']);
+		expect(popup.added).toEqual([]);
+	});
+
+	it('only says so when the regular guest whose name was typed is here already', () => {
+		const tiles = tilesWith([
+			{ ...visit('t1', 'Officer Dan', '', '2026-11-24'), person: 'p1danxxxxxxxxxx' } as GuestDaily
+		]);
+		const again = setup({ tiles, name: 'Dan' });
+		expect(again.namesake()).toBe(
+			'Officer Dan (a regular guest) is here today. If this is someone else, you can still add them.'
+		);
+		expect(again.dialog().querySelector('[data-namesake-check-in]')).toBeNull();
+	});
+
+	it('says when a student or teacher has the name, and adds the guest all the same', async () => {
+		const person = (id: string, name: string, extra: Partial<Person>) =>
+			({ id, collectionName: 'people', name, active: true, is_guest: false, ...extra }) as Person;
+		const people = [
+			person('s1', 'Maya', { role: 'student' }),
+			person('t1', 'Smith', { role: 'teacher', title: 'Mrs.' }),
+			person('t2', 'Gone', { role: 'teacher', active: false })
+		];
+		const popup = setup({ people, name: 'maya' });
+		await popup.click(popup.role('student'));
+		expect(popup.namesake()).toBe(
+			'Maya is on the student page already. If this is someone else, you can still add them.'
+		);
+		await popup.type('Smith');
+		await popup.click(popup.role('teacher'));
+		expect(popup.namesake()).toBe(
+			'Mrs. Smith is on the teacher page already. If this is someone else, you can still add them.'
+		);
+		await popup.type('Gone');
+		expect(popup.namesake()).toBe('');
+		await popup.type('Smith');
+		await popup.click(popup.title('Mr.')!);
+		await popup.click(popup.picture(popup.shownPictures()[0]));
+		await popup.click(popup.addButton());
+		await vi.waitFor(() => expect(popup.close).toHaveBeenCalledWith(true));
+		expect(popup.added[0]).toMatchObject({ name: 'Smith', title: 'Mr.' });
+	});
+
 	it('asks about an earlier visitor: the same person is checked in with their picture', async () => {
 		const popup = setup({ tiles: tilesWith(), name: 'Grandpa Joe' });
 		expect(popup.text()).toContain('Grandpa Joe has been here before. Is it the same person?');
@@ -349,7 +570,7 @@ describe('Add New Guest: a name the guest screen has', () => {
 		});
 	});
 
-	it('adds someone new with that name, but not with the same picture', async () => {
+	it('adds someone new only once the name is a little different (the visitor stays on the board)', async () => {
 		// (ten pictures: all of them are shown, his too)
 		const ten = iconMap(Array.from({ length: 10 }, (_, i) => iconOf(i + 1)));
 		const popup = setup({ icons: ten, tiles: tilesWith(), name: 'Grandpa Joe' });
@@ -357,17 +578,59 @@ describe('Add New Guest: a name the guest screen has', () => {
 		expect(popup.preview()).toBeNull();
 		await popup.click(popup.button('No, someone new'));
 		expect(popup.text()).not.toContain('Is it the same person?');
-		expect(popup.preview().textContent).toContain('Grandpa Joe');
-		await popup.click(popup.picture(cat));
-		expect(popup.problem()).toBe(
-			'The other Grandpa Joe has this picture. Please pick a different one, so the two can be told apart.'
-		);
-		expect(popup.picture(cat).getAttribute('aria-pressed')).toBe('false');
+		const note =
+			'So the two can be told apart, please add a title, or something to the name (like “Grandpa Joe B.”).';
+		expect(popup.tellApart()).toBe(note);
+		// the name box gets the keyboard, after the name
+		await vi.waitFor(() => expect(document.activeElement).toBe(popup.nameBox()));
+		expect(popup.nameBox().selectionStart).toBe('Grandpa Joe'.length);
 		const other = popup.shownPictures().find((id) => id !== cat)!;
 		await popup.click(popup.picture(other));
 		await popup.click(popup.addButton());
+		expect(popup.problem()).toBe(
+			'Please change the name a little first, so the two can be told apart.'
+		);
+		expect(popup.added).toEqual([]);
+		// typing on (still the same name) doesn't ask again
+		await popup.type('grandpa joe ');
+		expect(popup.text()).not.toContain('Is it the same person?');
+		expect(popup.tellApart()).toBe(note);
+		expect(popup.problem()).toBe('');
+		// a student has no title
+		await popup.click(popup.role('student'));
+		expect(popup.tellApart()).toBe(
+			'So the two can be told apart, please add something to the name (like “Grandpa Joe B.”).'
+		);
+		await popup.click(popup.role('teacher'));
+		await popup.type('Grandpa Joe B.');
+		expect(popup.tellApart()).toBe('');
+		expect(popup.text()).not.toContain('Is it the same person?');
+		expect(popup.preview().textContent).toContain('Grandpa Joe B.');
+		await popup.click(popup.addButton());
 		await vi.waitFor(() => expect(popup.close).toHaveBeenCalled());
-		expect(popup.added).toEqual([{ name: 'Grandpa Joe', pronoun: '', avatar: other, person: '' }]);
+		expect(popup.added).toEqual([
+			{ name: 'Grandpa Joe B.', role: 'teacher', title: '', pronoun: '', icon: other }
+		]);
+		expect(popup.checkedIn).toEqual([]);
+	});
+
+	it('takes a title as different enough, even with the picture the visitor had', async () => {
+		const ten = iconMap(Array.from({ length: 10 }, (_, i) => iconOf(i + 1)));
+		const popup = setup({ icons: ten, tiles: tilesWith(), name: 'Grandpa Joe' });
+		await popup.click(popup.button('No, someone new'));
+		// back to the visitor's name: still someone new (no question again)
+		await popup.click(popup.title('Mr.')!);
+		expect(popup.tellApart()).toBe('');
+		await popup.click(popup.picture(cat));
+		await popup.click(popup.title('')!);
+		expect(popup.tellApart()).not.toBe('');
+		expect(popup.text()).not.toContain('Is it the same person?');
+		await popup.click(popup.title('Mr.')!);
+		await popup.click(popup.addButton());
+		await vi.waitFor(() => expect(popup.close).toHaveBeenCalled());
+		expect(popup.added).toEqual([
+			{ name: 'Grandpa Joe', role: 'teacher', title: 'Mr.', pronoun: 'he', icon: cat }
+		]);
 	});
 
 	it('asks whether it is someone else when the earlier visitor is here today', async () => {
@@ -383,12 +646,15 @@ describe('Add New Guest: a name the guest screen has', () => {
 		);
 		expect(popup.added).toEqual([]);
 		await popup.click(popup.button('Yes, someone else'));
-		// the question is gone, and so is what Add said about it
+		// the question is gone, and so is what Add said about it: the name needs to be different
 		expect(popup.text()).not.toContain('Is this someone else');
 		expect(popup.problem()).toBeFalsy();
+		expect(popup.tellApart()).toContain('So the two can be told apart');
+		await popup.type('Grandpa Joe 2');
 		await popup.click(popup.addButton());
 		await vi.waitFor(() => expect(popup.close).toHaveBeenCalled());
 		expect(popup.added).toHaveLength(1);
+		expect(popup.added[0].name).toBe('Grandpa Joe 2');
 		expect(popup.checkedIn).toEqual([]);
 	});
 });

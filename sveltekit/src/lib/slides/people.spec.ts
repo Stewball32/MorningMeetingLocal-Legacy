@@ -29,11 +29,22 @@ import {
 	isPerson,
 	lastIconOf,
 	localDayOf,
+	namesakeNote,
+	newGuestCheckInProblem,
+	newGuestError,
+	newGuestPersonFields,
 	newGuestPictures,
+	newGuestShownName,
+	newGuestTitle,
+	newPersonTile,
 	olderTwin,
+	pronounForTitle,
+	tapPronoun,
+	titlePronoun,
 	rememberArrivals,
 	rememberGuests,
 	samePictureProblem,
+	tellApartNote,
 	searchGuests,
 	searchKey,
 	shuffled,
@@ -1287,19 +1298,41 @@ describe('checkNewGuestName', () => {
 		expect(checkNewGuestName('🦊'.repeat(GUEST_NAME_MAX), tiles()).ok).toBe(true);
 	});
 
-	it('saves the name without extra spaces', () => {
-		expect(checkNewGuestName('  Aunt   May ', tiles())).toEqual({ ok: true, name: 'Aunt May' });
+	it('saves the name without extra spaces, and says how it is shown (with the title)', () => {
+		expect(checkNewGuestName('  Aunt   May ', tiles())).toEqual({
+			ok: true,
+			name: 'Aunt May',
+			shownAs: 'Aunt May'
+		});
+		expect(checkNewGuestName(' Lopez ', tiles(), { title: ' Mr. ' })).toEqual({
+			ok: true,
+			name: 'Lopez',
+			shownAs: 'Mr. Lopez'
+		});
 		expect(cleanGuestName('\tAunt \n May ')).toBe('Aunt May');
 	});
 
-	it("points to a regular guest's picture instead (any case, with or without the title)", () => {
-		for (const typed of ['Officer Dan', 'officer dan', ' DAN ']) {
-			const check = checkNewGuestName(typed, tiles());
+	it("points to a regular guest's picture instead: the same name with the title, any case and accents", () => {
+		for (const [typed, title] of [
+			['Officer Dan', ''],
+			['officer dan', ''],
+			['Dan', 'Officer'],
+			[' DÁN ', 'officer']
+		]) {
+			const check = checkNewGuestName(typed, tiles(), { title });
 			expect(check).toEqual({
 				ok: false,
 				problem:
 					"Officer Dan is one of the regular guests already, so there's no need to add them.",
 				tile: expect.objectContaining({ key: 'person:ofc' })
+			});
+		}
+		// the name without the title, or with another one: someone else (said, but allowed)
+		for (const title of ['', 'Mr.']) {
+			const check = checkNewGuestName('Dan', tiles(), { title });
+			expect(check).toMatchObject({
+				ok: true,
+				namesake: { person: officer, tile: expect.objectContaining({ key: 'person:ofc' }) }
 			});
 		}
 		const checkedIn = tiles([guest('t1', 'Grandma', { person: 'gma' })]);
@@ -1315,8 +1348,34 @@ describe('checkNewGuestName', () => {
 		expect(check).toEqual({
 			ok: true,
 			name: 'mom',
+			shownAs: 'mom',
 			visitor: expect.objectContaining({ key: 'visitor:mom' })
 		});
+		// (with the title it is the name of the visitor, too: "Coach Mom" isn't "Mom")
+		expect(checkNewGuestName('mom', tiles(), { title: 'Coach' })).toEqual({
+			ok: true,
+			name: 'mom',
+			shownAs: 'Coach mom'
+		});
+	});
+
+	it('says when an active student or teacher has the name (with or without the title)', () => {
+		const people = [...everyone, person('sm', 'Smith', { role: 'teacher', title: 'Mrs.' })];
+		const namesakeOf = (typed: string, title = '') => {
+			const check = checkNewGuestName(typed, tiles(), { title, people });
+			return check.ok ? check.namesake?.person.id : 'not ok';
+		};
+		expect(namesakeOf('amy')).toBe('amy');
+		expect(namesakeOf('Ámy')).toBe('amy');
+		expect(namesakeOf('Lee', 'Ms.')).toBe('lee');
+		expect(namesakeOf('Lee')).toBe('lee');
+		expect(namesakeOf('Ms. Lee')).toBe('lee');
+		expect(namesakeOf('Smith', 'Mr.')).toBe('sm');
+		// not someone inactive, or a guest (a regular guest's name is checked on the board's tiles)
+		expect(namesakeOf('Olive')).toBeUndefined();
+		expect(namesakeOf('Otto')).toBeUndefined();
+		expect(namesakeOf('Gus')).toBeUndefined();
+		expect(namesakeOf('Zed')).toBeUndefined();
 	});
 
 	it("points to a guest with that name who isn't here yet, if there is one", () => {
@@ -1376,6 +1435,187 @@ describe('samePictureProblem', () => {
 		expect(samePictureProblem('Mom', 'cat', tiles)).toBeUndefined();
 		expect(samePictureProblem('Abuela', '', tiles)).toBeUndefined();
 		expect(samePictureProblem('Aunt May', 'cat', tiles)).toBeUndefined();
+	});
+});
+
+describe('Add New Guest: a regular guest on the People page', () => {
+	it('knows which titles go with He and She (any case, with or without the dot)', () => {
+		expect(titlePronoun('Mr.')).toBe('he');
+		expect(titlePronoun(' mr ')).toBe('he');
+		for (const title of ['Mrs.', 'Ms.', 'Miss', 'MS', 'miss.'])
+			expect(titlePronoun(title)).toBe('she');
+		for (const title of ['', 'Dr.', 'Coach', 'Officer', 'Mister'])
+			expect(titlePronoun(title)).toBe('');
+	});
+
+	it('lets a title choose He or She until one is tapped by hand', () => {
+		const none = { pronoun: '', byHand: false } as const;
+		expect(pronounForTitle(none, 'Mr.')).toEqual({ pronoun: 'he', byHand: false });
+		expect(pronounForTitle({ pronoun: 'he', byHand: false }, 'Mrs.')).toEqual({
+			pronoun: 'she',
+			byHand: false
+		});
+		expect(pronounForTitle({ pronoun: 'she', byHand: false }, 'Dr.')).toEqual(none);
+		// tapped by hand: a title never changes it
+		const he = tapPronoun(none, 'he');
+		expect(he).toEqual({ pronoun: 'he', byHand: true });
+		expect(pronounForTitle(he, 'Mrs.')).toBe(he);
+		expect(pronounForTitle(he, '')).toBe(he);
+		expect(tapPronoun(he, 'she')).toEqual({ pronoun: 'she', byHand: true });
+		// the one chosen tapped again: none (and the next title may choose)
+		expect(tapPronoun(he, 'he')).toEqual(none);
+		expect(tapPronoun({ pronoun: 'she', byHand: false }, 'she')).toEqual(none);
+	});
+
+	it('saves a title for a teacher only, and shows the name with it', () => {
+		expect(newGuestTitle({ role: 'teacher', title: ' Mr. ' })).toBe('Mr.');
+		expect(newGuestTitle({ role: 'student', title: 'Mr.' })).toBe('');
+		expect(newGuestShownName({ name: ' Lopez ', role: 'teacher', title: 'Mr.' })).toBe('Mr. Lopez');
+		expect(newGuestShownName({ name: 'Lopez', role: 'teacher', title: '' })).toBe('Lopez');
+		expect(newGuestShownName({ name: 'Maya', role: 'student', title: 'Ms.' })).toBe('Maya');
+	});
+
+	it('makes an active regular guest with the role, title and pronoun', () => {
+		expect(
+			newGuestPersonFields({
+				name: '  Lopez ',
+				role: 'teacher',
+				title: 'Mr.',
+				pronoun: 'he',
+				icon: 'cat'
+			})
+		).toEqual({
+			name: 'Lopez',
+			role: 'teacher',
+			title: 'Mr.',
+			pronoun: 'he',
+			video_id: '',
+			video_start: 0,
+			video_end: 0,
+			birthday: '',
+			is_guest: true,
+			active: true
+		});
+		expect(
+			newGuestPersonFields({ name: 'Maya', role: 'student', title: 'Ms.', pronoun: '', icon: '' })
+		).toMatchObject({ role: 'student', title: '', pronoun: '', is_guest: true, active: true });
+	});
+
+	it('checks the new person in like a regular guest, with the icon when the picture was refused', () => {
+		const icons = new Map([['cat', icon('cat')]]);
+		const lopez = person('lpz', 'Lopez', {
+			role: 'teacher',
+			title: 'Mr.',
+			pronoun: 'he',
+			is_guest: true,
+			avatar: 'cat_x1.png'
+		});
+		expect(newPersonTile(lopez, 'cat', icons)).toEqual({
+			key: 'person:lpz',
+			kind: 'regular',
+			label: 'Mr. Lopez',
+			picture: full('pbc_1795321340', 'lpz', 'cat_x1.png'),
+			person: lopez,
+			fields: { name: 'Mr. Lopez', pronoun: 'he', avatar: '', person: 'lpz' },
+			lastSeen: ''
+		});
+		const refused = { ...lopez, avatar: '' };
+		expect(newPersonTile(refused, 'cat', icons)).toMatchObject({
+			picture: full('pbc_icons', 'cat', 'cat.png'),
+			fields: { name: 'Mr. Lopez', pronoun: 'he', avatar: 'cat', person: 'lpz' }
+		});
+		// (an icon gone meanwhile: the plain picture)
+		expect(newPersonTile(refused, 'dog', icons)).toMatchObject({
+			picture: DEFAULT_AVATAR,
+			fields: { avatar: '' }
+		});
+		// the same key as the board's tile for them, so it stays put when they come in
+		const board = guestBoardTiles({
+			guestPeople: [lopez],
+			history: [],
+			today: [],
+			peopleById: new Map([['lpz', lopez]]),
+			icons
+		});
+		expect(board[0].key).toBe(newPersonTile(lopez, 'cat', icons).key);
+	});
+
+	it('says what went wrong, and whether to try the check-in again', () => {
+		const offline = new ClientResponseError({ url: 'x', status: 0, isAbort: false });
+		const refused = (data: Record<string, { code: string; message: string }>) =>
+			new Error('Error creating guest daily', {
+				cause: new ClientResponseError({
+					url: 'http://pb/api/collections/guest_dailies/records',
+					status: 400,
+					data: { data, message: 'Failed to create record.', status: 400 }
+				})
+			});
+		expect(newGuestError('Mr. Lopez', offline)).toBe(
+			"Can't reach PocketBase, so Mr. Lopez wasn't added. Please try again in a moment."
+		);
+		expect(newGuestError('Mr. Lopez', new Error('?'))).toBe(
+			"Couldn't add Mr. Lopez. Please try again."
+		);
+		expect(newGuestCheckInProblem('Mr. Lopez', offline)).toEqual({
+			done: false,
+			gone: false,
+			problem:
+				"Mr. Lopez is on the People page now, but isn't checked in: can't reach PocketBase. Tap “Try again” in a moment."
+		});
+		expect(newGuestCheckInProblem('Mr. Lopez', new Error('?'))).toEqual({
+			done: false,
+			gone: false,
+			problem:
+				"Mr. Lopez is on the People page now, but couldn't be checked in. Tap “Try again” to check them in."
+		});
+		// checked in already (another screen tapped them): done
+		const notUnique = { code: 'validation_not_unique', message: 'Value must be unique.' };
+		expect(newGuestCheckInProblem('Mr. Lopez', refused({ person: notUnique }))).toEqual({
+			done: true
+		});
+		// deleted on the People page meanwhile: Add makes them again
+		const missing = { code: 'validation_missing_rel_records', message: 'Missing.' };
+		expect(newGuestCheckInProblem('Mr. Lopez', refused({ person: missing }))).toEqual({
+			done: false,
+			gone: true,
+			problem: 'Mr. Lopez was just deleted on the People page. Tap Add to add them again.'
+		});
+	});
+
+	it('says plainly who else has the name', () => {
+		const smith = person('sm', 'Smith', { role: 'teacher', title: 'Mrs.' });
+		expect(namesakeNote({ person: smith })).toBe(
+			'Mrs. Smith is on the teacher page already. If this is someone else, you can still add them.'
+		);
+		expect(namesakeNote({ person: amy })).toBe(
+			'Amy is on the student page already. If this is someone else, you can still add them.'
+		);
+		const [tile] = guestBoardTiles({
+			guestPeople: [grandma],
+			history: [],
+			today: [],
+			peopleById: new Map(),
+			icons: new Map()
+		});
+		expect(namesakeNote({ person: grandma, tile })).toBe(
+			'Grandma is a regular guest already. If this is someone else, you can still add them.'
+		);
+		expect(
+			namesakeNote({ person: grandma, tile: { ...tile, checkIn: guest('t', 'Grandma') } })
+		).toBe(
+			'Grandma (a regular guest) is here today. If this is someone else, you can still add them.'
+		);
+	});
+});
+
+describe('tellApartNote', () => {
+	it("asks someone new with an earlier visitor's name for a title (a teacher) or more name", () => {
+		expect(tellApartNote(' Banjo  Bill ', 'teacher')).toBe(
+			'So the two can be told apart, please add a title, or something to the name (like “Banjo Bill B.”).'
+		);
+		expect(tellApartNote('Mom', 'student')).toBe(
+			'So the two can be told apart, please add something to the name (like “Mom B.”).'
+		);
 	});
 });
 

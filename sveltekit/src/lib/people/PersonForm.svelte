@@ -178,7 +178,7 @@
 		{
 			teachers: 'on the teacher attendance page',
 			students: 'on the student attendance page',
-			guests: 'only on the guest screen (the first screen of the meeting)',
+			guests: 'only on the guest screen (after the teachers)',
 			inactive: ''
 		}[groupOf(values)]
 	);

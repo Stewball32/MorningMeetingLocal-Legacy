@@ -40,6 +40,17 @@ vi.mock('#lib/pb/index.ts', () => ({
 		new Promise((answer, fail) => saves.push({ fields, answer, fail })),
 	deleteGuestDaily: async () => true
 }));
+// Add New Guest's new people: each waits until the test answers it
+const made: {
+	fields: Record<string, unknown>;
+	picture: string;
+	answer: (person: Person) => void;
+	fail: (error: unknown) => void;
+}[] = [];
+vi.mock('#lib/pb/people.ts', () => ({
+	createPersonWithPicture: (fields: Record<string, unknown>, picture: string) =>
+		new Promise((answer, fail) => made.push({ fields, picture, answer, fail }))
+}));
 
 const GuestBoard = (await import('./GuestBoard.svelte')).default;
 
@@ -86,6 +97,7 @@ const visit = (name: string, date: string): GuestDaily =>
 
 afterEach(() => {
 	saves.length = 0;
+	made.length = 0;
 	history.length = 0;
 	historyWait = undefined;
 	saveStatus.message = '';
@@ -105,6 +117,7 @@ function setup(
 		guestDailies?: GuestDaily[];
 		follow?: boolean;
 		date?: string;
+		icons?: Map<string, IconRecord>;
 	} = {}
 ) {
 	const { guestDailies = [], follow = false } = options;
@@ -119,7 +132,7 @@ function setup(
 		guestPeople: [dan],
 		peopleById: new Map([[dan.id, dan]]),
 		guestDailies,
-		guestAvatarMap: new Map<string, IconRecord>(),
+		guestAvatarMap: options.icons ?? new Map<string, IconRecord>(),
 		hasGuests,
 		answer: (value: boolean | undefined) => {
 			answers.push(value);
@@ -169,9 +182,13 @@ function setup(
 		openNewGuest: async () => click(button('Add New Guest')),
 		dialogOpen: () => !!document.querySelector('[data-new-guest]'),
 		/** what the presenter has: today's check-ins (realtime) and the saved answer */
-		show: (props: { guestDailies?: GuestDaily[]; hasGuests?: boolean | undefined }) =>
-			view.rerender(props),
-		/** the screen goes (→ to the students) */
+		show: (props: {
+			guestDailies?: GuestDaily[];
+			hasGuests?: boolean | undefined;
+			guestPeople?: Person[];
+			peopleById?: Map<string, Person>;
+		}) => view.rerender(props),
+		/** the screen goes (← or → to another one) */
 		unmount: () => view.unmount()
 	};
 }
@@ -668,5 +685,159 @@ describe('a tap on what just came up under the finger (the second tap of a doubl
 		expect(screen.dialogOpen()).toBe(false);
 		await screen.tap();
 		expect(saves).toHaveLength(2);
+	});
+});
+
+describe('Add New Guest: a regular guest on the People page, checked in', () => {
+	const cat = {
+		id: 'icncatxxxxxxxxx',
+		collectionId: 'pbc_icons',
+		collectionName: 'icons',
+		name: 'Cat',
+		image: 'cat_a1.png',
+		for_guests: true,
+		for_calendar: false
+	} as IconRecord;
+	const icons = new Map([[cat.id, cat]]);
+	const lopezOf = (extra: Partial<Person> = {}): Person =>
+		({
+			id: 'p2lopezxxxxxxxx',
+			collectionId: 'pbc_1795321340',
+			collectionName: 'people',
+			created: `2026-11-30 16:00:00.000Z`,
+			name: 'Lopez',
+			title: 'Mr.',
+			role: 'teacher',
+			pronoun: 'he',
+			is_guest: true,
+			active: true,
+			avatar: 'cat_a1_x2.png',
+			...extra
+		}) as Person;
+
+	/** opens Add New Guest, fills in Mr. Lopez with the cat, and taps Add */
+	const addLopez = async (screen: ReturnType<typeof setup>) => {
+		await screen.ready();
+		await screen.openNewGuest();
+		await fireEvent.input(document.querySelector('#new-guest-name')!, {
+			target: { value: 'Lopez' }
+		});
+		await screen.click(document.querySelector<HTMLElement>('[data-title="Mr."]')!);
+		await screen.click(document.querySelector<HTMLElement>(`[data-picture="${cat.id}"]`)!);
+		await screen.click(document.querySelector<HTMLElement>('[data-new-guest-add]')!);
+		await vi.waitFor(() => expect(made).toHaveLength(1));
+	};
+	const problem = () =>
+		document.querySelector('[data-new-guest-problem]')?.textContent?.trim() ?? '';
+
+	it('adds them to the People page with the picture, then checks them in at the front', async () => {
+		// (a full board: a guest checked in who isn't on it comes to the front)
+		for (let i = 1; i <= 9; i++) history.push(visit(`Visitor 0${i}`, `2026-11-${10 + i}`));
+		const screen = setup({ icons });
+		await addLopez(screen);
+		expect(made[0].fields).toEqual({
+			name: 'Lopez',
+			role: 'teacher',
+			title: 'Mr.',
+			pronoun: 'he',
+			video_id: '',
+			video_start: 0,
+			video_end: 0,
+			birthday: '',
+			is_guest: true,
+			active: true
+		});
+		expect(made[0].picture).toBe('http://pb/api/files/pbc_icons/icncatxxxxxxxxx/cat_a1.png');
+		expect(saves).toHaveLength(0);
+		const lopez = lopezOf();
+		made[0].answer(lopez);
+		// then the check-in, like a tap on a regular guest (their own picture: no icon)
+		await vi.waitFor(() => expect(saves).toHaveLength(1));
+		// (for the presenter's day, or the real one if it changed while the popup was open)
+		expect(saves[0].fields).toEqual({
+			name: 'Mr. Lopez',
+			pronoun: 'he',
+			avatar: '',
+			person: lopez.id,
+			date: expect.stringMatching(/^\d{4}-\d{2}-\d{2}$/)
+		});
+		const record = checkInOf(saves[0].fields);
+		saves[0].answer(record);
+		await vi.waitFor(() => expect(screen.dialogOpen()).toBe(false));
+		expect(screen.answers).toEqual([]); // (Yes already)
+		// the realtime updates: the person, then the check-in
+		await screen.show({
+			guestPeople: [dan, lopez],
+			peopleById: new Map([
+				[dan.id, dan],
+				[lopez.id, lopez]
+			])
+		});
+		// (here at once, and at the front, before their check-in comes back)
+		expect(screen.labels()[0]).toBe('Mr. Lopez');
+		expect(screen.state('Mr. Lopez')).toEqual({ here: true, busy: false });
+		await screen.show({ guestDailies: [record] });
+		expect(screen.labels()).toHaveLength(8);
+		expect(screen.labels()[0]).toBe('Mr. Lopez');
+		expect(screen.state('Mr. Lopez')).toEqual({ here: true, busy: false });
+		expect(screen.tile('Mr. Lopez').querySelector('img')?.getAttribute('src')).toBe(
+			'http://pb/api/files/pbc_1795321340/p2lopezxxxxxxxx/cat_a1_x2.png'
+		);
+	});
+
+	it('checks them in with the icon when PocketBase refused the picture', async () => {
+		const screen = setup({ icons });
+		await addLopez(screen);
+		made[0].answer(lopezOf({ avatar: '' }));
+		await vi.waitFor(() => expect(saves).toHaveLength(1));
+		expect(saves[0].fields).toMatchObject({ person: 'p2lopezxxxxxxxx', avatar: cat.id });
+	});
+
+	it('says so when they are on the People page but not checked in, and only tries the check-in again', async () => {
+		const screen = setup({ icons });
+		await addLopez(screen);
+		const lopez = lopezOf();
+		made[0].answer(lopez);
+		await vi.waitFor(() => expect(saves).toHaveLength(1));
+		saves[0].fail(
+			new Error('Error creating guest daily', {
+				cause: new ClientResponseError({ url: 'x', status: 0, isAbort: false })
+			})
+		);
+		await vi.waitFor(() =>
+			expect(problem()).toBe(
+				"Mr. Lopez is on the People page now, but isn't checked in: can't reach PocketBase. Tap “Try again” in a moment."
+			)
+		);
+		expect(screen.dialogOpen()).toBe(true);
+		// (the person comes in live meanwhile: it isn't taken for a regular guest with that name)
+		await screen.show({
+			guestPeople: [dan, lopez],
+			peopleById: new Map([
+				[dan.id, dan],
+				[lopez.id, lopez]
+			])
+		});
+		expect(document.querySelector('[data-name-question]')).toBeNull();
+		await screen.click(document.querySelector<HTMLElement>('[data-new-guest-add]')!);
+		await vi.waitFor(() => expect(saves).toHaveLength(2));
+		expect(made).toHaveLength(1);
+		expect(saves[1].fields).toMatchObject({ person: lopez.id, name: 'Mr. Lopez' });
+		saves[1].answer(checkInOf(saves[1].fields));
+		await vi.waitFor(() => expect(screen.dialogOpen()).toBe(false));
+	});
+
+	it("says so when they couldn't be added, and adds them on the next Add", async () => {
+		const screen = setup({ icons });
+		await addLopez(screen);
+		made[0].fail(new ClientResponseError({ url: 'x', status: 0, isAbort: false }));
+		await vi.waitFor(() =>
+			expect(problem()).toBe(
+				"Can't reach PocketBase, so Mr. Lopez wasn't added. Please try again in a moment."
+			)
+		);
+		expect(saves).toHaveLength(0);
+		await screen.click(document.querySelector<HTMLElement>('[data-new-guest-add]')!);
+		await vi.waitFor(() => expect(made).toHaveLength(2));
 	});
 });

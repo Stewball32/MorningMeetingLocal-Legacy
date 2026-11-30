@@ -48,7 +48,7 @@ export const USES = [
 		label: 'Guests',
 		group: 'For guests',
 		description:
-			'Offered to one-off guests when they check in ("Add New Guest" on the guest screen). Guests need a picture.',
+			'Offered to new guests ("Add New Guest" on the guest screen, which gives the guest a copy of the picture). Guests need a picture.',
 		help: 'Offered to guests when they check in. Needs a picture.',
 		addLabel: 'Add guest icon',
 		usedBy: {

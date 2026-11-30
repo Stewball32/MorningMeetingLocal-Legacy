@@ -1,10 +1,10 @@
 <!--
 	@component
-	The guest screen, the meeting's first: "Any guests today?" Yes / No (saved in
+	The guest screen, after the teachers: "Any guests today?" Yes / No (saved in
 	`attendance.hasGuests`, so every screen shows the same answer). On Yes, and whenever a guest is
 	checked in, the board: up to eight guests (two rows of four), the most recent first. One tap
 	checks a guest in, another takes it back. Under it, the search finds every other guest, and
-	"Add New Guest" adds someone new.
+	"Add New Guest" adds someone new (a regular guest on the People page) and checks them in.
 -->
 <script module lang="ts">
 	import type { GuestDaily } from '#lib/pb/types.ts';
@@ -27,6 +27,9 @@
 		listGuestDailies,
 		pb
 	} from '#lib/pb/index.ts';
+	import { iconPictureUrl } from '#lib/pb/icons.ts';
+	import { createPersonWithPicture } from '#lib/pb/people.ts';
+	import { displayName } from '#lib/people/people.ts';
 	import { dayChanged } from '#lib/present/dayWatch.ts';
 	import { clearSaveError, saveStatus } from '#lib/present/saveStatus.svelte.ts';
 	import {
@@ -39,6 +42,11 @@
 		guestBoardTiles,
 		guestOrder,
 		inOrderOf,
+		newGuestCheckInProblem,
+		newGuestError,
+		newGuestPersonFields,
+		newGuestShownName,
+		newPersonTile,
 		olderTwin,
 		rememberArrivals,
 		rememberGuests,
@@ -46,7 +54,9 @@
 		searchKey,
 		tappedAnswer,
 		type GuestCheckInFields,
-		type GuestTile as Tile
+		type GuestTile as Tile,
+		type NewGuest as NewGuestInput,
+		type NewGuestOutcome
 	} from '#lib/slides/people.ts';
 	import { onMount, tick } from 'svelte';
 	import Pencil from '@lucide/svelte/icons/pencil';
@@ -125,7 +135,7 @@
 	let order: string[] = $state.raw([]);
 	const reorder = () => (order = guestOrder(tiles));
 
-	/** the screen is gone (→ to the students): what it was waiting for only goes to the cache */
+	/** the screen is gone (← or → to another one): what it was waiting for only goes to the cache */
 	let gone = false;
 	const loadEarlier = async () => {
 		if (loadingEarlier) return;
@@ -262,12 +272,15 @@
 
 	// A tap whose save went through is done once the board shows it (the realtime update can come
 	// before or after the save's answer) and the double-tap time is over. Forgotten right then, so
-	// a change made on another screen a moment later shows as it is.
+	// a change made on another screen a moment later shows as it is. A check-in of a guest the
+	// board doesn't have yet (Add New Guest's new person, whose record and check-in come back one
+	// after the other) waits for them: they come in as here, at the front. (A few seconds at most:
+	// see settle.)
 	$effect(() => {
 		for (const [key, tap] of Object.entries(pending)) {
 			if (!tap.saved || tap.held) continue;
 			const tile = tiles.find((t) => t.key === key);
-			if (!tile || tap.here === !!tile.checkIn) delete pending[key];
+			if (tile ? tap.here === !!tile.checkIn : !tap.here) delete pending[key];
 		}
 	});
 
@@ -328,7 +341,7 @@
 	let failures = 0;
 
 	/** What a tap did: checked in or took back, nothing (still on its way), or a problem. */
-	type Tapped = { checkedIn?: boolean; problem?: string };
+	type Tapped = { checkedIn?: boolean; problem?: string; error?: unknown };
 
 	/**
 	 * Checks a guest in, or takes it back (a check-in is saved for `date`, the presenter's day
@@ -368,7 +381,7 @@
 				arrivals = arrivals.filter((key) => key !== tile.key);
 			const message = guestBoardError(tile.label, error, checkIn ? 'remove' : 'checkIn');
 			if (report) showProblem(message);
-			return { problem: message };
+			return { problem: message, error };
 		}
 	};
 
@@ -491,17 +504,33 @@
 		)
 	);
 
-	const addGuest = async (fields: GuestCheckInFields): Promise<string | undefined> => {
-		try {
-			await save(fields, dialogDay());
-			clearSaveError('guests');
-			confirmYes();
-			clearSearch();
-			return undefined;
-		} catch (error) {
-			console.error(error);
-			return guestBoardError(fields.name, error, 'add');
+	/**
+	 * Add New Guest's Add: makes the guest a regular guest on the People page, with a copy of the
+	 * icon's picture (without it if PocketBase refuses it), then checks them in like a tap on a
+	 * regular guest. `made`: the person an earlier Add made, whose check-in didn't go through:
+	 * only the check-in is tried again (so nobody is added twice).
+	 */
+	const addGuest = async (guest: NewGuestInput, made?: Person): Promise<NewGuestOutcome> => {
+		let person = made;
+		if (!person) {
+			const icon = guestAvatarMap.get(guest.icon);
+			try {
+				person = await createPersonWithPicture(
+					newGuestPersonFields(guest),
+					icon?.image ? iconPictureUrl(icon) : ''
+				);
+			} catch (error) {
+				console.error(error);
+				return { problem: newGuestError(newGuestShownName(guest), error) };
+			}
 		}
+		const tapped = await tap(newPersonTile(person, guest.icon, guestAvatarMap), false, dialogDay());
+		if (tapped.problem) {
+			const next = newGuestCheckInProblem(displayName(person), tapped.error);
+			if (!next.done) return { problem: next.problem, made: next.gone ? undefined : person };
+		}
+		clearSearch();
+		return {};
 	};
 
 	/** Add New Guest found them (a regular guest, or the same earlier visitor): check them in. */
@@ -593,7 +622,7 @@
 		{@render answerControl('top-[3%]')}
 		<div class="flex h-full w-full flex-col items-center justify-center gap-[5%] pb-[4%]">
 			<h1 class="text-size-8 text-center font-black">No guests today!</h1>
-			<p class="text-size-4 text-center">That's OK. Tap → to take attendance.</p>
+			<p class="text-size-4 text-center">That's OK. Tap → to count everyone.</p>
 		</div>
 	{:else}
 		<!-- the heading's line has the answer beside it; the note's line is the whole width under it -->
@@ -726,6 +755,7 @@
 		{tiles}
 		inUse={picturesInUse}
 		name={newGuestName}
+		people={[...peopleById.values()]}
 		add={addGuest}
 		checkIn={checkInInstead}
 		close={closeNewGuest}
