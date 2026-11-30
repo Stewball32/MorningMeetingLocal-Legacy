@@ -101,8 +101,11 @@ const iconsOf = (groups) =>
 const iconsIn = (group) => manifest.icons.filter((icon) => icon.group === group.key);
 const plural = (count, word) => `${count} ${word}${count === 1 ? '' : 's'}`;
 
-/** How icon names are compared: ignoring upper and lower case and spaces around them. */
-const nameKey = (name) => String(name).trim().toLowerCase();
+/**
+ * How icon names are compared: ignoring upper and lower case and spaces around them. NFC: an "ñ"
+ * typed as n + accent matches "ñ". (This can only find more names already there, never fewer.)
+ */
+const nameKey = (name) => String(name).normalize('NFC').trim().toLowerCase();
 
 // --- list ---------------------------------------------------------------------------------------
 
@@ -243,7 +246,10 @@ function networkProblem(error) {
 	if (code === 'TimeoutError' || code === 'UND_ERR_CONNECT_TIMEOUT' || code === 'ETIMEDOUT')
 		return 'no answer in time';
 	if (code === 'ECONNRESET' || code === 'UND_ERR_SOCKET') return 'the connection was cut off';
-	return error?.cause?.message ?? error?.message ?? String(error);
+	const message = String(error?.cause?.message ?? error?.message ?? error).trim();
+	if (/SSL|TLS|certificate/i.test(`${code} ${message}`))
+		return `a secure (https) connection didn't work (${message.split('\n')[0]})`;
+	return message;
 }
 
 // --- preview ------------------------------------------------------------------------------------
@@ -419,16 +425,17 @@ function pocketbaseBase(address) {
 /** Sends a request to PocketBase; returns its status and JSON answer, or stops if it can't. */
 async function pocketbase(base, path, init = {}) {
 	let response;
+	let text;
 	try {
 		response = await fetch(base + path, { ...init, signal: AbortSignal.timeout(30_000) });
+		text = await response.text(); // can fail too, when the connection drops halfway
 	} catch (error) {
 		const problem = networkProblem(error);
-		throw new Unreachable(
-			`Can't reach PocketBase at ${base}: ${problem}. Is PocketBase running, and is the address right?`,
-			problem
-		);
+		const hint = problem.startsWith('a secure (https)')
+			? `Try ${base.replace(/^https:/, 'http:')} (http, not https).`
+			: 'Is PocketBase running, and is the address right?';
+		throw new Unreachable(`Can't reach PocketBase at ${base}: ${problem}. ${hint}`, problem);
 	}
-	const text = await response.text();
 	try {
 		return { status: response.status, json: JSON.parse(text) };
 	} catch {
@@ -444,7 +451,8 @@ async function existingNames(base) {
 		try {
 			answer = await pocketbase(
 				base,
-				`/api/collections/icons/records?page=${page}&perPage=500&fields=name&sort=created`
+				// sorted by id: unique, so no icon falls between two pages
+				`/api/collections/icons/records?page=${page}&perPage=500&fields=name&sort=id`
 			);
 		} catch (error) {
 			if (error instanceof Unreachable) throw new Stop(`${error.message} Nothing was changed.`);
@@ -469,6 +477,11 @@ async function existingNames(base) {
 			throw new Stop(
 				`Couldn't list the icons: HTTP ${status} ${json.message ?? ''}. Nothing was changed.`
 			);
+		if (!Array.isArray(json.items) || !Number.isInteger(json.totalPages))
+			throw new Stop(
+				`${base} answered with something that isn't PocketBase's list of icons. ` +
+					"Is that Morning Meeting's PocketBase address? Nothing was changed."
+			);
 		for (const item of json.items)
 			if (!names.has(nameKey(item.name))) names.set(nameKey(item.name), item.name);
 		if (page >= json.totalPages) return names;
@@ -477,15 +490,17 @@ async function existingNames(base) {
 
 /** Adds one icon. `stop`: the next ones would fail the same way. */
 async function createIcon(base, icon) {
+	let picture;
+	try {
+		picture = await readFile(PNG_DIR + icon.file);
+	} catch (error) {
+		return { reason: `couldn't read its picture ${icon.file} in png/ (${error.code ?? error})` };
+	}
 	const form = new FormData();
 	form.set('name', icon.name);
 	form.set('for_guests', 'true');
 	form.set('for_calendar', options['--calendar'] ? 'true' : 'false');
-	form.set(
-		'image',
-		new Blob([await readFile(PNG_DIR + icon.file)], { type: 'image/png' }),
-		icon.file
-	);
+	form.set('image', new Blob([picture], { type: 'image/png' }), icon.file);
 	let answer;
 	try {
 		answer = await pocketbase(base, '/api/collections/icons/records?fields=id', {
@@ -498,10 +513,11 @@ async function createIcon(base, icon) {
 		throw error;
 	}
 	const { status, json } = answer;
+	if (!json || typeof json !== 'object')
+		// Something in front of PocketBase answered: e.g. the Pi's proxy saying PocketBase is down
+		// (502), or refusing the upload (413). It would answer the next ones the same way.
+		return { reason: `HTTP ${status} (not PocketBase's answer)`, stop: true };
 	if (status === 200) return { ok: true };
-	if (!json)
-		// e.g. the Pi's proxy saying PocketBase is down (502), or refusing the picture
-		return { reason: `HTTP ${status} (not PocketBase's answer)`, stop: status >= 500 };
 	const fields = Object.entries(json.data ?? {});
 	if (
 		status === 400 &&
