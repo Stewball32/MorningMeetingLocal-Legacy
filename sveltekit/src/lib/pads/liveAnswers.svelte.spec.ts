@@ -160,6 +160,23 @@ describe('LiveAnswers', () => {
 		answers.stop();
 	});
 
+	it('ignores a load that answers after a later one (it may be older)', async () => {
+		const { answers, loads } = setup();
+		answers.start();
+		loads[0].resolve([]);
+		await flush();
+		loads[1].resolve([]);
+		await flush();
+		void answers.refetch(); // loads[2]: started first...
+		void answers.refetch(); // loads[3]
+		loads[3].resolve([row({ value: picks('sad') })]); // ...the later one answers first
+		await flush();
+		loads[2].resolve([row({ value: picks('happy') })]);
+		await flush();
+		expect(answers.valueOf('feelings', ann)).toEqual(picks('sad'));
+		answers.stop();
+	});
+
 	it("says there is no answers collection on a 404, isn't ready, and looks again later", async () => {
 		vi.useFakeTimers();
 		const { answers, loads, watches } = setup();

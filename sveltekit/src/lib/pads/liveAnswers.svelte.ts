@@ -124,6 +124,9 @@ export class LiveAnswers {
 	/** counts the live updates set up: one set up before a restart is stopped when it comes */
 	#watchGeneration = 0;
 	#loadTimer: ReturnType<typeof setTimeout> | undefined;
+	/** counts the loads started, and the newest one whose answer was used */
+	#loadsStarted = 0;
+	#loadUsed = 0;
 	#watchTimer: ReturnType<typeof setTimeout> | undefined;
 	/** live changes that came in while a load was on its way, one list per load */
 	readonly #changesDuringLoads: Change[][] = [];
@@ -199,11 +202,15 @@ export class LiveAnswers {
 	refetch = async (): Promise<void> => {
 		if (this.#stopped) return;
 		clearTimeout(this.#loadTimer);
+		const load = ++this.#loadsStarted;
 		const changes: Change[] = [];
 		this.#changesDuringLoads.push(changes);
 		try {
 			const list = await this.#load(this.date);
-			if (this.#stopped) return;
+			// a load that started later already answered: this one is older (it may have missed
+			// changes the later one has, e.g. while the live connection was down)
+			if (this.#stopped || load < this.#loadUsed) return;
+			this.#loadUsed = load;
 			// the answer may have been put together before those changes: apply them again on top
 			let rows: ReadonlyMap<string, AnswerRecord> = new Map(
 				list.filter((row) => row.date === this.date).map((row) => [row.id, row])
@@ -216,7 +223,8 @@ export class LiveAnswers {
 			this.loaded = true;
 			this.#startWatching();
 		} catch (error) {
-			if (this.#stopped) return;
+			// (an older load failing after a later one answered changes nothing)
+			if (this.#stopped || load < this.#loadUsed) return;
 			if (isNoCollection(error)) {
 				if (!this.#missing)
 					console.warn(
