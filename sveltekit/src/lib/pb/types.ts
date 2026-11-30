@@ -6,12 +6,20 @@ import type {
 } from '#lib/slides/attendance/_types.ts';
 import type { ClassProps as ClassCalendarProps } from '#lib/slides/calendar/_types.ts';
 import type { SoundName, WeekStart } from '#lib/settings/app-settings.svelte.ts';
+import type { PadsColumn } from '#lib/pads/protocol.ts';
 
 export interface ClassDaily extends RecordModel {
 	date: string; // YYYY-MM-DD
 	slide: number;
 	attendance: ClassAttendanceProps;
 	calendar: ClassCalendarProps;
+	/**
+	 * The answer pads: the question the pads show (`now`) and whether the board shows the answers
+	 * (`revealed`), written only by presenters (see #lib/pads/padQuestion.svelte.ts). Missing
+	 * before the answer pads migration, and null on a day nothing was published. Read it through
+	 * padsColumn / openQuestion (#lib/pads/protocol.ts), which drop anything malformed.
+	 */
+	pads?: PadsColumn | null;
 }
 
 /** A row of the `people` collection: every student and teacher, including regular guests. */

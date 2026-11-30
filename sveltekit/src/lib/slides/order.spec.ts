@@ -28,14 +28,15 @@ const backFrom = (from: AttendanceScreen, guestsCheckedIn: boolean) => {
 };
 
 describe('the presenter order', () => {
-	it('starts with the students, then the teachers, then the guests and their welcome', () => {
+	it('starts with the students, then the teachers, then the guests and their welcome, and ends with Feelings', () => {
 		expect(ATTENDANCE_SCREENS).toEqual([
 			'students',
 			'studentMath',
 			'teachers',
 			'guests',
 			'welcome',
-			'peopleMath'
+			'peopleMath',
+			'feelings'
 		]);
 		expect(SLIDES).toEqual(['attendance', 'calendar']);
 	});
@@ -48,7 +49,8 @@ describe('the presenter order', () => {
 			'studentMath',
 			'teachers',
 			'guests',
-			'peopleMath'
+			'peopleMath',
+			'feelings'
 		]);
 	});
 
@@ -59,9 +61,11 @@ describe('the presenter order', () => {
 			'guests',
 			'welcome',
 			'peopleMath',
+			'feelings',
 			undefined
 		]);
-		expect(backFrom('peopleMath', true)).toEqual([
+		expect(backFrom('feelings', true)).toEqual([
+			'peopleMath',
 			'welcome',
 			'guests',
 			'teachers',
@@ -77,6 +81,15 @@ describe('the presenter order', () => {
 			'teachers',
 			'guests',
 			'peopleMath',
+			'feelings',
+			undefined
+		]);
+		expect(backFrom('feelings', false)).toEqual([
+			'peopleMath',
+			'guests',
+			'teachers',
+			'studentMath',
+			'students',
 			undefined
 		]);
 		expect(nextScreen('guests', false)).toBe('peopleMath');
@@ -101,9 +114,16 @@ describe('the presenter order', () => {
 		expect(startScreen('welcome', true)).toBe('welcome');
 	});
 
-	it('leaves the slide at the ends (→ after How many people, ← before the students)', () => {
-		expect(nextScreen('peopleMath', true)).toBeUndefined();
-		expect(nextScreen('peopleMath', false)).toBeUndefined();
+	it('goes from How many people to Feelings, and back, with or without guests', () => {
+		for (const guestsCheckedIn of [true, false]) {
+			expect(nextScreen('peopleMath', guestsCheckedIn)).toBe('feelings');
+			expect(previousScreen('feelings', guestsCheckedIn)).toBe('peopleMath');
+		}
+	});
+
+	it('leaves the slide at the ends (→ after Feelings to the Calendar, ← before the students)', () => {
+		expect(nextScreen('feelings', true)).toBeUndefined();
+		expect(nextScreen('feelings', false)).toBeUndefined();
 		expect(previousScreen('students', true)).toBeUndefined();
 		expect(previousScreen('students', false)).toBeUndefined();
 	});
@@ -129,10 +149,18 @@ describe('where a screen starts', () => {
 		expect(startScreen('teachers', false)).toBe('teachers');
 		expect(startScreen('guests', true)).toBe('guests');
 		expect(startScreen('peopleMath', false)).toBe('peopleMath');
+		expect(SLIDES.indexOf('calendar')).toBe(1); // saved slide numbers don't shift
 	});
 
 	it('starts on How many people when Welcome was saved but nobody is checked in', () => {
 		expect(startScreen('welcome', false)).toBe('peopleMath');
+		expect(screenToShow('welcome', false)).toBe('peopleMath');
+	});
+
+	it('starts on Feelings when it was saved (← from the Calendar comes back to it)', () => {
+		expect(startScreen('feelings', true)).toBe('feelings');
+		expect(startScreen('feelings', false)).toBe('feelings');
+		expect(isAttendanceScreen('feelings')).toBe(true);
 	});
 
 	it('starts on the students for a new day, a day saved before the update or a broken value', () => {

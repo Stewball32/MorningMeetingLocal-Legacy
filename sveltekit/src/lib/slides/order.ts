@@ -2,7 +2,8 @@
 //
 // The meeting starts with the students (who is here, and how many), then the teachers, then the
 // guests ("Any guests today?" Yes / No, and on Yes the guests to tap), then (only when a guest is
-// checked in) the Welcome song, then how many people in all, and the Calendar.
+// checked in) the Welcome song, then how many people in all, then how they feel (Feelings, the
+// last Attendance screen; answering never holds →), and the Calendar.
 //
 // Where a screen was left is saved by name (`class_dailies.attendance.screen`), not by number, so
 // changing the order never sends a saved day to the wrong screen. Older days saved a number
@@ -28,7 +29,8 @@ export const ATTENDANCE_SCREENS = [
 	'teachers', // which teachers are here
 	'guests', // the guest screen: "Any guests today?", then tap each guest who is here
 	'welcome', // "Let's welcome ...!" and the welcome song (only with guests)
-	'peopleMath' // how many people (students + teachers + guests)
+	'peopleMath', // how many people (students + teachers + guests)
+	'feelings' // how everyone feels: the board and the answer pads (#lib/pads)
 ] as const;
 
 export type AttendanceScreen = (typeof ATTENDANCE_SCREENS)[number];

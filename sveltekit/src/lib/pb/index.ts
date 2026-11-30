@@ -34,7 +34,11 @@ const GUEST_DAILIES = 'guest_dailies';
  * presenter says it), instead of leaving a button waiting forever. So do the guest screen's lookups.
  */
 const WRITE_TIMEOUT_MS = 15_000;
-const writeOptions = () => ({ requestKey: null, signal: AbortSignal.timeout(WRITE_TIMEOUT_MS) });
+/** Options for a save (or the guest screen's lookups): no auto-cancelling, and the timeout above. */
+export const writeOptions = () => ({
+	requestKey: null,
+	signal: AbortSignal.timeout(WRITE_TIMEOUT_MS)
+});
 
 /** PocketBase answered 404: no such record (or none matched the filter). */
 export const isNotFound = (error: unknown) => (error as { status?: number } | null)?.status === 404;
@@ -325,7 +329,7 @@ export const updateGuestDaily = async (daily: Partial<GuestDaily>) => {
 			.update(existingDaily.id, daily)) as GuestDaily;
 		return record;
 	} catch (error) {
-		throw Error(`Error updating guest daily: ${error}`);
+		throw Error(`Error updating guest daily: ${error}`, { cause: error });
 	}
 };
 

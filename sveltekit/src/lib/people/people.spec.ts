@@ -107,6 +107,18 @@ describe('historyParts', () => {
 		expect(historyParts({ days: 0, guestCheckIns: 1 })).toEqual(['1 guest check-in']);
 		expect(historyParts({ days: 0, guestCheckIns: 0 })).toEqual([]);
 	});
+
+	it('names the days of feelings too (one answer is one day, however many picks)', () => {
+		expect(historyParts({ days: 120, guestCheckIns: 0, feelings: 34 })).toEqual([
+			'120 days of attendance history',
+			'34 days of feelings'
+		]);
+		expect(historyParts({ days: 0, guestCheckIns: 2, feelings: 1 })).toEqual([
+			'2 guest check-ins',
+			'1 day of feelings'
+		]);
+		expect(historyParts({ days: 0, guestCheckIns: 0, feelings: 0 })).toEqual([]);
+	});
 });
 
 describe('flagMessage', () => {

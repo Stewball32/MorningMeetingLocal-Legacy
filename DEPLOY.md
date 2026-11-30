@@ -21,6 +21,7 @@ six migrations:
    Sunday, and the built-in sounds.
 
 The update was rehearsed end to end on a copy of a realistic database (two school years of attendance).
+The answer pads (Feelings) come later, as an update of their own: see "Answer pads" at the end.
 Follow the steps in order. **Read the output of every PocketBase command:** PocketBase exits with
 status 0 even when something fails, so only the printed text tells you whether it worked.
 
@@ -188,3 +189,101 @@ BK=~/mm-backups; mkdir -p "$BK"
   - On a day started before the update, the attendance screens start again from the students, with that day's Yes / No answer for the guests (a day left on the Calendar still opens on the Calendar).
 - **The presenter now always fills its window.** Ctrl+plus/minus no longer changes the slide size, only the corner buttons. Fullscreen (F11 or the button) gives the biggest slide.
 - **Keep at most about 5 Morning Meeting tabs open in one browser.** Each tab keeps a live connection to PocketBase, and browsers allow about 6 per address. With more, the newest tab can't connect and its changes don't save.
+
+## Answer pads (one migration)
+
+A later, separate update: **install it only after the update above has run in class for a few days.** (The counts above stay as they are. If the two ever ship together, every "6" above becomes "7", and `1795344911_answer_pads.js` joins the lists in B4 and C2.)
+
+It adds the **Feelings** screen, the last Attendance screen (How Many People? → Feelings → the Calendar), and the answer pads at `http://meet.lan/pad` (iPads and phones, in Safari). It changes the database with one migration:
+
+- `1795344911_answer_pads.js`: a new `answers` collection (one record per person, or guest check-in, per question, per day, holding all their picks), and a new `class_dailies.pads` field (the question the pads show, and whether the board shows the answers). Nothing existing is changed. Answers can't be deleted through the app: they go with their person, or with a guest's check-in when it is taken back.
+
+It also makes PocketBase quieter (`pb_hooks/_.pb.js` no longer logs every live message to every screen, which would slow the Pi with 25 pads), adds a check on every saved answer (`pb_hooks/answers.pb.js`), and lets the presenter try a live connection again when its first try failed.
+
+Use the same `REPO`, `PB_URL` and `BRANCH` as at the top, and a backup folder of its own:
+
+```bash
+PK=~/mm-backups/pads; mkdir -p "$PK"
+```
+
+### A few days before
+
+1. **The devices.** Every iPad on **iOS 16.4 or newer** (Settings → General → About). `http://meet.lan/pad` opens in **Safari**, in a normal tab (not Private). On the iPads a child will use alone, Guided Access is on (Settings → Accessibility → Guided Access), with **Display Auto-Lock → Never**. The Wi-Fi access point is fine with about 30 devices.
+2. **A1-A4 still hold:** the Node version, how the servers run (the user that owns `pb_data`, and any `--dir`/`--migrationsDir`/`--hooksDir` flags: add them to every `./pocketbase` command below), the frontend address in `.env`, and the branch.
+3. **Optional, read-only: feelings logged by the very first version.** On a copy of `pb_data` (e.g. the backup from the update above), not the live one:
+   ```bash
+   sqlite3 -readonly "$BK/pb_data-before-update/data.db" "select id,name,short from feelings; select count(*) from people_dailies where feelings not in ('[]','') and feelings is not null"
+   ```
+   Any rows there are left alone by this update (they could be copied in later).
+
+### The update (after school)
+
+1. **Stop both servers** (PocketBase and the Node server), as in B1. The new hooks would otherwise reload PocketBase in the middle of the checkout.
+2. **Back up** `pb_data`, the old frontend, and which version this is (C1 and C0 below rely on them):
+   ```bash
+   cd "$REPO/pocketbase"
+   [ -e "$PK/pb_data-before-pads" ] && mv "$PK" "$PK-$(date +%F-%H%M)" && mkdir -p "$PK"
+   cp -a pb_data "$PK/pb_data-before-pads" && du -sh pb_data "$PK/pb_data-before-pads"   # same size
+   cp -a "$REPO/sveltekit/build" "$REPO/sveltekit/node_modules" "$PK/"
+   git -C "$REPO" rev-parse HEAD > "$PK/commit-before-pads.txt"
+   git -C "$REPO" status --short > "$PK/git-status-before.txt"; cat "$PK/git-status-before.txt"
+   ```
+   Ask first about any ` M` line: the next step overwrites it.
+3. **Get the new code:**
+   ```bash
+   cd "$REPO" && git fetch origin && git checkout -f -B "$BRANCH" "origin/$BRANCH" && git log --oneline -1
+   ```
+4. **Migrate by hand** (as PocketBase's user, with the same flags PocketBase is started with) **and read the output.** Expect exactly one `Applied` line:
+   ```bash
+   cd "$REPO/pocketbase" && ./pocketbase migrate up 2>&1 | tee "$PK/pads-up.log"
+   [ "$(grep -c 'Applied ' "$PK/pads-up.log")" = 1 ] && grep -q 'Applied 1795344911_answer_pads.js' "$PK/pads-up.log" && echo MIGRATED
+   ```
+   - **Good:** `answer pads migration: added answers and class_dailies.pads` and `MIGRATED`.
+   - `answer pads migration: a collection named "answers" already exists` (or `class_dailies already has a field named "pads"`): nothing was changed. Someone made one in the dashboard: ask whoever maintains the app before renaming anything. Meanwhile go back with C1.
+   - `Error: Failed to apply migration ...`: nothing was changed. Go to C1.
+5. **Build the frontend:** `cd "$REPO/sveltekit" && npm ci && npm run build` (as B5).
+6. **Start PocketBase and the Node server** exactly as before (B6). PocketBase must print `Server started at ...` and no `Error:` line.
+7. **Check:**
+   ```bash
+   curl -s "$PB_URL/api/collections/answers/records?perPage=1" | grep -o '"totalItems":[0-9]*'   # "totalItems":0
+   ```
+   - Reload every open Morning Meeting tab (Ctrl+Shift+R).
+   - On `/present`, check in two guests on the guest screen: one regular guest (or add one with Add New Guest), and one earlier visitor if the guest screen shows any. Walk on: **Feelings comes right after How Many People?**. Both guests' pictures are at the end of the row, after the teachers, in the order you checked them in.
+   - Give one person two feelings on the board (tap their picture, two faces, Done). Open `http://meet.lan/pad?helper` in Safari on a phone: that person has a check; tap their face, and both picks are ringed.
+   - In the Helper, give the regular guest one feeling, and a third person four feelings.
+   - On a second device, open `http://meet.lan/pad`: the two guests are under "Guests today". Pick the earlier visitor (or the regular guest, if there was no visitor), then "Yes, that's me!", and give them one feeling. The address is now `/pad?guest=…`.
+   - Tap the eye (**Show**) on the board: the first person is on both their faces, each guest on theirs, and the third person only in **"A lot of Feelings!"**, with a 1. Tap that avatar: the sheet rings all four picks. Take one off: their avatar moves back onto their three faces.
+   - Press → with everyone else unanswered: it goes on to the Calendar at once. Press ← on the Calendar's first page: Feelings is back, as it was.
+   - **Clean up, and check that a guest's answers go with their check-in:** go back to the guest screen and take both test guests back. Their pictures leave Feelings' row, the second device shows "Who are you?", and
+     ```bash
+     curl -sG "$PB_URL/api/collections/answers/records" --data-urlencode 'filter=guest != ""' | grep -o '"totalItems":[0-9]*'   # "totalItems":0
+     ```
+     A guest added with Add New Guest for this check stays on /people: delete them there, as in B7. Then tap the other two people's test picks off on the board (their records stay, with no answer: answers can't be deleted).
+8. **Reload the TV and any open pads.** Keep `$PK` for a few weeks.
+
+### Going back, cheapest first
+
+0. **C0, code only (recommended):** the old version ignores the answers and the `pads` field, so the database can stay as it is. Stop both servers, then
+   ```bash
+   cd "$REPO" && git checkout -f "$(cat "$PK/commit-before-pads.txt")" && cd sveltekit && npm ci && npm run build
+   ```
+   (without internet: put the old `build` and `node_modules` folders from `$PK` back into `sveltekit/` instead), and start both servers. Nothing is lost: the answers stay on the Pi, unused. A day left on Feelings opens on the students.
+1. **C1, restore the backup** (always works; loses whatever was done since the update, attendance too):
+   1. Stop both servers (B1).
+   2. Move new migration files aside: run `git -C "$REPO" status --short pocketbase/pb_migrations | grep -vxFf "$PK/git-status-before.txt"` and move every file it prints into `$PK`.
+   3. `cd "$REPO/pocketbase" && mv pb_data "$PK/pb_data-pads-failed" && cp -a "$PK/pb_data-before-pads" pb_data`
+   4. Put the old code back: C0's commands.
+   5. Start both servers; reload the browser tabs.
+2. **C2, `migrate down 1`** removes the answers and the `pads` field. Only **while the new code is still checked out**, with both servers stopped:
+   ```bash
+   cd "$REPO/pocketbase" && ./pocketbase migrate down 1
+   ```
+   - Answer `y` only if it lists exactly `1795344911_answer_pads.js`.
+   - **Good:** `Reverted 1795344911_answer_pads.js`. Then continue with C0.
+   - **A line containing `not rolling back: N saved answers`:** feelings were saved since the update, and nothing was changed. Use C0 (keeps them) or C1. To throw them away: `sudo -u <user> env MM_PADS_FORCE_DOWN=1 ./pocketbase migrate down 1`.
+
+### Afterwards
+
+- **The new code without the migration** (or after C2 with the new code still in place): the presenter works as before, and Feelings says its answers aren't set up on this server yet; → goes on as everywhere. The pads say the same.
+- **Debugging live updates:** start PocketBase with `MM_LOG_REALTIME=1` to get the old per-message log lines back. Only for a moment: with many pads it slows the Pi.
+- **Don't change the fields of `answers`** in the admin dashboard (like the collections listed above). Answers can only be removed with their person, or with a guest's check-in.
