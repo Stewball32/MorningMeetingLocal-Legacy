@@ -5,6 +5,7 @@
 	import Presentation from '@lucide/svelte/icons/presentation';
 	import RefreshCw from '@lucide/svelte/icons/refresh-cw';
 	import SettingsIcon from '@lucide/svelte/icons/settings';
+	import TabletSmartphone from '@lucide/svelte/icons/tablet-smartphone';
 	import Users from '@lucide/svelte/icons/users';
 	import WifiOff from '@lucide/svelte/icons/wifi-off';
 	import { onMount } from 'svelte';
@@ -197,6 +198,18 @@
 				Presenter
 			</a>
 			<p class="text-sm opacity-80">Runs the slides for today's morning meeting.</p>
+			<a
+				href={resolve('/pad')}
+				class="btn preset-tonal-primary w-full gap-3 py-3 text-2xl"
+				data-tile="pad"
+			>
+				<TabletSmartphone class="size-8" aria-hidden="true" />
+				Answer pad
+			</a>
+			<p class="text-sm opacity-80">
+				For iPads and phones: children answer Feelings with the board, or you answer for them. Open
+				it in Safari and bookmark it.
+			</p>
 		</section>
 
 		<nav class="card bg-surface-50-950 space-y-3 p-4 shadow-xl sm:p-6" aria-labelledby="edit">
