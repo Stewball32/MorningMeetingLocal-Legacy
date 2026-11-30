@@ -4,12 +4,30 @@
 	import type { Weekday, AstronomyData } from './_types';
 	import { updateSound } from '#lib/sounds.ts';
 	import ResetSlide from '#lib/slides/ResetSlide.svelte';
-	import { followObservances, getHolidayMap as getObservationMap } from '#lib/pb/calendar.ts';
-	import type { Holiday } from '#lib/pb/calendar.ts';
+	import { MONTH_NAMES } from '#lib/birthdays.ts';
+	import {
+		followObservances,
+		getCalendarSources,
+		sourcesForMonth,
+		type CalendarSources,
+		type Holiday
+	} from '#lib/pb/calendar.ts';
 	import DayInMonth from './DayInMonth.svelte';
 	import { getZodiacSign } from './zodiac';
 	import { MOON_PHASES, moonPhaseDays } from './moon.ts';
 	import { weekLabels } from './dates.ts';
+	import {
+		addMonths,
+		latestOnly,
+		monthLabel,
+		monthLayout,
+		monthOf,
+		notFaded,
+		type YearMonth
+	} from './month.ts';
+	import ChevronLeft from '@lucide/svelte/icons/chevron-left';
+	import ChevronRight from '@lucide/svelte/icons/chevron-right';
+	import Undo2 from '@lucide/svelte/icons/undo-2';
 
 	interface MonthViewProps {
 		today: Date;
@@ -33,110 +51,80 @@
 		weekdayBackgrounds,
 		pageLeft = () => {},
 		pageRight = () => {},
-		updateClassDailySlide = async (column: string, partialClassDaily: Partial<ClassDaily>) => {}
+		updateClassDailySlide = async () => {}
 	}: MonthViewProps = $props();
 
-	const getDaysInMonth = (month: number, year: number): number => {
-		return new Date(year, month + 1, 0).getDate();
-	};
-
-	const currentMonth = today.getMonth();
-	const lastMonth = (currentMonth + 11) % 12;
-	const nextMonth = (currentMonth + 1) % 12;
-	const currentYear = today.getFullYear();
-	const daysInMonth: number = $state(getDaysInMonth(currentMonth, currentYear));
-	let daysInLastMonth: number = $state(
-		getDaysInMonth(lastMonth, lastMonth == 11 ? currentYear - 1 : currentYear)
-	);
-	let daysInNextMonth: number = $state(
-		getDaysInMonth(nextMonth, nextMonth == 0 ? currentYear + 1 : currentYear)
-	);
-	let holidayMap: Map<number, Holiday[]> = $state(new Map());
-
+	// The month shown, as months from the presenter's month (0: this month). The ‹ / › buttons
+	// change it on this screen only: it isn't saved, and opening the page again (or a reload, or
+	// the presenter's new day) starts on this month.
+	let monthsAway = $state(0);
+	const thisMonth: YearMonth = $derived(monthOf(today));
+	const shown: YearMonth = $derived(addMonths(thisMonth, monthsAway));
+	const isThisMonth = $derived(monthsAway === 0);
 	// The week start (set on the Settings page) can change while the month is shown: the weekday
 	// headers and where the 1st sits follow it.
+	const layout = $derived(monthLayout(shown, startWithSunday));
+	const daysInMonth = $derived(layout.daysInMonth);
+	const startDay = $derived(layout.startDay);
+	const monthNames = MONTH_NAMES;
+
 	let weekdays: Weekday[] = $derived(
 		startWithSunday
 			? ['Sunday', 'Monday', 'Tuesday', 'Wednesday', 'Thursday', 'Friday', 'Saturday']
 			: ['Monday', 'Tuesday', 'Wednesday', 'Thursday', 'Friday', 'Saturday', 'Sunday']
 	);
 	const weekdayAbrs = $derived(weekdays.map((w) => w.slice(0, 3)));
-	const getStartDayOfMonth = (month: number, year: number): number => {
-		const jsDay = new Date(year, month, 1).getDay(); // 0 = Sun ... 6 = Sat
-		return startWithSunday
-			? jsDay // no remapping needed
-			: (jsDay + 6) % 7; // remap so Mon = 0, Tue = 1, ..., Sun = 6
-	};
-	let startDay = $derived(getStartDayOfMonth(currentMonth, currentYear));
 
-	// object, Key: day of the month, Value: MoonPhaseData
-	let astronomyData: Record<number, AstronomyData[]> = $state({});
 	const moonImgDir = `/moons/`;
 	const zodiacDir = '/zodiac/';
 
-	const updateAstronomy = () => {
+	/** Day of the shown month -> its moon phase and zodiac sign change, if any. */
+	const astronomyData: Record<number, AstronomyData[]> = $derived.by(() => {
+		const { year, month } = shown;
 		const newAstronomyData: Record<number, AstronomyData[]> = {};
 
 		// each phase on the local day the Moon reaches it (see moonPhaseDays)
-		const moonDays = moonPhaseDays(currentYear, currentMonth);
-		const lastOfPrevMonth = new Date(currentYear, currentMonth, 0); // day 0 = last day of previous month
+		const moonDays = moonPhaseDays(year, month);
+		const lastOfPrevMonth = new Date(year, month, 0); // day 0 = last day of previous month
 		let prevZodiacSign = getZodiacSign(lastOfPrevMonth);
 
-		// Loop through each day of the current month: its moon phase, and a zodiac sign change
+		// Loop through each day of the month: its moon phase, and a zodiac sign change
 		for (let day = 1; day <= daysInMonth; day++) {
-			const loopDate = new Date(currentYear, currentMonth, day);
+			const loopDate = new Date(year, month, day);
 			const phaseIndex = moonDays.get(day);
 			if (phaseIndex !== undefined) {
 				const [phaseName, fileName] = MOON_PHASES[phaseIndex];
-				const entry: AstronomyData = {
-					name: phaseName,
-					imgSrc: moonImgDir + fileName
-				};
-
-				if (!newAstronomyData[day]) {
-					newAstronomyData[day] = [];
-				}
-				newAstronomyData[day].push(entry);
+				(newAstronomyData[day] ??= []).push({ name: phaseName, imgSrc: moonImgDir + fileName });
 			}
 
 			const loopZodiacSign = getZodiacSign(loopDate);
 			if (loopZodiacSign[0] !== prevZodiacSign[0]) {
 				// We have a zodiac sign change on "day"
-				const entry: AstronomyData = {
+				(newAstronomyData[day] ??= []).push({
 					name: loopZodiacSign[0],
 					imgSrc: zodiacDir + loopZodiacSign[1]
-				};
-
-				if (!newAstronomyData[day]) {
-					newAstronomyData[day] = [];
-				}
-				newAstronomyData[day].push(entry);
+				});
 			}
 			prevZodiacSign = loopZodiacSign;
 		}
+		return newAstronomyData;
+	});
 
-		astronomyData = newAstronomyData;
-	};
-
-	/** Counts observance fetches: only the latest one's answer is used. */
-	let holidayFetch = 0;
-	const loadObservances = async () => {
-		const request = ++holidayFetch;
-		try {
-			const newHolidayMap = await getObservationMap(currentYear, currentMonth);
-			if (request === holidayFetch) holidayMap = newHolidayMap;
-		} catch (error) {
-			// Keep showing what was there; the next change (or reconnect) tries again.
-			console.error('Could not load the calendar observances', error);
-		}
-	};
-
-	const generateCalendar = async () => {
-		// const numDays = getDaysInMonth(currentMonth, currentYear);
-		await loadObservances();
-	};
-
-	updateAstronomy();
+	// The observances and birthdays of every month come from the same records, loaded once when
+	// the page opens and again after each change (Calendar Observances, Icons, People), so going
+	// to another month asks PocketBase nothing and always shows that month's own days.
+	let sources: CalendarSources | null = $state.raw(null);
+	const noHolidays: ReadonlyMap<number, Holiday[]> = new Map();
+	const holidayMap: ReadonlyMap<number, Holiday[]> = $derived(
+		sources ? sourcesForMonth(sources, shown.year, shown.month) : noHolidays
+	);
+	// Only the newest load's answer is used; if it fails, what is shown stays (the next change, or
+	// reconnect, tries again).
+	const loadObservances = latestOnly(
+		getCalendarSources,
+		(loaded) => (sources = loaded),
+		(error) => console.error('Could not load the calendar observances', error)
+	);
 
 	let selectedCalendar: number | undefined = $derived(calendarGuesses[0]);
 	const updateCalendar = async (value: number) => {
@@ -148,6 +136,8 @@
 		updateSound('find-calendar', sound);
 		await updateClassDailySlide('calendar', { calendarGuesses: updatedCalendarGuesses });
 	};
+	// "Find today" is played on this month: in another month a day only shows what's on it.
+	const showDay = () => {};
 
 	const resetCalendar = async () => {
 		calendarGuesses = [];
@@ -155,36 +145,25 @@
 	};
 
 	onMount(() => {
-		generateCalendar();
+		loadObservances();
 		// Edits on the Calendar Observances or Icons page show up without a reload.
 		return followObservances(loadObservances);
 	});
 
-	const monthNames = [
-		'January',
-		'February',
-		'March',
-		'April',
-		'May',
-		'June',
-		'July',
-		'August',
-		'September',
-		'October',
-		'November',
-		'December'
-	];
 	const ordinals = ['st', 'nd', 'rd', 'th', 'th', 'th'];
+	// The real today, whatever month is shown.
+	const todayText = $derived(
+		`${today.toLocaleString('en-US', { weekday: 'long' })}, ${monthNames[today.getMonth()]} ${todayDay}, ${today.getFullYear()}`
+	);
 
 	const gridRows = () => {
 		type Rows = 4 | 5 | 6;
-		let rows = Math.ceil((daysInMonth + startDay) / 7);
 		const gridRows = {
 			4: 'grid-rows-[12%_repeat(4,_1fr)]',
 			5: 'grid-rows-[12%_repeat(5,_1fr)]',
 			6: 'grid-rows-[12%_repeat(6,_1fr)]'
 		};
-		return gridRows[rows as Rows];
+		return gridRows[layout.rows as Rows];
 	};
 
 	const weekdayBorders = (weekday: string) => {
@@ -203,7 +182,6 @@
 		if (day + startDay > 7) dayClass += ' border-t-2';
 		if ((day + startDay) % 7 != 1) dayClass += ' border-l-2';
 		if ((day + startDay) % 7 != 0) dayClass += ' border-r-2';
-		let weekRow = Math.floor((daysInMonth + startDay) / 7);
 		if (day / 7 > 0) dayClass += ' border-t-2 ';
 		return dayClass;
 	};
@@ -219,31 +197,61 @@
 		currentHoverWeekday = weekday;
 	};
 
+	// The ← / → keys move the slides as always (the month buttons are tapped, or Enter / Space).
 	const onKeydown = (event: KeyboardEvent) => {
 		if (event.key === 'ArrowLeft') {
 			pageLeft();
 		} else if (event.key === 'ArrowRight') {
-			if (selectedCalendar != todayDay) return updateCalendar(todayDay);
+			if (selectedCalendar != todayDay) {
+				// shows today being found, on this month
+				monthsAway = 0;
+				return updateCalendar(todayDay);
+			}
 			pageRight();
 		}
 	};
+
+	const monthButton =
+		'btn preset-filled-primary-500 absolute top-1/2 z-10 flex aspect-square h-[80%] -translate-y-1/2 touch-manipulation items-center justify-center rounded-full border-4 border-white p-0 shadow-lg hover:scale-105 active:scale-95';
 </script>
 
-<svelte:window on:keydown={onKeydown} />
+<svelte:window onkeydown={onKeydown} />
 
 <ResetSlide onclick={resetCalendar} />
 
 <div class="h-full w-full">
-	<div class="flex h-[15%] items-center justify-center">
+	<div class="relative flex h-[15%] items-center justify-center">
+		<button
+			type="button"
+			data-month-previous
+			class="{monthButton} left-[1%]"
+			aria-label="Previous month: {monthLabel(layout.previous)}"
+			title="Previous month: {monthLabel(layout.previous)}"
+			onclick={() => monthsAway--}
+		>
+			<ChevronLeft class="size-[75%]" strokeWidth={3} aria-hidden="true" />
+		</button>
 		<img
-			src={`/months/${monthNames[currentMonth]}.png`}
-			alt={monthNames[currentMonth]}
-			class="h-11/12 m-0 rounded-full p-0"
+			src={`/months/${monthNames[shown.month]}.png`}
+			alt={monthNames[shown.month]}
+			class="m-0 h-11/12 rounded-full p-0"
 			onerror={(e) => {
 				(e.currentTarget as HTMLImageElement).src = '/defaults/calendar.png';
 			}}
 		/>
-		<h2 class="text-size-7 font-bold">{monthNames[currentMonth]} {currentYear}</h2>
+		<h2 class="text-size-7 font-bold" data-month-shown={isThisMonth ? 'this' : 'other'}>
+			{monthLabel(shown)}
+		</h2>
+		<button
+			type="button"
+			data-month-next
+			class="{monthButton} right-[4%]"
+			aria-label="Next month: {monthLabel(layout.next)}"
+			title="Next month: {monthLabel(layout.next)}"
+			onclick={() => monthsAway++}
+		>
+			<ChevronRight class="size-[75%]" strokeWidth={3} aria-hidden="true" />
+		</button>
 	</div>
 	<div
 		role="presentation"
@@ -251,7 +259,7 @@
 		class="flex h-[74%] items-center justify-center"
 	>
 		<div class={`grid h-full w-[6%] ${gridRows()}  py-[.5%] text-center font-bold`}>
-			{#each weekLabels(startDay, daysInMonth) as i}
+			{#each weekLabels(startDay, daysInMonth) as i, row (row)}
 				{#if i == null}
 					<div class=""></div>
 				{:else}
@@ -263,9 +271,9 @@
 			{/each}
 		</div>
 		<div
-			class={`grid h-full w-[93%] grid-cols-7 ${gridRows()} rounded-4xl overflow-clip border-4 bg-white text-center`}
+			class={`grid h-full w-[93%] grid-cols-7 ${gridRows()} overflow-clip rounded-4xl border-4 bg-white text-center`}
 		>
-			{#each weekdayAbrs as dayName, i}
+			{#each weekdayAbrs as dayName, i (dayName)}
 				<div
 					role="columnheader"
 					tabindex={i}
@@ -275,22 +283,22 @@
 					{dayName}
 				</div>
 			{/each}
-			{#each Array(startDay).fill(null) as _, i}
+			{#each Array.from({ length: startDay }, (_, i) => i) as i (i)}
 				<div
-					class="relative flex select-none items-center justify-center overflow-hidden border bg-gray-200"
+					class="relative flex items-center justify-center overflow-hidden border bg-gray-200 select-none"
 				>
-					<span class={`text-size-0 absolute right-[0%] top-0 rounded-bl-xl italic text-gray-500`}>
-						{daysInLastMonth - startDay + i + 1}
+					<span class="text-size-0 absolute top-0 right-[0%] rounded-bl-xl text-gray-500 italic">
+						{layout.daysInPrevious - startDay + i + 1}
 					</span>
 
 					<span
-						class="text-size-0 absolute top-[25%] w-full truncate text-center italic text-gray-500"
+						class="text-size-0 absolute top-[25%] w-full truncate text-center text-gray-500 italic"
 					>
-						{monthNames[lastMonth]}
+						{monthNames[layout.previous.month]}
 					</span>
 					<img
-						src={`/months/${monthNames[lastMonth]}.png`}
-						alt={monthNames[lastMonth]}
+						src={`/months/${monthNames[layout.previous.month]}.png`}
+						alt={monthNames[layout.previous.month]}
 						class="disabled m-0 h-full rounded-full p-0 opacity-15"
 						onerror={(e) => {
 							(e.currentTarget as HTMLImageElement).src = '/defaults/calendar.png';
@@ -298,61 +306,71 @@
 					/>
 				</div>
 			{/each}
-			{#each Array.from({ length: daysInMonth }, (_, i) => i + 1) as day}
-				<DayInMonth
-					{day}
-					month={monthNames[currentMonth]}
-					year={currentYear}
-					holidays={holidayMap.get(day) ?? []}
-					astronomyData={astronomyData[day] ?? []}
-					{currentHoverDay}
-					inPast={todayDay <= day + 1}
-					inCurrentMonth={currentMonth == today.getMonth()}
-					wasSelected={selectedCalendar == day}
-					isToday={day == todayDay}
-					todayChosen={selectedCalendar == todayDay}
-					isDisabled={selectedCalendar != todayDay && calendarGuesses.includes(day)}
-					onHover={hoverDay}
-					onClick={updateCalendar}
-					{getDayClass}
-				/>
-			{/each}
-			{#if (startDay + daysInMonth) % 7 != 0}
-				{#each Array(7 - ((daysInMonth + startDay) % 7)).fill(null) as _, i}
-					<div
-						class="relative flex select-none items-center justify-center overflow-hidden border bg-gray-200"
-					>
-						<span
-							class={`text-size-0 absolute right-[0%] top-0 z-10 rounded-bl-xl px-[2%] italic leading-none text-gray-500`}
-						>
-							{i + 1}
-						</span>
-
-						<span
-							class="text-size-0 absolute top-[25%] w-full truncate text-center italic text-gray-500"
-						>
-							{monthNames[nextMonth]}
-						</span>
-						<img
-							src={`/months/${monthNames[nextMonth]}.png`}
-							alt={monthNames[nextMonth]}
-							class="disabled m-0 h-full rounded-full p-0 opacity-15"
-							onerror={(e) => {
-								(e.currentTarget as HTMLImageElement).src = '/defaults/calendar.png';
-							}}
-						/>
-					</div>
+			<!-- new days for each month: a day's picture and moon timers start again with its own data -->
+			{#key monthLabel(shown)}
+				{#each Array.from({ length: daysInMonth }, (_, i) => i + 1) as day (day)}
+					<DayInMonth
+						{day}
+						month={monthNames[shown.month]}
+						year={shown.year}
+						holidays={holidayMap.get(day) ?? []}
+						astronomyData={astronomyData[day] ?? []}
+						{currentHoverDay}
+						inPast={notFaded(shown, day, today)}
+						inCurrentMonth={isThisMonth}
+						wasSelected={isThisMonth && selectedCalendar == day}
+						isToday={isThisMonth && day == todayDay}
+						todayChosen={selectedCalendar == todayDay}
+						isDisabled={isThisMonth &&
+							selectedCalendar != todayDay &&
+							calendarGuesses.includes(day)}
+						onHover={hoverDay}
+						onClick={isThisMonth ? updateCalendar : showDay}
+						{getDayClass}
+					/>
 				{/each}
-			{/if}
+			{/key}
+			{#each Array.from({ length: layout.endDays }, (_, i) => i) as i (i)}
+				<div
+					class="relative flex items-center justify-center overflow-hidden border bg-gray-200 select-none"
+				>
+					<span
+						class="text-size-0 absolute top-0 right-[0%] z-10 rounded-bl-xl px-[2%] leading-none text-gray-500 italic"
+					>
+						{i + 1}
+					</span>
+
+					<span
+						class="text-size-0 absolute top-[25%] w-full truncate text-center text-gray-500 italic"
+					>
+						{monthNames[layout.next.month]}
+					</span>
+					<img
+						src={`/months/${monthNames[layout.next.month]}.png`}
+						alt={monthNames[layout.next.month]}
+						class="disabled m-0 h-full rounded-full p-0 opacity-15"
+						onerror={(e) => {
+							(e.currentTarget as HTMLImageElement).src = '/defaults/calendar.png';
+						}}
+					/>
+				</div>
+			{/each}
 		</div>
 	</div>
 	<div class="flex h-[10%] w-full items-center justify-center">
-		{#if selectedCalendar == todayDay}
-			<span class="text-size-5 text-center font-bold"
-				>Today is {weekdays[(selectedCalendar + startDay - 1) % 7]},
-				{monthNames[currentMonth]}
-				{todayDay}, {currentYear}!</span
+		{#if !isThisMonth}
+			<button
+				type="button"
+				data-month-back
+				class="btn preset-filled-primary-500 text-size-3 flex h-[85%] touch-manipulation items-center gap-[0.4em] rounded-full border-4 border-white px-[1em] font-bold shadow-lg hover:scale-105 active:scale-95"
+				aria-label="Back to this month: {monthLabel(thisMonth)}"
+				onclick={() => (monthsAway = 0)}
 			>
+				<Undo2 class="size-[1.1em]" strokeWidth={3} aria-hidden="true" />
+				Back to this month
+			</button>
+		{:else if selectedCalendar == todayDay}
+			<span class="text-size-5 text-center font-bold">Today is {todayText}!</span>
 		{:else if selectedCalendar != 0}
 			<h1 class="text-size-5 text-center font-bold">Let's find today on the calendar!</h1>
 		{/if}
