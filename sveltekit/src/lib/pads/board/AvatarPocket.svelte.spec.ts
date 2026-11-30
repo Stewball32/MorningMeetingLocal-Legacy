@@ -79,6 +79,43 @@ describe('AvatarPocket', () => {
 		]);
 	});
 
+	it('a long name goes on to a second line, at the name size (never smaller); short ones too keep it', () => {
+		render(AvatarPocket, {
+			props: {
+				...props(12.3),
+				avatars: [
+					{ key: 'p:ann', name: 'Ann', picture: '/pictures/ann.png' },
+					{ key: 'g:rose', name: 'Grandma Rose', picture: '' }
+				]
+			}
+		});
+		const pocket = document.querySelector('[data-pocket="sad"]');
+		expect(pocket?.getAttribute('data-name-lines')).toBe('2');
+		const sizes = [...document.querySelectorAll<HTMLElement>('[data-avatar-name]')].map(
+			(e) => e.style.fontSize
+		);
+		expect(sizes).toEqual(['12.3px', '12.3px']);
+		expect(
+			document.querySelector('[data-avatar-key="g:rose"] [data-avatar-name]')?.classList
+		).toContain('line-clamp-2');
+	});
+
+	it('short names only: one line', () => {
+		render(AvatarPocket, {
+			props: {
+				...props(12.3),
+				avatars: [
+					{ key: 'p:ann', name: 'Ann', picture: '/pictures/ann.png' },
+					{ key: 'p:ava', name: 'Ava', picture: '' }
+				]
+			}
+		});
+		expect(document.querySelector('[data-pocket="sad"]')?.getAttribute('data-name-lines')).toBe(
+			'1'
+		);
+		expect(document.querySelector('[data-avatar-name]')?.classList).toContain('truncate');
+	});
+
 	it('a tap on an avatar, or on its name, opens their sheet', async () => {
 		const p = props(12);
 		render(AvatarPocket, { props: p });

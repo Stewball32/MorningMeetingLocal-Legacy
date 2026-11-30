@@ -4,8 +4,10 @@ import {
 	NAME_EM,
 	NAME_LINE,
 	NAME_SHRINK,
+	NAME_WRAP_EM,
 	nameLeast,
 	nameSize,
+	needsTwoLines,
 	POCKET_AVATAR,
 	POCKET_GAP,
 	POCKET_NAMED_LEAST,
@@ -141,6 +143,24 @@ describe('names', () => {
 		// nothing to fit
 		expect(nameSize('', 97, 16)).toBe(16);
 		expect(nameSize('Ava', 0, 16)).toBe(16);
+	});
+
+	it('never smaller than the least size given (it is cut off with … instead)', () => {
+		expect(nameSize('Grandma Rose', 60, 12.3, 12.3)).toBe(12.3);
+		expect(nameSize('Grandma Rose', 97, 16.2, 15)).toBeGreaterThanOrEqual(15);
+		expect(nameSize('Ava', 97, 16, 12)).toBe(16);
+	});
+
+	it('a long name needs a second line (judged on the wide side); a short one never', () => {
+		const least = nameLeast(TV.slide);
+		// a pocket on the TV: about 77 px for a name
+		expect(needsTwoLines('Ava', 77, least)).toBe(false);
+		expect(needsTwoLines('Arthur', 77, least)).toBe(false);
+		expect(needsTwoLines('Grandma Rose', 77, least)).toBe(true);
+		expect(needsTwoLines('Ms. Frizzle', 77, least)).toBe(true);
+		expect(needsTwoLines('Mr. Jake', 77, least)).toBe(false);
+		expect(needsTwoLines('Grandma Rose', 0, least)).toBe(false);
+		expect(NAME_WRAP_EM).toBeGreaterThan(NAME_EM);
 	});
 
 	it('initials: the first letter of each of the first two words', () => {

@@ -43,19 +43,31 @@ export const NAME_LINE = 1.25;
 export const NAME_EM = 0.62;
 /** A long name can shrink to this much of the name size to fit, and is cut off (…) below it. */
 export const NAME_SHRINK = 0.75;
+/**
+ * How wide a name is, about, per character and px of font, when deciding whether it needs a
+ * second line: on the wide side (ABeeZee's capitals and m, Firefox), so a name that may not fit
+ * on one line gets the second one.
+ */
+export const NAME_WRAP_EM = 0.72;
 
 /** The smallest a name is drawn on a slide `slideHeight` px high (12.3 px on the TV). */
 export const nameLeast = (slideHeight: number) => Math.max(NAME_LEAST_PX, slideHeight * NAME_LEAST);
 
 /**
  * The font size (px) for `name` in `room` px across, drawn at `size` px: a long name gets
- * smaller so it fits on its line, down to NAME_SHRINK of `size` (it is cut off with … then).
+ * smaller so it fits on its line, down to NAME_SHRINK of `size`, and never below `least` (it is
+ * cut off with … then).
  */
-export const nameSize = (name: string, room: number, size: number) => {
+export const nameSize = (name: string, room: number, size: number, least = 0) => {
 	const characters = [...name.trim()].length;
 	if (characters === 0 || !(room > 0)) return size;
-	return Math.max(size * NAME_SHRINK, Math.min(size, room / (characters * NAME_EM)));
+	const fit = Math.max(size * NAME_SHRINK, Math.min(size, room / (characters * NAME_EM)));
+	return Math.min(size, Math.max(least, fit));
 };
+
+/** Whether `name` may not fit on one line `room` px wide at `size` px (on the wide side). */
+export const needsTwoLines = (name: string, room: number, size: number) =>
+	room > 0 && [...name.trim()].length * NAME_WRAP_EM * size > room;
 
 /**
  * Up to two letters for a person drawn without their own picture where there is no room for
