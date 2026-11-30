@@ -51,7 +51,7 @@ export interface PersonDaily extends DailyRecord {
 export interface IconRecord extends RecordModel {
 	name: string; // shown with the picture in Add New Guest's pictures and the Calendar's icon picker
 	image: string; // file name in this record's storage; '' when it has no picture
-	for_guests: boolean; // offered to one-off guests (Add New Guest, on the guest screen)
+	for_guests: boolean; // offered to new guests (Add New Guest, on the guest screen)
 	for_calendar: boolean; // offered to calendar observances
 }
 

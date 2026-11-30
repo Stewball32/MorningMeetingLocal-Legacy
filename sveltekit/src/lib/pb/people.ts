@@ -7,6 +7,7 @@ import {
 	recordFileUrl,
 	withFile,
 	writeOptions,
+	WRITE_TIMEOUT_MS,
 	type FileChange
 } from './requests.ts';
 import type { Person } from '#lib/pb/types.ts';
@@ -29,6 +30,50 @@ export function createPerson(fields: PersonFields, avatar?: File | null): Promis
 	return pb
 		.collection(PEOPLE)
 		.create<Person>(withFile(fields, 'avatar', avatar ?? undefined), writeOptions());
+}
+
+/** PocketBase refused the avatar file (its type or size: see the people collection's avatar field). */
+export const isAvatarRefused = (error: unknown) => {
+	const data = (error as { response?: { data?: Record<string, unknown> } } | null)?.response?.data;
+	return !!data && typeof data === 'object' && !!data.avatar;
+};
+
+/**
+ * Fetches a picture PocketBase has (e.g. an icon's: `iconPictureUrl`) as a file to upload, or
+ * undefined when it can't be fetched. Gives up like a save.
+ */
+export async function fetchPicture(url: string): Promise<File | undefined> {
+	try {
+		const response = await fetch(url, { signal: AbortSignal.timeout(WRITE_TIMEOUT_MS) });
+		if (!response.ok) return undefined;
+		const blob = await response.blob();
+		const name = decodeURIComponent(new URL(url).pathname.split('/').pop() || 'picture');
+		return new File([blob], name, { type: blob.type });
+	} catch (error) {
+		console.error("Couldn't fetch the picture:", error);
+		return undefined;
+	}
+}
+
+/**
+ * Creates a person with a copy of a picture (`pictureUrl`, e.g. an icon's) as their avatar, or
+ * without one when it can't be fetched or PocketBase refuses it as an avatar (its type or size).
+ * Throws like createPerson when the person can't be created.
+ */
+export async function createPersonWithPicture(
+	fields: PersonFields,
+	pictureUrl: string
+): Promise<Person> {
+	const picture = pictureUrl ? await fetchPicture(pictureUrl) : undefined;
+	if (picture) {
+		try {
+			return await createPerson(fields, picture);
+		} catch (error) {
+			if (!isAvatarRefused(error)) throw error;
+			console.error('PocketBase refused the picture as an avatar:', error);
+		}
+	}
+	return await createPerson(fields);
 }
 
 export function updatePerson(

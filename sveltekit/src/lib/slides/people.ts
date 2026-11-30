@@ -7,6 +7,7 @@
 import { iconPictureUrl } from '#lib/pb/icons.ts';
 import { recordFileUrl } from '#lib/pb/requests.ts';
 import type { GuestDaily, IconRecord, Person } from '#lib/pb/types.ts';
+import type { PersonFields } from '#lib/people/form.ts';
 import { displayName } from '#lib/people/people.ts';
 import { isUnreachable } from '#lib/present/saveError.ts';
 
@@ -644,14 +645,139 @@ export const cleanGuestName = (text: string) => text.replace(/\s+/g, ' ').trim()
 const sameName = (a: string, b: string) =>
 	cleanGuestName(a).toLocaleLowerCase() === cleanGuestName(b).toLocaleLowerCase();
 
+/** The same name for Add New Guest: any case, with or without accents ("José" is "jose"). */
+const sameShownName = (a: string, b: string) => searchKey(a) === searchKey(b);
+
+/** The titles Add New Guest offers for a teacher (besides "No title", '', and one typed in). */
+export const GUEST_TITLES = ['Mr.', 'Mrs.', 'Ms.', 'Miss', 'Dr.'] as const;
+
+/** The longest title Add New Guest's "Other…" takes, in characters. */
+export const GUEST_TITLE_MAX = 20;
+
+/** The pronoun a title goes with: Mr. is he; Mrs., Ms. and Miss are she; any other, none. */
+export const titlePronoun = (title: string): GuestCheckInFields['pronoun'] => {
+	const key = cleanGuestName(title).toLocaleLowerCase().replace(/\.$/, '');
+	if (key === 'mr') return 'he';
+	if (key === 'mrs' || key === 'ms' || key === 'miss') return 'she';
+	return '';
+};
+
+/** Add New Guest's He / She: the one chosen, and whether it was tapped (not set by the title). */
+export interface GuestPronoun {
+	pronoun: GuestCheckInFields['pronoun'];
+	byHand: boolean;
+}
+
+/**
+ * He or She tapped: it is chosen (by hand), or, when it was the one chosen, nothing is (and a
+ * title picked next may choose one again).
+ */
+export const tapPronoun = (now: GuestPronoun, tapped: 'he' | 'she'): GuestPronoun =>
+	now.pronoun === tapped ? { pronoun: '', byHand: false } : { pronoun: tapped, byHand: true };
+
+/**
+ * Another title picked (or typed): its pronoun (Mr.: He; Mrs., Ms., Miss: She; any other: none),
+ * unless He or She was tapped by hand: a title never changes that.
+ */
+export const pronounForTitle = (now: GuestPronoun, title: string): GuestPronoun =>
+	now.byHand ? now : { pronoun: titlePronoun(title), byHand: false };
+
+/** Who Add New Guest adds: a regular guest on the People page. */
+export interface NewGuest {
+	/** the name without the title, as typed (e.g. "Lopez") */
+	name: string;
+	role: Person['role'];
+	/** the title (e.g. "Mr."); only a teacher's is saved */
+	title: string;
+	pronoun: GuestCheckInFields['pronoun'];
+	/** the icon picked (its picture is copied to the person), or '' for none */
+	icon: string;
+}
+
+/**
+ * What Add did: the guest is added and checked in (no `problem`), or what went wrong. `made`: the
+ * person it added to the People page, who isn't checked in yet (the next Add only checks them in).
+ */
+export interface NewGuestOutcome {
+	problem?: string;
+	made?: Person;
+}
+
+/** The title saved: a teacher's, without extra spaces; a student has none (like the People form). */
+export const newGuestTitle = ({ role, title }: Pick<NewGuest, 'role' | 'title'>) =>
+	role === 'teacher' ? cleanGuestName(title) : '';
+
+/** The name the new guest is shown with, like the slides show people: "Mr. Lopez". */
+export const newGuestShownName = (guest: Pick<NewGuest, 'name' | 'role' | 'title'>) =>
+	displayName({ name: cleanGuestName(guest.name), title: newGuestTitle(guest) });
+
+/** The People record Add New Guest creates (without the picture): an active regular guest. */
+export const newGuestPersonFields = (guest: NewGuest): PersonFields => ({
+	name: cleanGuestName(guest.name),
+	role: guest.role,
+	title: newGuestTitle(guest),
+	pronoun: guest.pronoun,
+	video_id: '',
+	video_start: 0,
+	video_end: 0,
+	birthday: '',
+	is_guest: true,
+	active: true
+});
+
+/**
+ * The board's tile for a regular guest Add New Guest just made (the board may not have them yet):
+ * a tap checks them in like any regular guest, with the icon picked when PocketBase didn't take
+ * it as their own picture (so the board still shows it).
+ */
+export const newPersonTile = (
+	person: Person,
+	icon: string,
+	icons: ReadonlyMap<string, IconRecord>
+): GuestTile => ({
+	key: `person:${person.id}`,
+	kind: 'regular',
+	label: displayName(person),
+	picture: guestPictureUrl(person, icons.get(icon)),
+	person,
+	fields: {
+		name: displayName(person),
+		pronoun: pronounOf(person),
+		avatar: person.avatar || !icons.has(icon) ? '' : icon,
+		person: person.id
+	},
+	lastSeen: ''
+});
+
+/** Someone else with the new guest's name: Add New Guest says so, but adds them all the same. */
+export interface Namesake {
+	/** a student or teacher (on their attendance page), or a regular guest with another title */
+	person: Person;
+	/** the regular guest's tile (check them in instead?) */
+	tile?: GuestTile;
+}
+
 export type NewGuestName =
-	/** the name can be used; `visitor`: a one-off guest with that name came before (or today) */
-	| { ok: true; name: string; visitor?: GuestTile }
+	/**
+	 * The name can be used (`name`: as it is saved; `shownAs`: with the title). `visitor`: a one-off
+	 * guest with that name came before (or today); `namesake`: someone else has the name.
+	 */
+	| { ok: true; name: string; shownAs: string; visitor?: GuestTile; namesake?: Namesake }
 	/** it can't; `tile`: the regular guest with that name (check them in instead) */
 	| { ok: false; problem: string; tile?: GuestTile };
 
-/** Checks the name typed for a new guest, against every guest the guest screen has (`tiles`). */
-export const checkNewGuestName = (text: string, tiles: readonly GuestTile[]): NewGuestName => {
+/**
+ * Checks the name typed for a new guest (`title`: the title saved with it), against every guest
+ * the guest screen has (`tiles`) and everyone on the People page (`people`). The same name, with
+ * the title, as a regular guest's: check them in instead. As an earlier visitor's: the same person?
+ * As an active student's or teacher's (or a regular guest's without their title): said, but allowed.
+ * (Any case, with or without accents.)
+ */
+export const checkNewGuestName = (
+	text: string,
+	tiles: readonly GuestTile[],
+	{ title = '', people = [] }: { title?: string; people?: readonly Person[] } = {}
+): NewGuestName => {
 	const name = cleanGuestName(text);
 	if (!name) return { ok: false, problem: "Type the guest's name first." };
 	if ([...name].length > GUEST_NAME_MAX)
@@ -659,10 +785,9 @@ export const checkNewGuestName = (text: string, tiles: readonly GuestTile[]): Ne
 			ok: false,
 			problem: `That name is too long. Please keep it to ${GUEST_NAME_MAX} letters or fewer.`
 		};
+	const shownAs = displayName({ name, title: cleanGuestName(title) });
 	const regular = tiles.find(
-		(tile) =>
-			tile.kind === 'regular' &&
-			(sameName(tile.label, name) || (!!tile.person && sameName(tile.person.name, name)))
+		(tile) => tile.kind === 'regular' && sameShownName(tile.label, shownAs)
 	);
 	if (regular)
 		return {
@@ -674,8 +799,41 @@ export const checkNewGuestName = (text: string, tiles: readonly GuestTile[]): Ne
 		};
 	// a one-off guest with that name: the first one who isn't here, if there is one (the same
 	// person, checked in with a tap?)
-	const visitors = tiles.filter((tile) => tile.kind === 'visitor' && sameName(tile.label, name));
-	return { ok: true, name, visitor: visitors.find((tile) => !tile.checkIn) ?? visitors[0] };
+	const visitors = tiles.filter(
+		(tile) => tile.kind === 'visitor' && sameShownName(tile.label, shownAs)
+	);
+	const visitor = visitors.find((tile) => !tile.checkIn) ?? visitors[0];
+	// a student or teacher with that name (with or without the title), or a regular guest with
+	// it and another title
+	const sameAs = (person: Person) =>
+		sameShownName(displayName(person), shownAs) || sameShownName(person.name, name);
+	const student = people.find((person) => person.active && !person.is_guest && sameAs(person));
+	const guest = tiles.find(
+		(tile) => tile.kind === 'regular' && !!tile.person && sameShownName(tile.person.name, name)
+	);
+	const namesake: Namesake | undefined = student
+		? { person: student }
+		: guest?.person
+			? { person: guest.person, tile: guest }
+			: undefined;
+	return {
+		ok: true,
+		name,
+		shownAs,
+		...(visitor && { visitor }),
+		...(namesake && { namesake })
+	};
+};
+
+/** What Add New Guest says about a namesake (see checkNewGuestName). */
+export const namesakeNote = ({ person, tile }: Namesake) => {
+	const who = displayName(person);
+	if (tile)
+		return tile.checkIn
+			? `${who} (a regular guest) is here today. If this is someone else, you can still add them.`
+			: `${who} is a regular guest already. If this is someone else, you can still add them.`;
+	const page = person.role === 'teacher' ? 'teacher' : 'student';
+	return `${who} is on the ${page} page already. If this is someone else, you can still add them.`;
 };
 
 /**
@@ -874,4 +1032,38 @@ export const guestBoardError = (
 	return action === 'checkIn' && message === `Couldn't add ${name}. Please try again.`
 		? `Couldn't check in ${name}. Please try again.`
 		: message;
+};
+
+/** What Add New Guest says when PocketBase didn't add the new guest to the People page. */
+export const newGuestError = (name: string, error: unknown): string => {
+	if (isUnreachable(error))
+		return `Can't reach PocketBase, so ${name} wasn't added. Please try again in a moment.`;
+	return `Couldn't add ${name}. Please try again.`;
+};
+
+/** How the check-in of a guest Add New Guest just made went wrong (see newGuestCheckInProblem). */
+export type NewGuestCheckIn =
+	/** they are checked in already (e.g. tapped on another screen meanwhile) */
+	| { done: true }
+	/** they weren't; `gone`: they were deleted on the People page meanwhile (Add makes them again) */
+	| { done: false; problem: string; gone: boolean };
+
+/** Add New Guest made the person, but couldn't check them in: what to say, and what Add does next. */
+export const newGuestCheckInProblem = (name: string, error: unknown): NewGuestCheckIn => {
+	const fields = fieldErrors(error);
+	if (Object.values(fields).some((field) => field?.code === 'validation_not_unique'))
+		return { done: true };
+	if (fields.person?.code === 'validation_missing_rel_records')
+		return {
+			done: false,
+			gone: true,
+			problem: `${name} was just deleted on the People page. Tap Add to add them again.`
+		};
+	return {
+		done: false,
+		gone: false,
+		problem: isUnreachable(error)
+			? `${name} is on the People page now, but isn't checked in: can't reach PocketBase. Tap “Try again” in a moment.`
+			: `${name} is on the People page now, but couldn't be checked in. Tap “Try again” to check them in.`
+	};
 };

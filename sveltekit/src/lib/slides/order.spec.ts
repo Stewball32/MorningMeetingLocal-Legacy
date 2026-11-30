@@ -15,14 +15,14 @@ import {
 /** Every screen → goes to from `from`, to the end of the slide (undefined: the next slide). */
 const forwardFrom = (from: AttendanceScreen, guestsCheckedIn: boolean) => {
 	const screens: (AttendanceScreen | undefined)[] = [];
-	for (let s: AttendanceScreen | undefined = from; s; )
+	for (let s: AttendanceScreen | undefined = from; s;)
 		screens.push((s = nextScreen(s, guestsCheckedIn)));
 	return screens;
 };
 /** Every screen ← goes to from `from`, to the start of the slide (undefined: the previous slide). */
 const backFrom = (from: AttendanceScreen, guestsCheckedIn: boolean) => {
 	const screens: (AttendanceScreen | undefined)[] = [];
-	for (let s: AttendanceScreen | undefined = from; s; )
+	for (let s: AttendanceScreen | undefined = from; s;)
 		screens.push((s = previousScreen(s, guestsCheckedIn)));
 	return screens;
 };

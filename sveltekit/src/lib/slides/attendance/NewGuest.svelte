@@ -1,8 +1,10 @@
 <!--
 	@component
-	"Add New Guest": adds someone the guest screen doesn't have yet, all on one page, and checks
-	them in: their name, he or she (optional), and a picture from a random set of the guest icons
-	("Other pictures" deals another). Add or Cancel. Problems are said here, in plain words.
+	"Add New Guest": adds someone the guest screen doesn't have yet, all on one page, as a regular
+	guest on the People page, and checks them in: Teacher or Student, a teacher's title (Mr., Mrs.,
+	Ms., Miss, Dr., none, or another one typed in), the name, He or She (or neither), and a picture
+	from a random set of the guest icons ("Other pictures" deals another), which they get a copy
+	of. Add or Cancel. Problems are said here, in plain words.
 
 	It covers the slide (so it is scaled with it) and keeps the keyboard: the arrow keys move the
 	caret instead of flipping the slide (the guest screen doesn't listen while this is open),
@@ -10,19 +12,29 @@
 	it where it was).
 -->
 <script lang="ts">
-	import type { IconRecord } from '#lib/pb/types.ts';
+	import type { IconRecord, Person } from '#lib/pb/types.ts';
 	import {
 		checkNewGuestName,
 		cleanGuestName,
 		dealPictures,
 		DEFAULT_AVATAR,
 		GUEST_NAME_MAX,
+		GUEST_TITLE_MAX,
+		GUEST_TITLES,
+		namesakeNote,
 		newGuestPictures,
+		newGuestShownName,
+		newGuestTitle,
 		PICTURES_AT_ONCE,
+		pronounForTitle,
 		samePictureProblem,
+		tapPronoun,
 		topUpPictures,
-		type GuestCheckInFields,
-		type GuestTile
+		type GuestPronoun,
+		type GuestTile,
+		type NewGuest,
+		type NewGuestName,
+		type NewGuestOutcome
 	} from '#lib/slides/people.ts';
 	import { onMount, tick, untrack } from 'svelte';
 	import { fade } from 'svelte/transition';
@@ -33,14 +45,19 @@
 		icons: Map<string, IconRecord>;
 		/** every guest the guest screen has, to find a name that is there already */
 		tiles: GuestTile[];
+		/** everyone on the People page (live), to say when a student or teacher has the name */
+		people?: readonly Person[];
 		/** icons in use today (check-ins, and the board): the pictures offered are others first */
 		inUse?: ReadonlySet<string>;
 		/** the name to start with (what the search has) */
 		name?: string;
 		/** like Math.random: which pictures are shown (for tests) */
 		random?: () => number;
-		/** checks the new guest in; resolves to what went wrong, or undefined once they are in */
-		add: (fields: GuestCheckInFields) => Promise<string | undefined>;
+		/**
+		 * Adds the new guest to the People page and checks them in (`made`: the person an earlier
+		 * Add made, who only needs checking in); resolves to what went wrong, if anything.
+		 */
+		add: (guest: NewGuest, made?: Person) => Promise<NewGuestOutcome>;
 		/** checks in a guest the screen has instead (a regular guest, or an earlier visitor) */
 		checkIn: (tile: GuestTile) => Promise<string | undefined>;
 		/** closes the popup: after Cancel (or Escape), or once the guest is in (`checkedIn`) */
@@ -50,6 +67,7 @@
 	let {
 		icons,
 		tiles,
+		people = [],
 		inUse = new Set(),
 		name: startName = '',
 		random = Math.random,
@@ -60,27 +78,51 @@
 
 	// svelte-ignore state_referenced_locally
 	let typed = $state(startName);
-	let pronoun: GuestCheckInFields['pronoun'] = $state('');
+	/** most visitors are grown-ups */
+	let role: Person['role'] = $state('teacher');
+	/** the title chip chosen ('' is "No title"), or OTHER for one typed in */
+	const OTHER = 'other';
+	let titleChoice: string = $state('');
+	let otherTitle = $state('');
+	let pronounState: GuestPronoun = $state({ pronoun: '', byHand: false });
 	let iconId = $state('');
 	/** what is wrong (shown above Add) */
 	let problem = $state('');
 	/** an earlier visitor had this name: the teacher said it is someone new */
 	let someoneNew = $state(false);
 	let saving = $state(false);
+	/**
+	 * An Add that put the guest on the People page, but couldn't check them in: the next Add only
+	 * checks that person in (nothing here changes meanwhile, so they are who the popup shows).
+	 */
+	let added: { guest: NewGuest; made: Person } | undefined = $state.raw();
+	/** the name check while Add saves (the new guest coming in live doesn't change it) */
+	let frozen: NewGuestName | undefined = $state.raw();
 
+	const pronoun = $derived(pronounState.pronoun);
+	const title = $derived(titleChoice === OTHER ? otherTitle : titleChoice);
+	const savedTitle = $derived(newGuestTitle({ role, title }));
 	const name = $derived(cleanGuestName(typed));
+	/** "Mr. Lopez" ('' without a name) */
+	const shownAs = $derived(name ? newGuestShownName({ name, role, title }) : '');
 	const tooLong = $derived([...name].length > GUEST_NAME_MAX);
-	// the regular guest with this name, or an earlier visitor with it (live: e.g. checked in on
-	// another screen meanwhile)
-	const check = $derived(checkNewGuestName(typed, tiles));
-	const regular = $derived(!check.ok ? check.tile : undefined);
-	const visitor = $derived(check.ok && !someoneNew ? check.visitor : undefined);
+	// The regular guest with this name (and title), or an earlier visitor with it, or a student or
+	// teacher (live: e.g. checked in on another screen meanwhile). Not the person this popup made.
+	const others = $derived(
+		added ? tiles.filter((tile) => tile.key !== `person:${added?.made.id}`) : tiles
+	);
+	const check = $derived(frozen ?? checkNewGuestName(typed, others, { title: savedTitle, people }));
+	const regular = $derived(!added && !check.ok ? check.tile : undefined);
+	const visitor = $derived(!added && check.ok && !someoneNew ? check.visitor : undefined);
+	const namesake = $derived(!added && check.ok ? check.namesake : undefined);
+	/** nothing can change once the guest is on the People page (or while Add saves) */
+	const locked = $derived(saving || !!added);
 
 	// A long name is shown once, beside its picture: the buttons then say "her" (or him, them).
 	const LONG_NAME = 24;
 	const isLong = (text: string) => [...text].length > LONG_NAME;
 	const whom = (value: string) => (value === 'he' ? 'him' : value === 'she' ? 'her' : 'them');
-	const addWhom = $derived(!name ? '' : isLong(name) ? whom(pronoun) : name);
+	const addWhom = $derived(!shownAs ? '' : isLong(shownAs) ? whom(pronoun) : shownAs);
 	/** "check in Grandma Rose", or "check her in" for a long name */
 	const checkInWords = (tile: GuestTile) =>
 		isLong(tile.label) ? `check ${whom(tile.fields.pronoun)} in` : `check in ${tile.label}`;
@@ -114,8 +156,9 @@
 		});
 	});
 	const picked = $derived(byId.get(iconId));
-	// the picked icon was deleted, or turned off for guests, meanwhile
-	const pickedGone = $derived(!!iconId && !picked);
+	// the picked icon was deleted, or turned off for guests, meanwhile (no matter once the guest is
+	// on the People page: they have their picture)
+	const pickedGone = $derived(!added && !!iconId && !picked);
 	const morePictures = $derived(choices.length > PICTURES_AT_ONCE);
 	// five rows of five (on a small screen they keep a size you can see and tap, and the grid
 	// scrolls: see the grid's class)
@@ -131,7 +174,7 @@
 
 	const pick = (id: string) => {
 		// a guest with the same name has this picture: the two couldn't be told apart
-		const clash = samePictureProblem(name, id, tiles);
+		const clash = samePictureProblem(shownAs, id, tiles);
 		if (clash) {
 			problem = clash;
 			return;
@@ -140,24 +183,48 @@
 		problem = '';
 	};
 
-	// --- Name and pronoun ----------------------------------------------------------------------
+	// --- Who: teacher or student, title, name, he or she ------------------------------------------
 
 	let dialog: HTMLElement | undefined = $state();
 	let nameBox: HTMLInputElement | undefined = $state();
+	let titleBox: HTMLInputElement | undefined = $state();
 
 	onMount(() => {
 		// an empty name: the box (and the on-screen keyboard); a name from the search: the popup
 		tick().then(() => (typed ? dialog : nameBox)?.focus());
 	});
 
-	const nameTyped = (value: string) => {
-		typed = value;
+	const changed = () => {
 		problem = '';
 		someoneNew = false;
 	};
 
+	const nameTyped = (value: string) => {
+		typed = value;
+		changed();
+	};
+
+	const pickRole = (value: Person['role']) => {
+		role = value;
+		changed();
+	};
+
+	/** a title chip: Mr. chooses He, and Mrs., Ms. and Miss She, unless one was tapped by hand */
+	const pickTitle = (value: string) => {
+		titleChoice = value;
+		pronounState = pronounForTitle(pronounState, value === OTHER ? otherTitle : value);
+		changed();
+		if (value === OTHER) tick().then(() => titleBox?.focus());
+	};
+
+	const titleTyped = (value: string) => {
+		otherTitle = value;
+		pronounState = pronounForTitle(pronounState, value);
+		changed();
+	};
+
 	const togglePronoun = (value: 'he' | 'she') => {
-		pronoun = pronoun === value ? '' : value;
+		pronounState = tapPronoun(pronounState, value);
 	};
 
 	// --- Add, or check in instead ----------------------------------------------------------------
@@ -175,8 +242,21 @@
 	const toNameQuestion = () =>
 		tick().then(() => dialog?.querySelector<HTMLElement>('[data-name-question] button')?.focus());
 
+	const save = async (guest: NewGuest, made?: Person) => {
+		saving = true;
+		frozen = check;
+		const outcome = await add(guest, made);
+		saving = false;
+		frozen = undefined;
+		if (!outcome.problem) return close(true);
+		problem = outcome.problem;
+		added = outcome.made ? { guest, made: outcome.made } : undefined;
+	};
+
 	const addGuest = async () => {
 		if (saving) return; // a double tap on Add saves the guest once
+		// on the People page already: only the check-in is tried again
+		if (added) return save(added.guest, added.made);
 		// (the People page or another screen may have changed the guests meanwhile)
 		if (!check.ok) {
 			if (check.tile) {
@@ -201,17 +281,13 @@
 			problem = `Pick a picture for ${addWhom || 'them'} first.`;
 			return;
 		}
-		const clash = samePictureProblem(check.name, iconId, tiles);
+		const clash = samePictureProblem(check.shownAs, iconId, tiles);
 		if (clash) {
 			problem = clash;
 			return;
 		}
 		problem = '';
-		saving = true;
-		const error = await add({ name: check.name, pronoun, avatar: iconId, person: '' });
-		saving = false;
-		if (error) problem = error;
-		else close(true);
+		await save({ name: check.name, role, title: savedTitle, pronoun, icon: iconId });
 	};
 
 	// --- Keys --------------------------------------------------------------------------------------
@@ -227,7 +303,9 @@
 			// fullscreen buttons aren't. From anywhere else (the popup itself, the page), Tab goes to
 			// the first control and Shift+Tab to the last.
 			const focusable = [
-				...dialog.querySelectorAll<HTMLElement>('button:not(:disabled), input, a[href]')
+				...dialog.querySelectorAll<HTMLElement>(
+					'button:not(:disabled), input:not(:disabled), a[href]'
+				)
 			];
 			if (focusable.length === 0) return;
 			const at = focusable.indexOf(document.activeElement as HTMLElement);
@@ -260,6 +338,9 @@
 	// (a long name wraps inside the popup, at its spaces, or anywhere if it has none)
 	const bigButton =
 		'btn text-size-2 max-w-full rounded-full border-2 px-[1em] py-[0.35em] text-center leading-tight font-bold [overflow-wrap:anywhere] whitespace-normal disabled:opacity-50';
+	/** a choice (Teacher / Student, a title, He / She): filled when it is the one chosen */
+	const chosenClass = (chosen: boolean) =>
+		chosen ? 'preset-filled-primary-500' : 'preset-tonal-surface';
 	const label = 'text-size-2 font-semibold';
 </script>
 
@@ -300,10 +381,11 @@
 		class="card preset-filled-primary-50-950 flex h-[95%] w-[95%] gap-[2.5%] rounded-3xl border-2 p-[1.8%] shadow-xl"
 		data-new-guest
 	>
-		<!-- who: the name, he or she, what is wrong, and Add (the pictures get the whole height) -->
+		<!-- who: teacher or student, the title, the name, he or she, what is wrong, and Add (the
+		pictures get the whole height) -->
 		<div class="flex w-[40%] min-w-0 flex-col gap-[0.6em]">
 			<!-- (on a small screen, what doesn't fit scrolls here: Add stays in sight below) -->
-			<div class="flex min-h-0 flex-1 flex-col gap-[0.6em] overflow-y-auto pr-[0.5%]">
+			<div class="flex min-h-0 flex-1 flex-col gap-[0.5em] overflow-y-auto pr-[0.5%]">
 				<div class="flex items-start justify-between gap-[0.5em]">
 					<h2 id="new-guest-title" class="text-size-3 leading-tight font-black">Add New Guest</h2>
 					<button
@@ -316,6 +398,82 @@
 					</button>
 				</div>
 
+				<!-- the People page's role -->
+				<div class="flex gap-[0.6em]" role="group" aria-label="Teacher or student">
+					{#each [['teacher', 'Teacher'] as const, ['student', 'Student'] as const] as [value, text] (value)}
+						<button
+							type="button"
+							class="{bigButton} min-w-0 flex-1 px-[0.5em] {chosenClass(role === value)}"
+							aria-pressed={role === value}
+							disabled={locked}
+							data-role={value}
+							onclick={() => pickRole(value)}
+						>
+							{text}
+						</button>
+					{/each}
+				</div>
+
+				<!-- a teacher's title (a student has none, like on the People page) -->
+				{#if role === 'teacher'}
+					<div
+						class="text-size-1 flex flex-wrap items-center gap-[0.45em]"
+						role="group"
+						aria-label="Title"
+						data-titles
+					>
+						{#each [...GUEST_TITLES, ''] as value (value)}
+							<button
+								type="button"
+								class="btn min-w-[3.6em] rounded-full border-2 px-[0.75em] py-[0.4em] leading-tight font-bold disabled:opacity-50 {chosenClass(
+									titleChoice === value
+								)}"
+								aria-pressed={titleChoice === value}
+								disabled={locked}
+								data-title={value}
+								onclick={() => pickTitle(value)}
+							>
+								{value || 'No title'}
+							</button>
+						{/each}
+						{#if titleChoice === OTHER}
+							<input
+								bind:this={titleBox}
+								class="input w-[7em] rounded-full border-2 px-[0.7em] py-[0.35em] font-bold"
+								type="text"
+								value={otherTitle}
+								maxlength={GUEST_TITLE_MAX}
+								placeholder="e.g. Coach"
+								aria-label="Title"
+								autocomplete="off"
+								autocapitalize="words"
+								spellcheck="false"
+								enterkeyhint="next"
+								readonly={locked}
+								data-title-other-box
+								oninput={(event) => titleTyped(event.currentTarget.value)}
+								onkeydown={(event) => {
+									if (event.key === 'Enter') {
+										event.preventDefault();
+										nameBox?.focus();
+									}
+								}}
+							/>
+						{:else}
+							<button
+								type="button"
+								class="btn preset-tonal-surface rounded-full border-2 border-dashed px-[0.75em] py-[0.4em] leading-tight font-semibold disabled:opacity-50"
+								aria-pressed="false"
+								disabled={locked}
+								data-title-other
+								onclick={() => pickTitle(OTHER)}
+							>
+								Other…
+							</button>
+						{/if}
+					</div>
+				{/if}
+
 				<label class="flex flex-col gap-[0.2em]" for="new-guest-name">
 					<span class={label}>Name</span>
 					<!-- no maxlength: it counts an emoji as two characters; Add says when it is too long -->
@@ -325,11 +483,12 @@
 						class="input text-size-3 rounded-2xl border-2 px-[0.6em] py-[0.25em]"
 						type="text"
 						value={typed}
-						placeholder="e.g. Grandma Rose"
+						placeholder={role === 'teacher' ? 'e.g. Lopez' : 'e.g. Maya'}
 						autocomplete="off"
 						autocapitalize="words"
 						spellcheck="false"
 						enterkeyhint="done"
+						readonly={locked}
 						aria-invalid={tooLong || (!!problem && !name)}
 						aria-describedby="new-guest-name-hint new-guest-problem"
 						oninput={(event) => nameTyped(event.currentTarget.value)}
@@ -341,14 +500,16 @@
 						}}
 					/>
 					<!-- (it gives way to a question about the name, for room) -->
-					{#if tooLong || !(regular || visitor)}
+					{#if tooLong || !(regular || visitor || namesake)}
 						<span
 							id="new-guest-name-hint"
 							class="text-size-0 {tooLong ? 'text-error-700 font-semibold' : 'opacity-70'}"
 						>
 							{tooLong
 								? `Too long: up to ${GUEST_NAME_MAX} letters, please.`
-								: `Up to ${GUEST_NAME_MAX} letters.`}
+								: role === 'teacher'
+									? `Without the title. Up to ${GUEST_NAME_MAX} letters.`
+									: `Up to ${GUEST_NAME_MAX} letters.`}
 						</span>
 					{/if}
 				</label>
@@ -422,32 +583,39 @@
 						</div>
 					</div>
 				{/if}
-
-				<div class="flex flex-col gap-[0.3em]" role="group" aria-labelledby="new-guest-pronoun">
-					<p id="new-guest-pronoun" class={label}>
-						He or she? <span class="font-normal opacity-80">(optional)</span>
+				<!-- a student or teacher (or a regular guest with another title) has the name: said, but
+				Add adds them all the same -->
+				{#if namesake && !regular}
+					<p
+						class="text-size-0 text-warning-800 leading-tight font-semibold [overflow-wrap:anywhere]"
+						role="status"
+						data-namesake
+					>
+						{namesakeNote(namesake)}
 					</p>
-					<div class="flex gap-[0.6em]">
-						{#each [['he', 'He'] as const, ['she', 'She'] as const] as [value, text] (value)}
-							<button
-								type="button"
-								class="{bigButton} text-size-3 min-w-[30%] {pronoun === value
-									? 'preset-filled-primary-500'
-									: 'preset-tonal-surface'}"
-								aria-pressed={pronoun === value}
-								data-pronoun={value}
-								onclick={() => togglePronoun(value)}
-							>
-								{text}
-							</button>
-						{/each}
-					</div>
+				{/if}
+
+				<!-- he or she (or neither: tapping the one chosen again unpicks it) -->
+				<div class="flex gap-[0.6em]" role="group" aria-label="He or she">
+					{#each [['he', 'He'] as const, ['she', 'She'] as const] as [value, text] (value)}
+						<button
+							type="button"
+							class="{bigButton} text-size-3 min-w-[30%] {chosenClass(pronoun === value)}"
+							aria-pressed={pronoun === value}
+							disabled={locked}
+							data-pronoun={value}
+							onclick={() => togglePronoun(value)}
+						>
+							{text}
+						</button>
+					{/each}
 				</div>
 
 				<div class="mt-auto flex flex-col gap-[0.4em]">
 					<!-- The guest as they will be, right above Add: the picture picked (never lost when other
-					pictures are dealt) and the whole name. (Not while there is a question about the name:
-					it needs the room, and shows who has that name. On a small screen: beside Add.) -->
+					pictures are dealt) and the whole name, with the title. (Not while there is a question
+					about the name: it needs the room, and shows who has that name. On a small screen:
+					beside Add.) -->
 					{#if !(regular || visitor)}
 						<div
 							class="text-size-2 hidden min-w-0 items-center gap-[0.5em] rounded-2xl border-2 border-dashed px-[0.6em] py-[0.3em] lg:flex"
@@ -455,12 +623,12 @@
 						>
 							{@render previewPicture()}
 							<span
-								class="line-clamp-2 min-w-0 leading-tight font-semibold [overflow-wrap:anywhere] {name
+								class="line-clamp-2 min-w-0 leading-tight font-semibold [overflow-wrap:anywhere] {shownAs
 									? ''
 									: 'opacity-60'}"
 								data-new-guest-preview-name
 							>
-								{name || 'New guest'}
+								{shownAs || 'New guest'}
 							</span>
 						</div>
 					{/if}
@@ -501,7 +669,13 @@
 					data-new-guest-add
 					onclick={addGuest}
 				>
-					{saving ? `Adding${addWhom ? ` ${addWhom}` : ''}…` : `Add${addWhom ? ` ${addWhom}` : ''}`}
+					{#if added}
+						{saving ? 'Checking in…' : 'Try again'}
+					{:else}
+						{saving
+							? `Adding${addWhom ? ` ${addWhom}` : ''}…`
+							: `Add${addWhom ? ` ${addWhom}` : ''}`}
+					{/if}
 				</button>
 			</div>
 		</div>
@@ -514,7 +688,7 @@
 					<button
 						type="button"
 						class="btn preset-tonal-primary text-size-1 flex items-center gap-[0.4em] rounded-full border-2 px-[0.9em] py-[0.2em] font-semibold disabled:opacity-50"
-						disabled={!morePictures}
+						disabled={!morePictures || locked}
 						title={morePictures ? undefined : 'These are all the pictures for guests.'}
 						data-other-pictures
 						onclick={otherPictures}
@@ -549,9 +723,10 @@
 							type="button"
 							class="btn {choice.value === iconId
 								? 'preset-filled-primary-500'
-								: 'preset-tonal-surface'} flex h-full min-h-0 w-full min-w-0 flex-col items-center justify-center gap-[3%] rounded-2xl border-2 p-[5%] whitespace-normal"
+								: 'preset-tonal-surface'} flex h-full min-h-0 w-full min-w-0 flex-col items-center justify-center gap-[3%] rounded-2xl border-2 p-[5%] whitespace-normal disabled:opacity-60"
 							aria-pressed={choice.value === iconId}
 							title={choice.label}
+							disabled={locked}
 							data-picture={choice.value}
 							onclick={() => pick(choice.value)}
 						>
