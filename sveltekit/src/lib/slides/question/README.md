@@ -1,0 +1,51 @@
+# The Question of the Day slide (`qotd-slide`)
+
+The presenter's third slide, after the Calendar (`SLIDES = ['attendance', 'calendar', 'question']`
+in `#lib/slides/order.ts`: indexes 0 and 1 don't move). The spec is `/var/tmp/mmplan/qotd-spec.md`
+(Q5, Q6); the data it reads is `#lib/videos-and-questions.md`, the answer pads' core
+`#lib/pads/README.md`.
+
+| File                      | What                                                                                                             |
+| ------------------------- | ---------------------------------------------------------------------------------------------------------------- |
+| `+slide.svelte`           | the slide: its two pages, the day's pick (`class_dailies.question`), Random / Find / Change question, the arrows |
+| `QuestionStart.svelte`    | page 0 before a question is picked (or after it was deleted): "Random question", "Find a question"               |
+| `QuestionFind.svelte`     | Find, on the slide: every question (seasonal ones too), its thumbnail and when it was asked; a tap picks         |
+| `QuestionThumb.svelte`    | a question's small picture in Find (its picture, its video's YouTube thumbnail, or an icon; never broken)        |
+| `QuestionBoard.svelte`    | page 0 with a question: the text, its media, the picture row, Yes / No columns, the rail, the sheet, the pads    |
+| `QuestionMedia.svelte`    | the question's picture or YouTube clip (start/end), with the "open on YouTube" button and the focus given back   |
+| `ChangeQuestion.svelte`   | the small "Change question" control (Random again / Find), bottom left                                           |
+| `ConfirmChange.svelte`    | "Bluey and 5 others answered this one. Change it?"                                                               |
+| `FollowUp.svelte`         | page 1: "Do more people say Yes or No?" with the counting screens' boxes                                         |
+| `questionSlide.ts`        | pure: `randomFor`, `changeLine`, `questionTextSize`, `followUpSolved`                                            |
+| `liveQuestions.svelte.ts` | the questions, live (a LiveList), and `missing` (no migration 9)                                                 |
+| `#lib/slides/math/*`      | the counting screens' shared parts (`MathBox`, `MathLabel`, `MathGroup`, `math.ts`), also How Many People?'s     |
+
+## How it behaves
+
+- **The day's state** is `class_dailies.question` (`QuestionDay`): `id` (today's question), `asked`
+  (every pick today), `page` (0 or 1, the screen's own place, like the Calendar's) and `followUp`
+  (page 1's guesses). A pick merges `pickQuestion(day, id)` into it and saves the question's
+  `last_asked` (`markAsked`). Every presenter follows it live.
+- **Random** (`randomFor`): `pickRandom` over the questions in random picks, never the one on the
+  slide or one picked earlier today while there is another. **Find** searches every question.
+- **Change question** asks first when someone answered the question on the slide; the old answers
+  stay under their key, and the new question starts empty and hidden (its own `revealed`).
+- **The pads**: `QuestionBoard` publishes `qotdQuestion(question, smallPicture)` with `padQuestion`
+  while it is shown. The slide draws one board per question (`{#key question.id}`), so a new question
+  is a new publisher: the old one releases its own question, the new one claims (a pick here, or
+  arriving by an arrow) or adopts (a load). On page 1, or with no question, nothing is published:
+  the pads say "Look at the board!".
+- **Show**: the rail's eye, per question (`pads.revealed['qotd:<id>']`). Opening page 1 turns it on,
+  once per visit.
+- **Page 1** counts the invited answerers who said Yes and No (`yesNoOf`), live. Its boxes are the
+  math screens' (`numberOptions`, `optDist`, guesses, hints, the right / wrong sounds); the middle
+  one offers `COMPARE_SIGNS`. The keys are the math screens' (→ fills in Yes, No, then the sign;
+  ← takes them away), the slide's arrows never wait.
+- **→ and ←** are never held. Typing in Find's box doesn't page.
+- **Without migration 9** (or the answer pads' 7) the slide says it isn't set up and writes nothing.
+
+## Tests
+
+`questionSlide.spec.ts` (pure), `Question.svelte.spec.ts` (the slide in jsdom with fake answers and
+questions), `#lib/slides/math/math.spec.ts`. The browser suites are in
+`/var/tmp/mmq1/builder-S/suites/qotd` (see its README).

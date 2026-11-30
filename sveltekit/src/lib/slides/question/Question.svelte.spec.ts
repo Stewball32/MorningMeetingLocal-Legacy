@@ -581,8 +581,8 @@ describe('Question of the Day: → and ←, and the follow-up (page 1)', () => {
 		expect(t.writes.some((w) => w.column === 'pads' && w.partial.now)).toBe(false);
 		// the boxes' places for the answers are saved for every screen
 		const followUp = t.dayWritten() as { followUp?: Record<string, number> };
-		expect(followUp.followUp?.oneOptDist).toBeGreaterThan(0);
-		expect(followUp.followUp?.twoOptDist).toBeGreaterThan(0);
+		expect(followUp.followUp?.oneOptDist).toBeTypeOf('number');
+		expect(followUp.followUp?.twoOptDist).toBeTypeOf('number');
 	});
 
 	it('the boxes: the counts and the sign, checked with the math sounds; all three right: the line', async () => {

@@ -224,6 +224,7 @@
 		page = next;
 		finding = false;
 		confirming = undefined;
+		note = '';
 		arrivedHere = true;
 		if (!missing) updateClassDailySlide('question', { page: next });
 	};

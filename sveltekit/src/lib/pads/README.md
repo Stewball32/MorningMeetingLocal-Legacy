@@ -56,7 +56,7 @@ Types: `PadQuestion` (what `pads.now` holds), `PadQuestionSpec` (a question with
 | `picksOf(value)`, `hasPicks(value)`, `newest(a, b)`                                                 | small utilities                                                                                                                                                                                                                                                                                                   |
 | `checkQuestion(x)`, `validQuestion(x)`                                                              | is `pads.now` showable; `{ ok: false, newer: true }` means a newer version (the pad reloads once, at most every 5 min)                                                                                                                                                                                            |
 | `openQuestion(classDaily, today)`, `padsColumn(raw)`, `isRevealed(pads, key)`, `roundOf(pads, key)` | reading `class_dailies.pads` safely (anything malformed is dropped)                                                                                                                                                                                                                                               |
-| `drawnLayout(q)`                                                                                    | `'faces'`, or `'tiles'` for a layout this version doesn't draw                                                                                                                                                                                                                                                    |
+| `drawnLayout(q)`                                                                                    | `'faces'`, `'yesno'` (the Question of the Day), or `'tiles'` for a layout this version doesn't draw                                                                                                                                                                                                               |
 | `COLOR_CSS[token]`                                                                                  | the colour a choice's `color` is drawn in, the same on the board and the pads                                                                                                                                                                                                                                     |
 
 Constants: `LOTS_POCKET` (`'*lots'`, never a choice id), `MAX_PICKS` (9), `PADS_VERSION`.
@@ -142,6 +142,21 @@ taps.holdAll();
 
 Times, not timers (`performance.now()`): a late timer can't swallow the next real tap. Tiles
 never wait for each other or for their save.
+
+## Yes or No (the Question of the Day)
+
+A question with `layout: 'yesno'` (`qotdQuestion` in `qotd.ts`) is drawn by these parts; Feelings
+draws exactly as before (each new prop has Feelings' value as its default).
+
+| Part                       | What                                                                                                                                                                        |
+| -------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `ui/ChoiceMark.svelte`     | a check for `yes`, a cross for `no` (a dot for any other choice without a picture), in the text colour: the same marks on the board, the sheet, the pads and the Helper bar |
+| `ui/YesNoButtons.svelte`   | the pad's two huge buttons (Me and Helper): side by side, or one above the other on a phone held upright; a pick ringed, with "Mine!" or the person's picture and a check   |
+| `ui/PromptPicture.svelte`  | `PadQuestion.picture`, small at the start of the prompt (nothing without one, or when it doesn't load)                                                                      |
+| `ui/HelperBar.svelte`      | after Show, a pick without a picture shows its mark in its colour                                                                                                           |
+| `board/YesNoColumn.svelte` | a Yes or No column on the board: its heading and the pocket (AvatarPocket), with the count after Show                                                                       |
+| `board/AnswerSheet.svelte` | `layout="yesno"`: a big Yes and No in one row, with their marks; `label` names the choices for screen readers                                                               |
+| `board/PadsRail.svelte`    | `what`: what the eye shows ("Show the answers"; Feelings: "Show the feelings")                                                                                              |
 
 ## Notes for the builders
 
