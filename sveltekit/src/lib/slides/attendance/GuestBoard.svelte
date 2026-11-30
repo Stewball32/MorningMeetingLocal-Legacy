@@ -1,10 +1,10 @@
 <!--
 	@component
-	The guest screen, the meeting's first: "Any guests today?" Yes / No (saved in
+	The guest screen, after the teachers: "Any guests today?" Yes / No (saved in
 	`attendance.hasGuests`, so every screen shows the same answer). On Yes, and whenever a guest is
 	checked in, the board: up to eight guests (two rows of four), the most recent first. One tap
 	checks a guest in, another takes it back. Under it, the search finds every other guest, and
-	"Add New Guest" adds someone new.
+	"Add New Guest" adds someone new (a regular guest on the People page) and checks them in.
 -->
 <script module lang="ts">
 	import type { GuestDaily } from '#lib/pb/types.ts';
@@ -125,7 +125,7 @@
 	let order: string[] = $state.raw([]);
 	const reorder = () => (order = guestOrder(tiles));
 
-	/** the screen is gone (→ to the students): what it was waiting for only goes to the cache */
+	/** the screen is gone (← or → to another one): what it was waiting for only goes to the cache */
 	let gone = false;
 	const loadEarlier = async () => {
 		if (loadingEarlier) return;
@@ -593,7 +593,7 @@
 		{@render answerControl('top-[3%]')}
 		<div class="flex h-full w-full flex-col items-center justify-center gap-[5%] pb-[4%]">
 			<h1 class="text-size-8 text-center font-black">No guests today!</h1>
-			<p class="text-size-4 text-center">That's OK. Tap → to take attendance.</p>
+			<p class="text-size-4 text-center">That's OK. Tap → to count everyone.</p>
 		</div>
 	{:else}
 		<!-- the heading's line has the answer beside it; the note's line is the whole width under it -->

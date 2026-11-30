@@ -171,7 +171,7 @@ function setup(
 		/** what the presenter has: today's check-ins (realtime) and the saved answer */
 		show: (props: { guestDailies?: GuestDaily[]; hasGuests?: boolean | undefined }) =>
 			view.rerender(props),
-		/** the screen goes (→ to the students) */
+		/** the screen goes (← or → to another one) */
 		unmount: () => view.unmount()
 	};
 }

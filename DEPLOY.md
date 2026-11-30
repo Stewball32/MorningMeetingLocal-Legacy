@@ -3,8 +3,8 @@
 This version adds the People, Icons, Calendar Observances and Settings pages, the Home page, the
 zoom-proof presenter and the presenter fixes. The calendar also shows birthdays, built-in holidays
 can show under another name, and the class's own days can move (e.g. the 4th Thursday in November).
-Icons no longer have an emoji: an icon is a picture with a name of its own. The meeting now starts
-with the guest screen and a Welcome screen for the guests (see "Afterwards"). The Settings page sets
+Icons no longer have an emoji: an icon is a picture with a name of its own. After the teachers, the
+meeting now has a guest screen and a Welcome screen for the guests (see "Afterwards"). The Settings page sets
 the guests' welcome song, the first day of the week, and the sounds. It changes the database with
 six migrations:
 1. `1795321340_created_people.js`: students and teachers move into one `people` collection.
@@ -137,13 +137,13 @@ BK=~/mm-backups; mkdir -p "$BK"
    - /calendar has a Birthdays section that says "No birthdays yet" ("Can't load the birthdays" means migration 4 is missing: go to C1).
      Birthdays are set on /people. One set there shows in that section and on the calendar slide, and like the mark below, it counts as using the new version.
    - /settings shows the welcome song (from 3:21 to 3:43, "This is the original song"), the week starting on Sunday, and five sounds on Default. Press ▶ on "Right answer": it plays. Change nothing there for now.
-   - The presenter starts with the guests: "Any guests today?" with Yes and No. With no answer, → goes straight to the students' attendance.
-     - Go back with the ← on the screen and tap **No**: it says "No guests today!", and → goes to the students again. Go back once more and tap "Guests: No" (with a pencil) in the top corner: the question is back.
-     - Tap **Yes**: "Who is here?" shows up to eight guests (two rows of four), the most recent first. Tap a guest: they show "✓ Here!". → now shows the Welcome screen ("Let's welcome …!" and the welcome song, which waits for a tap on play), and → again goes to the students.
+   - The presenter starts with the students' attendance. Press → (without marking anyone) past How Many Students? and the teachers: the guest screen comes next, "Any guests today?" with Yes and No. With no answer, → goes straight to How Many People?.
+     - Go back with the ← on the screen and tap **No**: it says "No guests today!", and → goes to How Many People? again. Go back once more and tap "Guests: No" (with a pencil) in the top corner: the question is back. ← from the guest screen goes back to the teachers.
+     - Tap **Yes**: "Who is here?" shows up to eight guests (two rows of four), the most recent first. Tap a guest: they show "✓ Here!". → now shows the Welcome screen ("Let's welcome …!" and the welcome song, which waits for a tap on play), and → again goes to How Many People?.
      - Go back to the guests and tap that guest again to take the check-in back: their picture stays where it was.
      - Type the first letters of a guest's name in the search box under the guests (e.g. a visitor from last year): only the guests with those letters show. Tap the search box's × (or press Escape) to see the board again.
-     - Type a name nobody has (e.g. "Test Guest"): it says "No guest called "Test Guest" yet." Tap **Add New Guest**: the name is already filled in. Tap She, tap a picture ("Other pictures" shows others; the picked one stays), then **Add Test Guest**: the board shows them as here, at the front. Tap them to take them back.
-     - A regular guest's check-in that is left in place counts as using the new version, like the mark below.
+     - Type a name nobody has (e.g. "Test Guest"): it says "No guest called "Test Guest" yet." Tap **Add New Guest**: the name is already filled in, with Teacher and "No title" chosen. Tap She, tap a picture ("Other pictures" shows others; the picked one stays), then **Add Test Guest**: the board shows them as here, at the front, and /people lists Test Guest under Guests, with that picture. Tap them on the board to take them back, then delete Test Guest on /people.
+     - A regular guest's check-in that is left in place, or a guest added with Add New Guest that is not deleted on /people, counts as using the new version, like the mark below.
    - Mark one student here and reload: it stays. That counts as using the new version: from then on, going back means C1 (or C2 with `MM_PEOPLE_FORCE_DOWN=1`, which throws that mark away).
    - Keep `$BK` for a few weeks.
 
@@ -181,9 +181,10 @@ BK=~/mm-backups; mkdir -p "$BK"
 
 - **The admin dashboard:** don't change the fields of `people`, `people_dailies`, `icons`, `calendar_observances`, `class_dailies` or `settings` there. Add and edit things at `/people`, `/icons`, `/calendar` and `/settings` instead. (If the one `settings` record is deleted there, the slides use the defaults until /settings saves it again.)
 - **The old collections** stay in the database as `legacy_students`, `legacy_teachers`, `legacy_student_dailies` and `legacy_teacher_dailies` (only visible to the admin). They can be deleted later, once the new version has been in use for a while.
-- **The meeting now starts with the guests.** The order is: Guests, Welcome, the students, How Many Students?, the teachers, How Many People?, then the Calendar.
-  - The guest screen asks "Any guests today?" first (Yes / No; every open screen shows the same answer, and "Guests: Yes" with a pencil, in the top corner, changes it). On Yes it shows up to eight guests, the most recent first: the regular guests (People page, Guest on) and every earlier visitor. Tap a guest who is here; tap again to take it back. The search box under them finds every other guest, by any part of the name. "Add New Guest" adds someone new on one page: their name, he or she (optional), and a picture from a random set of the Icons page's guest pictures ("Other pictures" shows more). No, or no answer, means no guests: → goes on to the students. A guest checked in always shows the board, and the answer can't be No until they are taken back.
+- **The guests now come after the teachers.** The order is: the students, How Many Students?, the teachers, Guests, Welcome, How Many People?, then the Calendar.
+  - The guest screen asks "Any guests today?" first (Yes / No; every open screen shows the same answer, and "Guests: Yes" with a pencil, in the top corner, changes it). On Yes it shows up to eight guests, the most recent first: the regular guests (People page, Guest on) and every earlier visitor. Tap a guest who is here; tap again to take it back. The search box under them finds every other guest, by any part of the name. No, or no answer, means no guests: → goes on to How Many People?. A guest checked in always shows the board, and the answer can't be No until they are taken back.
+  - "Add New Guest" adds someone new on one page: Teacher or Student, a title for a teacher (Mr., Mrs., Ms., Miss, Dr., No title, or another one typed in), the name, He or She (or neither), and a picture from a random set of the Icons page's guest pictures ("Other pictures" shows more). Add puts them on the People page as a regular guest, with a copy of that picture, and checks them in. Taking the check-in back leaves them on the People page, where a mistake can be fixed or the guest deleted.
   - Welcome ("Let's welcome …!" and the welcome song) only shows when a guest is checked in; the video starts when someone presses play.
-  - On a day started before the update, the attendance screens start again from the guest screen, with that day's Yes / No answer (a day left on the Calendar still opens on the Calendar).
+  - On a day started before the update, the attendance screens start again from the students, with that day's Yes / No answer for the guests (a day left on the Calendar still opens on the Calendar).
 - **The presenter now always fills its window.** Ctrl+plus/minus no longer changes the slide size, only the corner buttons. Fullscreen (F11 or the button) gives the biggest slide.
 - **Keep at most about 5 Morning Meeting tabs open in one browser.** Each tab keeps a live connection to PocketBase, and browsers allow about 6 per address. With more, the newest tab can't connect and its changes don't save.

@@ -1,7 +1,7 @@
 // Who the slides show, worked out from the `people` collection.
 //
 // - active = false hides a person everywhere on the slides (their history is kept).
-// - is_guest = true people (regular guests) are on the guest screen (the meeting's first), and
+// - is_guest = true people (regular guests) are on the guest screen (after the teachers), and
 //   never on the student or teacher attendance pages.
 
 import { iconPictureUrl } from '#lib/pb/icons.ts';

@@ -1,7 +1,7 @@
 /**
- * `class_dailies.attendance`. Days saved before the guests came first may also have `page` (that
- * order's page number) and the old guest page's `welcomeGuests`; they are no longer used, and are
- * left as they are.
+ * `class_dailies.attendance`. Days saved before the screens had names may also have `page` (the
+ * old order's page number) and the old guest page's `welcomeGuests`; they are no longer used, and
+ * are left as they are.
  */
 export interface ClassProps {
 	/** the screen last shown (an AttendanceScreen of #lib/slides/order.ts) */

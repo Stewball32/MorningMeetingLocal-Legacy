@@ -58,13 +58,13 @@
 	// "Any guests today?", attendance.hasGuests, only changes what the guest screen shows.)
 	let guestsCheckedIn = $derived(guestDailies.length > 0);
 	// Each screen keeps its own place (a second screen doesn't jump along); it starts on the saved
-	// one. A day saved before the guests came first starts on the guest screen (startScreen).
-	// (The old page number is no longer used.)
+	// one. A new day, or one saved before the screens had names, starts on the students
+	// (startScreen). (The old page number is no longer used.)
 	let screen: AttendanceScreen = $state(
 		startScreen(classDaily?.attendance?.screen, guestDailies.length > 0)
 	);
 	// The last guest was taken back while this screen showed Welcome (e.g. on another screen):
-	// it moves on to the students by itself, and stays there if a guest is checked in again.
+	// it moves on to How many people by itself, and stays there if a guest is checked in again.
 	let shownScreen = $derived(screenToShow(screen, guestsCheckedIn));
 	$effect.pre(() => {
 		if (shownScreen !== screen) screen = shownScreen;

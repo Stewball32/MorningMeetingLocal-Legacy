@@ -23,7 +23,7 @@ export type PeopleGroups = Record<GroupKey, Person[]>;
 /**
  * Where a person shows up on the slides:
  * - inactive (active = false): nowhere, whatever their other settings;
- * - guests (is_guest): only on the guest screen (the first screen of the meeting);
+ * - guests (is_guest): only on the guest screen (after the teachers in the meeting);
  * - otherwise on the teacher or student attendance page, by role.
  */
 export function groupOf(person: Pick<Person, 'role' | 'is_guest' | 'active'>): GroupKey {

@@ -8,17 +8,33 @@ import {
 	shownScreens,
 	SLIDES,
 	startScreen,
-	startSlide
+	startSlide,
+	type AttendanceScreen
 } from './order.ts';
 
+/** Every screen → goes to from `from`, to the end of the slide (undefined: the next slide). */
+const forwardFrom = (from: AttendanceScreen, guestsCheckedIn: boolean) => {
+	const screens: (AttendanceScreen | undefined)[] = [];
+	for (let s: AttendanceScreen | undefined = from; s; )
+		screens.push((s = nextScreen(s, guestsCheckedIn)));
+	return screens;
+};
+/** Every screen ← goes to from `from`, to the start of the slide (undefined: the previous slide). */
+const backFrom = (from: AttendanceScreen, guestsCheckedIn: boolean) => {
+	const screens: (AttendanceScreen | undefined)[] = [];
+	for (let s: AttendanceScreen | undefined = from; s; )
+		screens.push((s = previousScreen(s, guestsCheckedIn)));
+	return screens;
+};
+
 describe('the presenter order', () => {
-	it('starts with the guests and their welcome, before the students', () => {
+	it('starts with the students, then the teachers, then the guests and their welcome', () => {
 		expect(ATTENDANCE_SCREENS).toEqual([
-			'guests',
-			'welcome',
 			'students',
 			'studentMath',
 			'teachers',
+			'guests',
+			'welcome',
 			'peopleMath'
 		]);
 		expect(SLIDES).toEqual(['attendance', 'calendar']);
@@ -28,59 +44,77 @@ describe('the presenter order', () => {
 		const guestsCheckedIn = true;
 		expect(shownScreens(guestsCheckedIn)).toEqual(ATTENDANCE_SCREENS);
 		expect(shownScreens(!guestsCheckedIn)).toEqual([
-			'guests',
 			'students',
 			'studentMath',
 			'teachers',
+			'guests',
 			'peopleMath'
 		]);
 	});
 
-	it('goes through every screen with guests', () => {
-		const forward = [];
-		for (let s: (typeof ATTENDANCE_SCREENS)[number] | undefined = 'guests'; s;)
-			forward.push((s = nextScreen(s, true)));
-		expect(forward).toEqual([
-			'welcome',
-			'students',
+	it('goes through every screen with guests, both ways', () => {
+		expect(forwardFrom('students', true)).toEqual([
 			'studentMath',
 			'teachers',
+			'guests',
+			'welcome',
 			'peopleMath',
 			undefined
 		]);
-		expect(previousScreen('students', true)).toBe('welcome');
-		expect(previousScreen('welcome', true)).toBe('guests');
+		expect(backFrom('peopleMath', true)).toEqual([
+			'welcome',
+			'guests',
+			'teachers',
+			'studentMath',
+			'students',
+			undefined
+		]);
 	});
 
 	it('skips Welcome both ways without guests', () => {
-		expect(nextScreen('guests', false)).toBe('students');
-		expect(previousScreen('students', false)).toBe('guests');
+		expect(forwardFrom('students', false)).toEqual([
+			'studentMath',
+			'teachers',
+			'guests',
+			'peopleMath',
+			undefined
+		]);
+		expect(nextScreen('guests', false)).toBe('peopleMath');
+		expect(previousScreen('peopleMath', false)).toBe('guests');
+		expect(previousScreen('peopleMath', true)).toBe('welcome');
+	});
+
+	it('goes from the teachers to the guests, and back', () => {
+		for (const guestsCheckedIn of [true, false]) {
+			expect(nextScreen('teachers', guestsCheckedIn)).toBe('guests');
+			expect(previousScreen('guests', guestsCheckedIn)).toBe('teachers');
+		}
 	});
 
 	it('goes on from the guest screen by who is checked in, not by the Yes / No answer', () => {
 		// "No", no answer, or "Yes" with nobody tapped yet: nobody is checked in, → skips Welcome;
 		// a guest checked in (whatever the answer says): → goes to Welcome
-		expect(nextScreen('guests', false)).toBe('students');
+		expect(nextScreen('guests', false)).toBe('peopleMath');
 		expect(nextScreen('guests', true)).toBe('welcome');
 		expect(screenToShow('guests', false)).toBe('guests');
 		expect(startScreen('guests', false)).toBe('guests');
 		expect(startScreen('welcome', true)).toBe('welcome');
 	});
 
-	it('leaves the slide at the ends (→ after How many people, ← before Guests)', () => {
+	it('leaves the slide at the ends (→ after How many people, ← before the students)', () => {
 		expect(nextScreen('peopleMath', true)).toBeUndefined();
 		expect(nextScreen('peopleMath', false)).toBeUndefined();
-		expect(previousScreen('guests', true)).toBeUndefined();
-		expect(previousScreen('guests', false)).toBeUndefined();
+		expect(previousScreen('students', true)).toBeUndefined();
+		expect(previousScreen('students', false)).toBeUndefined();
 	});
 
 	it('steps on from Welcome even when the guests just left', () => {
-		expect(nextScreen('welcome', false)).toBe('students');
+		expect(nextScreen('welcome', false)).toBe('peopleMath');
 		expect(previousScreen('welcome', false)).toBe('guests');
 	});
 
-	it('moves on from Welcome to the students once the last guest is removed', () => {
-		expect(screenToShow('welcome', false)).toBe('students');
+	it('moves on from Welcome to How many people once the last guest is removed', () => {
+		expect(screenToShow('welcome', false)).toBe('peopleMath');
 		expect(screenToShow('welcome', true)).toBe('welcome');
 		for (const screen of ATTENDANCE_SCREENS.filter((s) => s !== 'welcome')) {
 			expect(screenToShow(screen, false)).toBe(screen);
@@ -93,13 +127,15 @@ describe('where a screen starts', () => {
 	it('starts on the saved screen', () => {
 		for (const screen of ATTENDANCE_SCREENS) expect(startScreen(screen, true)).toBe(screen);
 		expect(startScreen('teachers', false)).toBe('teachers');
+		expect(startScreen('guests', true)).toBe('guests');
+		expect(startScreen('peopleMath', false)).toBe('peopleMath');
 	});
 
-	it('starts on the students when Welcome was saved but nobody is checked in', () => {
-		expect(startScreen('welcome', false)).toBe('students');
+	it('starts on How many people when Welcome was saved but nobody is checked in', () => {
+		expect(startScreen('welcome', false)).toBe('peopleMath');
 	});
 
-	it('starts on the guests for a day saved before the update, a new day or a broken value', () => {
+	it('starts on the students for a new day, a day saved before the update or a broken value', () => {
 		// before the update: attendance.page numbers and no screen name
 		for (const saved of [
 			undefined,
@@ -116,8 +152,10 @@ describe('where a screen starts', () => {
 			'page',
 			{},
 			[]
-		])
-			expect(startScreen(saved, true)).toBe('guests');
+		]) {
+			expect(startScreen(saved, true)).toBe('students');
+			expect(startScreen(saved, false)).toBe('students');
+		}
 		expect(isAttendanceScreen('Guests')).toBe(false);
 		expect(isAttendanceScreen('toString')).toBe(false);
 	});

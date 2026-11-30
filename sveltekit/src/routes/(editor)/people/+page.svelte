@@ -59,7 +59,7 @@
 			key: 'guests',
 			title: 'Guests',
 			description:
-				'Regular visitors. Each has a picture on the guest screen (the first screen of the meeting), not on the attendance pages.',
+				'Regular visitors. Each has a picture on the guest screen (after the teachers), not on the attendance pages.',
 			empty: 'No regular guests. Turn on Guest for someone, or add one.',
 			add: { label: 'Add guest', preset: { role: 'teacher', is_guest: true } }
 		},
