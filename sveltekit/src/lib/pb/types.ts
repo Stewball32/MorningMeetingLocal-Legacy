@@ -28,6 +28,13 @@ export interface Person extends RecordModel {
 	role: 'student' | 'teacher';
 	title?: string; // e.g. "Mr."; shown in front of a teacher's name
 	pronoun?: 'he' | 'she' | '';
+	/**
+	 * Their welcome video on the attendance pages: a VideoRecord's id, '' for none (it can also be
+	 * the id of a video that was just deleted: look it up, never assume it exists). Missing before
+	 * the videos migration, whose people have video_id / video_start / video_end instead (see
+	 * personClip in #lib/videos.ts).
+	 */
+	video?: string;
 	video_id?: string; // YouTube video ID for the welcome video
 	video_start?: number; // seconds
 	video_end?: number; // seconds
@@ -36,6 +43,40 @@ export interface Person extends RecordModel {
 	active: boolean; // false hides the person everywhere on the slides
 	/** 'MM-DD' (no year), shown on the calendar every year while active; '' for none. */
 	birthday?: string;
+	expand?: { video?: VideoRecord }; // with `expand: 'video'`
+}
+
+/**
+ * A row of `videos` (the Videos list, migration 1795344912_videos.js): one YouTube clip. People
+ * (`video`), the settings (`welcome_video`) and questions (`video`) point at one. Names are unique,
+ * not counting upper and lower case or spaces around them.
+ */
+export interface VideoRecord extends RecordModel {
+	name: string; // at most 100 characters; never with spaces around it
+	/**
+	 * The YouTube video id. One moved here by the migration is kept as it was, even when it isn't
+	 * a video id (isYouTubeVideo in #lib/videos.ts says; the slides then play nothing).
+	 */
+	youtube_id: string;
+	start: number; // whole seconds; 0: from the start of the video
+	end: number; // whole seconds; 0: to the end of the video
+}
+
+/**
+ * A row of `questions` (migration 1795344913_questions.js): a Question of the Day, yes or no.
+ * Read what it shows with questionMedia (#lib/questions.ts).
+ */
+export interface QuestionRecord extends RecordModel {
+	text: string; // at most 200 characters
+	/** "Use for random picks" (holiday and seasonal questions are off: only Find finds them) */
+	random: boolean;
+	/** what the slide shows with it; '' reads as none */
+	media: 'none' | 'picture' | 'video' | '';
+	image: string; // file name of its picture in this record's storage; '' for none
+	video: string; // VideoRecord.id, '' for none (or a video just deleted: look it up)
+	/** YYYY-MM-DD: the day it was last picked on the slide; '' if never */
+	last_asked: string;
+	expand?: { video?: VideoRecord }; // with `expand: 'video'`
 }
 
 export interface DailyRecord extends RecordModel {
@@ -105,10 +146,18 @@ export interface CalendarObservance extends RecordModel {
  */
 export type SettingsRecord = RecordModel & {
 	key: string; // always 'class'
+	/**
+	 * The guests' welcome song: a VideoRecord's id; '' plays the original song (as an empty video
+	 * did before the Videos list). Missing before the videos migration, whose record has
+	 * welcome_video_id / welcome_start / welcome_end instead (clipFromRecord in
+	 * #lib/settings/settings.ts reads both).
+	 */
+	welcome_video?: string;
 	welcome_video_id: string; // the guests' welcome song: a YouTube video id
 	welcome_start: number; // whole seconds; 0: from the start
 	welcome_end: number; // whole seconds; 0: to the end of the video
 	week_start: WeekStart | ''; // '' reads as Sunday
+	expand?: { welcome_video?: VideoRecord }; // with `expand: 'welcome_video'` (findSettings)
 } & {
 	/** A file uploaded to play instead of the built-in sound; '' for none. */
 	[Name in SoundName as `sound_${Name}`]: string;
