@@ -1,0 +1,9 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 100 100" width="100" height="100">
+	<title>Calm</title>
+	<!-- Feelings face 2 of 9 (green zone): closed, resting eyes, a soft smile, pink cheeks. -->
+	<circle cx="50" cy="50" r="40" fill="#8ed46f" stroke="#3d9a3a" stroke-width="4" />
+	<ellipse cx="26" cy="57" rx="6" ry="4" fill="#ffaabb" />
+	<ellipse cx="74" cy="57" rx="6" ry="4" fill="#ffaabb" />
+	<path d="M30 42 Q37 49 44 42 M56 42 Q63 49 70 42" fill="none" stroke="#2b1d14" stroke-width="4.5" stroke-linecap="round" />
+	<path d="M40 63 Q50 70 60 63" fill="none" stroke="#2b1d14" stroke-width="4.5" stroke-linecap="round" />
+</svg>

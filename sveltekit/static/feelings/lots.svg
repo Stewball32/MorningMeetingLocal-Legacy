@@ -1,0 +1,39 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 100 100" width="100" height="100">
+	<title>A lot of Feelings!</title>
+	<!-- The board's "A lot of Feelings!" pocket. It isn't a feeling to pick, so it isn't one face: a
+	     rainbow over a little crowd of the faces, one from each zone (silly peeking over sad, happy
+	     and mad). Each small face is the full face's drawing, scaled, with thicker lines. -->
+	<g fill="none" stroke-width="6">
+		<path d="M5 62 A45 45 0 0 1 95 62" stroke="#ef4444" />
+		<path d="M10.5 62 A39.5 39.5 0 0 1 89.5 62" stroke="#f59e0b" />
+		<path d="M16 62 A34 34 0 0 1 84 62" stroke="#facc15" />
+		<path d="M21.5 62 A28.5 28.5 0 0 1 78.5 62" stroke="#22c55e" />
+		<path d="M27 62 A23 23 0 0 1 73 62" stroke="#3b82f6" />
+		<path d="M32.5 62 A17.5 17.5 0 0 1 67.5 62" stroke="#a855f7" />
+	</g>
+	<g fill="none" stroke="#2b1d14" stroke-linecap="round">
+		<g transform="translate(35 36) scale(.3)">
+			<circle cx="50" cy="50" r="40" fill="#ffd43b" stroke="#e3a008" stroke-width="5" />
+			<ellipse cx="37" cy="40" rx="6" ry="8" fill="#2b1d14" stroke="none" />
+			<path d="M51 62 L51 74 Q51 82 58.5 82 Q66 82 66 74 L66 60" fill="#ff6f8e" stroke-width="4" />
+			<path d="M56 43 Q63 35 70 43 M31 57 Q50 72 70 56" stroke-width="6.5" />
+		</g>
+		<g transform="translate(6 56) scale(.38)">
+			<circle cx="50" cy="50" r="40" fill="#74b9f2" stroke="#2b6fc4" stroke-width="5" />
+			<ellipse cx="37" cy="42" rx="6" ry="7.5" fill="#2b1d14" stroke="none" />
+			<ellipse cx="63" cy="42" rx="6" ry="7.5" fill="#2b1d14" stroke="none" />
+			<path d="M28 31 L43 25 M57 25 L72 31 M35 71 Q50 59 65 71" stroke-width="6.5" />
+		</g>
+		<g transform="translate(56 56) scale(.38)">
+			<circle cx="50" cy="50" r="40" fill="#f26450" stroke="#b8331f" stroke-width="5" />
+			<path d="M31 39 L43 43 A6 6 0 0 1 31 41 Z M69 39 L57 43 A6 6 0 0 0 69 41 Z" fill="#2b1d14" stroke="none" />
+			<path d="M27 27 L45 35 M73 27 L55 35 M37 69 Q50 61 63 69" stroke-width="7" />
+		</g>
+		<g transform="translate(30 58) scale(.4)">
+			<circle cx="50" cy="50" r="40" fill="#8ed46f" stroke="#3d9a3a" stroke-width="5" />
+			<ellipse cx="37" cy="40" rx="6" ry="8" fill="#2b1d14" stroke="none" />
+			<ellipse cx="63" cy="40" rx="6" ry="8" fill="#2b1d14" stroke="none" />
+			<path d="M28 55 Q50 84 72 55" stroke-width="6.5" />
+		</g>
+	</g>
+</svg>

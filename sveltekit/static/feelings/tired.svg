@@ -1,0 +1,11 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 100 100" width="100" height="100">
+	<title>Tired</title>
+	<!-- Feelings face 6 of 9 (blue zone): droopy shut eyes with tired lines under them, a yawn, and
+	     a "z Z" (each z drawn twice: a pale halo, then the line, so it shows over the face too). -->
+	<circle cx="50" cy="50" r="40" fill="#74b9f2" stroke="#2b6fc4" stroke-width="4" />
+	<path d="M30 44 Q37 50 44 44 M56 44 Q63 50 70 44" fill="none" stroke="#2b1d14" stroke-width="4.5" stroke-linecap="round" />
+	<path d="M31 54 Q37 57 43 54 M57 54 Q63 57 69 54" fill="none" stroke="#2b6fc4" stroke-width="2.5" stroke-linecap="round" />
+	<ellipse cx="50" cy="69" rx="6.5" ry="8.5" fill="#7a2230" stroke="#2b1d14" stroke-width="3" />
+	<path d="M66 16 H76 L66 26 H76 M80 4 H94 L80 18 H94" fill="none" stroke="#fffdf5" stroke-width="8" stroke-linecap="round" stroke-linejoin="round" />
+	<path d="M66 16 H76 L66 26 H76 M80 4 H94 L80 18 H94" fill="none" stroke="#1d4f8f" stroke-width="3.5" stroke-linecap="round" stroke-linejoin="round" />
+</svg>
