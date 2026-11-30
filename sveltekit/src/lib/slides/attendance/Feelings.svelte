@@ -111,7 +111,7 @@
 		spec: () => FEELINGS_QUESTION,
 		classDaily: () => classDaily,
 		// (one key of the pads column: ClassDailySync.updateColumn merges it)
-		write: (pads) => updateClassDailySlide('pads', pads as unknown as Partial<ClassDaily>),
+		write: (pads) => updateClassDailySlide('pads', pads),
 		arrived: () => arrived,
 		ready: () => answers.ready
 	});
