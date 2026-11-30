@@ -7,6 +7,7 @@ import {
 	getIconMap,
 	getPersonDailyMap
 } from '#lib/pb/index.ts';
+import { getVideoMap } from '#lib/pb/videos.ts';
 import { isUnreachable } from '#lib/present/saveError.ts';
 import type { PageLoad } from './$types';
 
@@ -15,20 +16,24 @@ import type { PageLoad } from './$types';
 export const load = (async () => {
 	const todayISOString = getCurrentISOString();
 	try {
-		const [classDaily, people, personDailyMap, guestDailies, guestAvatarMap] = await Promise.all([
-			findClassDaily(todayISOString),
-			getAllPeople(),
-			getPersonDailyMap(todayISOString),
-			getGuestDailiesDate(todayISOString),
-			getIconMap()
-		]);
+		const [classDaily, people, personDailyMap, guestDailies, guestAvatarMap, videoMap] =
+			await Promise.all([
+				findClassDaily(todayISOString),
+				getAllPeople(),
+				getPersonDailyMap(todayISOString),
+				getGuestDailiesDate(todayISOString),
+				getIconMap(),
+				// the Videos list (people's welcome videos); empty before its migration
+				getVideoMap()
+			]);
 		return {
 			todayISOString,
 			classDaily,
 			people,
 			personDailyMap,
 			guestDailies,
-			guestAvatarMap
+			guestAvatarMap,
+			videoMap
 		};
 	} catch (cause) {
 		console.error(cause);

@@ -6,6 +6,7 @@
 	import { formatBirthday } from '#lib/birthdays.ts';
 	import type { Person } from '#lib/pb/types.ts';
 	import { personAvatarUrl } from '#lib/pb/people.ts';
+	import { hasVideo } from '#lib/videos.ts';
 	import LabeledSwitch from '#lib/editor/LabeledSwitch.svelte';
 	import PersonAvatar from './PersonAvatar.svelte';
 	import { displayName, pronounLabel, roleLabel, type Flag } from './people.ts';
@@ -37,7 +38,7 @@
 		<p class="mt-1 flex flex-wrap items-center gap-1.5">
 			<span class="{tag} preset-tonal">{roleLabel(person.role)}</span>
 			<span class="{tag} preset-tonal">{pronounLabel(person.pronoun)}</span>
-			{#if person.video_id}
+			{#if hasVideo(person)}
 				<span class="{tag} preset-tonal-success inline-flex items-center gap-1">
 					<Video class="size-4" aria-hidden="true" /> video
 				</span>

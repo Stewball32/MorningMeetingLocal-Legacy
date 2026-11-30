@@ -35,9 +35,6 @@ export interface Person extends RecordModel {
 	 * personClip in #lib/videos.ts).
 	 */
 	video?: string;
-	video_id?: string; // YouTube video ID for the welcome video
-	video_start?: number; // seconds
-	video_end?: number; // seconds
 	avatar?: string; // file name in this record's storage
 	is_guest: boolean; // only on the guest screen (a picture each), never on the student/teacher pages
 	active: boolean; // false hides the person everywhere on the slides
@@ -153,9 +150,6 @@ export type SettingsRecord = RecordModel & {
 	 * #lib/settings/settings.ts reads both).
 	 */
 	welcome_video?: string;
-	welcome_video_id: string; // the guests' welcome song: a YouTube video id
-	welcome_start: number; // whole seconds; 0: from the start
-	welcome_end: number; // whole seconds; 0: to the end of the video
 	week_start: WeekStart | ''; // '' reads as Sunday
 	expand?: { welcome_video?: VideoRecord }; // with `expand: 'welcome_video'` (findSettings)
 } & {
