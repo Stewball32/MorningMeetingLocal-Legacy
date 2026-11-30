@@ -51,6 +51,7 @@
 	import FaceTile from '#lib/pads/board/FaceTile.svelte';
 	import type { Box } from '#lib/pads/board/flight.ts';
 	import {
+		nameLeast,
 		POCKET_AVATAR,
 		ROW_PICTURE,
 		ROW_PICTURE_SHOWN,
@@ -173,6 +174,8 @@
 	const height = $derived(slideHeight > 0 ? slideHeight : 987);
 	const rowMax = $derived(height * (revealed ? ROW_PICTURE_SHOWN : ROW_PICTURE));
 	const avatarMax = $derived(height * POCKET_AVATAR);
+	/** the smallest a name is drawn (in the row, and under the avatars in the pockets) */
+	const names = $derived(nameLeast(height));
 	const reduced = $derived(prefersReducedMotion.current);
 
 	// --- Taps -------------------------------------------------------------------------------------
@@ -357,7 +360,7 @@
 				</p>
 			</div>
 		{:else}
-			<PictureRow pictures={rowPictures} max={rowMax} onpick={openSheet} />
+			<PictureRow pictures={rowPictures} max={rowMax} least={names} onpick={openSheet} />
 		{/if}
 	</div>
 
@@ -376,6 +379,7 @@
 				source={flightSource}
 				{delayOf}
 				{reduced}
+				nameFont={names}
 			/>
 		{/each}
 		<LotsTile
@@ -388,6 +392,7 @@
 			source={flightSource}
 			{delayOf}
 			{reduced}
+			nameFont={names}
 		/>
 	</div>
 	<!-- (the slide's arrows are in the bottom right corner) -->

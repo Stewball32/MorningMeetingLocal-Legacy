@@ -497,6 +497,27 @@ describe('Feelings: the faces and the pockets', () => {
 		expect(pocket('mad')).toEqual(['p:bob']);
 	});
 
+	it('names always: every avatar in a pocket with room has its name under it', async () => {
+		setup({
+			rows: [
+				answerRow('p:ann', ['happy']),
+				answerRow('g:g-nana', ['happy', 'sad']),
+				answerRow('p:kay', ['sad'])
+			],
+			pads: { revealed: { feelings: true } }
+		});
+		await settle();
+		const names = (id: string) =>
+			[...document.querySelectorAll(`div[data-pocket="${id}"] [data-avatar-name]`)].map((e) =>
+				e.textContent?.trim()
+			);
+		expect(names('happy')).toEqual(['Ann', 'Nana']);
+		expect(names('sad')).toEqual(['Ms. Kay', 'Nana']);
+		// (the name is part of the avatar's button: a tap on it opens their sheet)
+		await click('div[data-pocket="sad"] [data-avatar-key="g:g-nana"] [data-avatar-name]');
+		expect(sheet()?.getAttribute('data-sheet')).toBe('g:g-nana');
+	});
+
 	it('a tap on a face picks nothing: "Tap your picture first!"; the "A lot of Feelings!" tile does nothing', async () => {
 		const t = setup();
 		await settle();

@@ -1,12 +1,24 @@
 import { describe, expect, it } from 'vitest';
 import {
+	initialsOf,
+	NAME_EM,
+	NAME_LINE,
+	NAME_SHRINK,
+	nameLeast,
+	nameSize,
 	POCKET_AVATAR,
 	POCKET_GAP,
+	POCKET_NAMED_LEAST,
+	POCKET_NAMED_WIDTH,
 	pocketLayout,
+	ROW_GAP_X,
 	ROW_ITEM_HEIGHT,
+	ROW_ITEM_MAX_WIDTH,
 	ROW_ITEM_WIDTH,
+	ROW_NAME,
 	ROW_PICTURE,
 	ROW_PICTURE_SHOWN,
+	rowItemWidth,
 	rowLayout,
 	showDelay
 } from './layout.ts';
@@ -56,6 +68,89 @@ describe('rowLayout (the picture row)', () => {
 		expect(rowLayout(0, TV.width, TV.rowHeight, 84)).toEqual({ size: 84, columns: 0, rows: 0 });
 		expect(rowLayout(5, 0, 0, 84)).toEqual({ size: 84, columns: 5, rows: 1 });
 	});
+
+	it('keeps room for the names at their least size under small pictures (after Show)', () => {
+		const least = nameLeast(TV.slide);
+		for (const [height, max] of [
+			[TV.rowHeight, 84],
+			[TV.shownHeight, 56],
+			// a 1366x768 laptop after Show
+			[106, 40]
+		]) {
+			const layout = rowLayout(32, TV.width, height, max, least);
+			// each row: the picture, the gap and a name no smaller than `least`
+			const name = Math.max(least, layout.size * ROW_NAME) * NAME_LINE;
+			const perRow = layout.size * (ROW_ITEM_HEIGHT - ROW_NAME * NAME_LINE) + name;
+			expect(layout.rows * perRow).toBeLessThanOrEqual(height + 0.5);
+			expect(layout.columns * layout.size * ROW_ITEM_WIDTH).toBeLessThanOrEqual(TV.width);
+		}
+		// before Show the TV's names are bigger than the least anyway: the same pictures as without
+		expect(rowLayout(32, TV.width, TV.rowHeight, 84, least)).toEqual(
+			rowLayout(32, TV.width, TV.rowHeight, 84)
+		);
+	});
+});
+
+describe('rowItemWidth (a picture and its name)', () => {
+	it("is about the picture's share of the row when the row is full across", () => {
+		const layout = rowLayout(32, TV.width, TV.rowHeight, 84);
+		const width = rowItemWidth(layout, TV.width);
+		// (the size is a whole number of px: what is left over is shared)
+		expect(width).toBeGreaterThanOrEqual(layout.size * (ROW_ITEM_WIDTH - ROW_GAP_X));
+		expect(width).toBeLessThan(layout.size * (ROW_ITEM_WIDTH - ROW_GAP_X) + 2);
+		expect(
+			layout.columns * width + (layout.columns - 1) * layout.size * ROW_GAP_X
+		).toBeLessThanOrEqual(TV.width + 0.5);
+	});
+
+	it('gives the names the room to spare after Show, up to a limit, still fitting across', () => {
+		const layout = rowLayout(30, TV.width, TV.shownHeight, 56, nameLeast(TV.slide));
+		const width = rowItemWidth(layout, TV.width);
+		expect(width).toBeGreaterThan(layout.size * (ROW_ITEM_WIDTH - ROW_GAP_X));
+		expect(width).toBeLessThanOrEqual(layout.size * ROW_ITEM_MAX_WIDTH);
+		expect(
+			layout.columns * width + (layout.columns - 1) * layout.size * ROW_GAP_X
+		).toBeLessThanOrEqual(TV.width + 0.5);
+		// "Grandma Rose" then fits at the least name size
+		expect(nameSize('Grandma Rose', width, nameLeast(TV.slide))).toBe(nameLeast(TV.slide));
+	});
+
+	it('not laid out yet', () => {
+		expect(rowItemWidth({ size: 50, columns: 3, rows: 1 }, 0)).toBeCloseTo(
+			50 * (ROW_ITEM_WIDTH - ROW_GAP_X),
+			5
+		);
+	});
+});
+
+describe('names', () => {
+	it('are never smaller than 12 px on the TV, nor 10 px on a laptop', () => {
+		expect(nameLeast(987)).toBeCloseTo(12.34, 1);
+		expect(nameLeast(707)).toBe(10);
+		expect(nameLeast(0)).toBe(10);
+	});
+
+	it('a short name keeps its size; a long one gets smaller to fit, but not much', () => {
+		expect(nameSize('Ava', 97, 16)).toBe(16);
+		const grandma = nameSize('Grandma Rose', 97, 16.2);
+		expect(grandma).toBeLessThan(16.2);
+		expect(grandma).toBeGreaterThanOrEqual(16.2 * NAME_SHRINK);
+		expect(12 * NAME_EM * grandma).toBeLessThanOrEqual(97);
+		// far too long: the least it shrinks to (and it is cut off with …)
+		expect(nameSize('Professor Maximiliana Montgomery-Wellington', 97, 16)).toBe(16 * NAME_SHRINK);
+		// nothing to fit
+		expect(nameSize('', 97, 16)).toBe(16);
+		expect(nameSize('Ava', 0, 16)).toBe(16);
+	});
+
+	it('initials: the first letter of each of the first two words', () => {
+		expect(initialsOf('Nora')).toBe('N');
+		expect(initialsOf('Officer Dan')).toBe('OD');
+		expect(initialsOf('  mary   jane smith ')).toBe('MJ');
+		expect(initialsOf('Zoë')).toBe('Z');
+		expect(initialsOf('Élodie')).toBe('É');
+		expect(initialsOf('')).toBe('');
+	});
 });
 
 describe('pocketLayout (the avatars in a pocket)', () => {
@@ -90,8 +185,57 @@ describe('pocketLayout (the avatars in a pocket)', () => {
 	});
 
 	it('empty, or not laid out yet', () => {
-		expect(pocketLayout(0, W, H, max)).toEqual({ size: max, columns: 0, rows: 0 });
-		expect(pocketLayout(4, 0, 0, max)).toEqual({ size: max, columns: 4, rows: 1 });
+		expect(pocketLayout(0, W, H, max)).toMatchObject({ size: max, columns: 0, rows: 0 });
+		expect(pocketLayout(4, 0, 0, max)).toMatchObject({ size: max, columns: 4, rows: 1 });
+	});
+
+	it('without names (no name line) it never has names', () => {
+		for (const count of [1, 3, 7, 25]) expect(pocketLayout(count, W, H, max).named).toBe(false);
+	});
+});
+
+describe('pocketLayout with names', () => {
+	// a face's pocket on the TV after Show, as drawn: 241 x 113 px; names 12.3 px
+	const W = 241;
+	const H = 113;
+	const max = 52;
+	const line = nameLeast(TV.slide) * NAME_LINE;
+	const fits = (count: number, layout: ReturnType<typeof pocketLayout>) => {
+		expect(layout.columns * layout.rows).toBeGreaterThanOrEqual(count);
+		const nameLine = layout.named ? line : 0;
+		const down =
+			layout.rows * (layout.size + nameLine) + (layout.rows - 1) * layout.size * POCKET_GAP;
+		expect(down).toBeLessThanOrEqual(H + 0.5);
+		expect(layout.columns * layout.pitch).toBeLessThanOrEqual(W + 0.5 + layout.size * POCKET_GAP);
+	};
+
+	it('a pocket with room: every avatar has its name under it, as big as it fits', () => {
+		const few = pocketLayout(3, W, H, max, line);
+		expect(few).toMatchObject({ size: 52, rows: 1, named: true });
+		fits(3, few);
+		for (const count of [4, 5, 8]) {
+			const layout = pocketLayout(count, W, H, max, line);
+			expect(layout.named).toBe(true);
+			expect(layout.size).toBeGreaterThanOrEqual(max * POCKET_NAMED_LEAST);
+			// room across for the name: at least POCKET_NAMED_WIDTH of the avatar
+			expect(layout.pitch).toBeGreaterThanOrEqual(layout.size * POCKET_NAMED_WIDTH - 0.01);
+			fits(count, layout);
+		}
+	});
+
+	it('a crowded pocket leaves the names out, so the avatars stay big enough to count', () => {
+		for (const count of [12, 25, 32]) {
+			const layout = pocketLayout(count, W, H, max, line);
+			expect(layout.named).toBe(false);
+			expect(layout).toEqual(pocketLayout(count, W, H, max));
+			fits(count, layout);
+		}
+	});
+
+	it('a smaller pocket (a 1366x768 laptop) has names only for a few', () => {
+		const laptop = { W: 169, H: 79, max: 37, line: nameLeast(707) * NAME_LINE };
+		expect(pocketLayout(3, laptop.W, laptop.H, laptop.max, laptop.line).named).toBe(true);
+		expect(pocketLayout(8, laptop.W, laptop.H, laptop.max, laptop.line).named).toBe(false);
 	});
 });
 

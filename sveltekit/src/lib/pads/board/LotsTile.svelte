@@ -23,6 +23,8 @@
 		source?: (key: string, pocket: string) => Box | undefined;
 		delayOf?: (key: string) => number;
 		reduced?: boolean;
+		/** the names' size under the avatars (px) */
+		nameFont?: number;
 	}
 
 	let {
@@ -34,7 +36,8 @@
 		onpick,
 		source,
 		delayOf,
-		reduced = false
+		reduced = false,
+		nameFont
 	}: Props = $props();
 
 	const RAINBOW =
@@ -80,6 +83,7 @@
 			{source}
 			{delayOf}
 			{reduced}
+			{nameFont}
 			label={`${label}: ${avatars.length}`}
 		/>
 	</div>

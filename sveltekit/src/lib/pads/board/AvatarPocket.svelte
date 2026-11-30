@@ -5,6 +5,10 @@
 	they fit (52 px on the TV at most), and smaller in a crowded pocket. Each one is a button: a
 	tap opens that person's sheet. They fly in (see flight.ts) and shrink away; the others move
 	over to make room.
+
+	Names always: while the pocket has room, each avatar has its name under it. A crowded pocket
+	leaves the names out so its avatars stay big enough to count, and then a person without their
+	own picture shows their initials instead of the grey "?", so they can still be told apart.
 -->
 <script module lang="ts">
 	export interface PocketAvatar {
@@ -18,9 +22,10 @@
 
 <script lang="ts">
 	import { flip } from 'svelte/animate';
+	import { SvelteSet } from 'svelte/reactivity';
 	import { DEFAULT_AVATAR } from '#lib/slides/people.ts';
 	import { flyIn, shrinkOut, type Box } from './flight.ts';
-	import { POCKET_GAP, pocketLayout } from './layout.ts';
+	import { initialsOf, NAME_LINE, nameSize, POCKET_GAP, pocketLayout } from './layout.ts';
 
 	interface Props {
 		/** the pocket: a choice id, or LOTS_POCKET */
@@ -39,6 +44,8 @@
 		reduced?: boolean;
 		/** what the pocket is called, for screen readers ("Happy") */
 		label: string;
+		/** the names' size under the avatars (px; none: no names) */
+		nameFont?: number;
 	}
 
 	let {
@@ -49,37 +56,42 @@
 		source = () => undefined,
 		delayOf = () => 0,
 		reduced = false,
-		label
+		label,
+		nameFont = 0
 	}: Props = $props();
 
 	let width = $state(0);
 	let height = $state(0);
-	const layout = $derived(pocketLayout(avatars.length, width, height, max));
+	const nameLine = $derived(nameFont > 0 ? nameFont * NAME_LINE : 0);
+	const layout = $derived(pocketLayout(avatars.length, width, height, max, nameLine));
 	const gap = $derived(Math.max(1, Math.round(layout.size * POCKET_GAP)));
 
-	// a picture that doesn't load shows the default avatar, once
-	const showDefault = (event: Event) => {
-		const img = event.currentTarget as HTMLImageElement;
-		if (!img.src.endsWith(DEFAULT_AVATAR)) img.src = DEFAULT_AVATAR;
-	};
+	/** the avatars whose picture didn't load: they show the default avatar (or their initials) */
+	const broken = new SvelteSet<string>();
+	const hasPicture = (avatar: PocketAvatar) =>
+		!!avatar.picture && avatar.picture !== DEFAULT_AVATAR && !broken.has(avatar.key);
 </script>
 
 <div
 	bind:clientWidth={width}
 	bind:clientHeight={height}
-	class="grid h-full w-full content-start justify-center"
-	style:grid-template-columns="repeat({Math.max(1, layout.columns)}, {layout.size}px)"
-	style:grid-auto-rows="{layout.size}px"
-	style:gap="{gap}px"
+	class="grid h-full w-full content-start justify-center justify-items-center"
+	style:grid-template-columns="repeat({Math.max(1, layout.columns)}, {layout.named
+		? layout.pitch
+		: layout.size}px)"
+	style:grid-auto-rows="{layout.size + (layout.named ? nameLine : 0)}px"
+	style:column-gap="{layout.named ? 0 : gap}px"
+	style:row-gap="{gap}px"
 	role="group"
 	aria-label={label}
 	data-pocket={id}
 	data-count={avatars.length}
+	data-named={layout.named}
 >
 	{#each avatars as avatar (avatar.key)}
 		<button
 			type="button"
-			class="relative block rounded-full p-0"
+			class="relative block self-start rounded-full p-0"
 			style:width="{layout.size}px"
 			style:height="{layout.size}px"
 			title={avatar.name}
@@ -91,13 +103,38 @@
 			out:shrinkOut={{ reduced }}
 			animate:flip={{ duration: reduced ? 0 : 300 }}
 		>
-			<img
-				class="h-full w-full rounded-full border-2 border-white bg-white object-cover shadow-md"
-				src={avatar.picture || DEFAULT_AVATAR}
-				alt=""
-				draggable={false}
-				onerror={showDefault}
-			/>
+			{#if !layout.named && !hasPicture(avatar)}
+				<!-- no picture and no room for the name: their initials, not the grey "?" -->
+				{@const initials = initialsOf(avatar.name)}
+				<span
+					class="bg-surface-200 text-surface-800 flex h-full w-full items-center justify-center rounded-full border-2 border-white leading-none font-black shadow-md"
+					style:font-size="{layout.size * ([...initials].length > 1 ? 0.38 : 0.5)}px"
+					aria-hidden="true"
+					data-avatar-initials
+				>
+					{initials}
+				</span>
+			{:else}
+				<img
+					class="h-full w-full rounded-full border-2 border-white bg-white object-cover shadow-md"
+					src={hasPicture(avatar) ? avatar.picture : DEFAULT_AVATAR}
+					alt=""
+					draggable={false}
+					onerror={() => broken.add(avatar.key)}
+				/>
+			{/if}
+			{#if layout.named}
+				<!-- the name under the avatar (part of the button: a tap on it opens the sheet too) -->
+				<span
+					class="absolute top-full left-1/2 -translate-x-1/2 truncate text-center leading-tight font-semibold"
+					style:width="{layout.pitch - gap}px"
+					style:font-size="{nameSize(avatar.name, layout.pitch - gap, nameFont)}px"
+					aria-hidden="true"
+					data-avatar-name
+				>
+					{avatar.name}
+				</span>
+			{/if}
 		</button>
 	{/each}
 </div>

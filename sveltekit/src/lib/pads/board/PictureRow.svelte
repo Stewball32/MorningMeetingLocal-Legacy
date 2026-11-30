@@ -3,7 +3,9 @@
 	The Feelings screen's picture row: everyone invited, in the board's order (students, teachers,
 	then today's guests in check-in order), always in the same place: nobody leaves it when they
 	answer. A picture with an answer gets a small, soft check (for the teacher: no sound, no
-	animation, no count). One or two rows; with more people the pictures get smaller. A tap on a
+	animation, no count). One or two rows; with more people the pictures get smaller. Every
+	picture has its name under it, never smaller than the stage's least name size (a long name gets
+	a little smaller to fit, and the names use the row's spare width after Show). A tap on a
 	picture opens that person's sheet.
 -->
 <script module lang="ts">
@@ -21,27 +23,31 @@
 <script lang="ts">
 	import Check from '@lucide/svelte/icons/check';
 	import { DEFAULT_AVATAR } from '#lib/slides/people.ts';
-	import { ROW_ITEM_HEIGHT, ROW_ITEM_WIDTH, rowLayout } from './layout.ts';
+	import { nameSize, ROW_GAP_X, ROW_GAP_Y, ROW_NAME, rowItemWidth, rowLayout } from './layout.ts';
 
 	interface Props {
 		pictures: readonly RowPicture[];
 		/** the biggest a picture gets (px) */
 		max: number;
+		/** the smallest a name gets (px; see nameLeast) */
+		least?: number;
 		/** a tap on a picture (none: the pictures can't be tapped) */
 		onpick?: (key: string) => void;
 	}
 
-	let { pictures, max, onpick }: Props = $props();
+	let { pictures, max, least = 10, onpick }: Props = $props();
 
 	let width = $state(0);
 	let height = $state(0);
-	const layout = $derived(rowLayout(pictures.length, width, height, max));
+	const layout = $derived(rowLayout(pictures.length, width, height, max, least));
 	const size = $derived(layout.size);
-	// (the item's box: the picture and its name; the gaps make up the rest of ROW_ITEM_*)
-	const itemWidth = $derived(size * (ROW_ITEM_WIDTH - 0.08));
-	const gapX = $derived(size * 0.08);
-	const gapY = $derived(size * (ROW_ITEM_HEIGHT - 1.3));
+	// (the item's box: the picture and its name, wider when the row has room to spare)
+	const itemWidth = $derived(rowItemWidth(layout, width));
+	const gapX = $derived(size * ROW_GAP_X);
+	const gapY = $derived(size * ROW_GAP_Y);
 	const rowWidth = $derived(layout.columns * itemWidth + Math.max(0, layout.columns - 1) * gapX);
+	/** the names' size (px): with the pictures, but never under `least` */
+	const nameFont = $derived(Math.max(least, size * ROW_NAME));
 
 	// a picture that doesn't load shows the default avatar, once
 	const showDefault = (event: Event) => {
@@ -99,7 +105,7 @@
 				</button>
 				<span
 					class="w-full truncate text-center leading-tight font-semibold"
-					style:font-size="{Math.max(10, size * 0.2)}px"
+					style:font-size="{nameSize(picture.name, itemWidth, nameFont)}px"
 					data-row-name
 				>
 					{picture.name}
