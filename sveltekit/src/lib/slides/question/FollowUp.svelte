@@ -171,6 +171,7 @@
 			people={yes}
 			showHint={showHintYes}
 			shown={yesSelected === yesAnswer ? yesSelected : '?'}
+			group="yes"
 			{guestAvatarMap}
 			{peopleById}
 		/>
@@ -195,6 +196,7 @@
 			people={no}
 			showHint={showHintNo}
 			shown={noSelected === noAnswer ? noSelected : '?'}
+			group="no"
 			{guestAvatarMap}
 			{peopleById}
 		/>

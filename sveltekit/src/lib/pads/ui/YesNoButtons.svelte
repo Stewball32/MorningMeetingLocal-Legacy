@@ -31,41 +31,43 @@
 </script>
 
 <div class="yesno-box" data-yesno-buttons>
-	{#each choices as choice (choice.id)}
-		{@const on = picked.includes(choice.id)}
-		<button
-			type="button"
-			class={['yesno', { picked: on }]}
-			style:--color={colorOf(choice)}
-			aria-pressed={on}
-			aria-label={on && badge === 'mine' ? `${choice.label}: mine!` : choice.label}
-			data-choice={choice.id}
-			onclick={() => onTap(choice.id)}
-		>
-			<span class="mark" aria-hidden="true">
-				<ChoiceMark id={choice.id} class="mark-icon" strokeWidth={3.5} />
-			</span>
-			<span class="label">{choice.label}</span>
-			{#if on}
-				<span class="pick-badge" data-badge={badge} aria-hidden="true">
-					{#if avatar && !avatarFailed}
-						<img
-							class="tiny"
-							src={avatar}
-							alt=""
-							draggable={false}
-							onerror={() => (avatarFailed = true)}
-						/>
-					{/if}
-					{#if badge === 'mine'}
-						<span>Mine!</span>
-					{:else}
-						<Check class="check" strokeWidth={4} />
-					{/if}
+	<div class="yesno-row">
+		{#each choices as choice (choice.id)}
+			{@const on = picked.includes(choice.id)}
+			<button
+				type="button"
+				class={['yesno', { picked: on }]}
+				style:--color={colorOf(choice)}
+				aria-pressed={on}
+				aria-label={on && badge === 'mine' ? `${choice.label}: mine!` : choice.label}
+				data-choice={choice.id}
+				onclick={() => onTap(choice.id)}
+			>
+				<span class="mark" aria-hidden="true">
+					<ChoiceMark id={choice.id} class="mark-icon" strokeWidth={3.5} />
 				</span>
-			{/if}
-		</button>
-	{/each}
+				<span class="label">{choice.label}</span>
+				{#if on}
+					<span class="pick-badge" data-badge={badge} aria-hidden="true">
+						{#if avatar && !avatarFailed}
+							<img
+								class="tiny"
+								src={avatar}
+								alt=""
+								draggable={false}
+								onerror={() => (avatarFailed = true)}
+							/>
+						{/if}
+						{#if badge === 'mine'}
+							<span>Mine!</span>
+						{:else}
+							<Check class="check" strokeWidth={4} />
+						{/if}
+					</span>
+				{/if}
+			</button>
+		{/each}
+	</div>
 </div>
 
 <style>
@@ -74,12 +76,17 @@
 		flex: 1 1 0;
 		min-height: 0;
 		width: 100%;
-		align-items: center;
-		justify-content: center;
-		gap: 4cqmin;
 		overflow: hidden;
 		padding: 12px;
 		container-type: size;
+	}
+	.yesno-row {
+		display: flex;
+		width: 100%;
+		height: 100%;
+		align-items: center;
+		justify-content: center;
+		gap: 4cqmin;
 	}
 	.yesno {
 		position: relative;
@@ -108,6 +115,17 @@
 		user-select: none;
 		-webkit-user-select: none;
 		-webkit-touch-callout: none;
+	}
+	/* a tall, narrow box (a phone held upright): one above the other, Yes first, so each is as big
+	   as half the screen rather than a narrow strip */
+	@container (aspect-ratio < 3 / 4) {
+		.yesno-row {
+			flex-direction: column;
+		}
+		.yesno {
+			width: min(94cqw, 70cqh);
+			height: min(46cqh, 84cqw);
+		}
 	}
 	.yesno:active {
 		transform: scale(0.97);

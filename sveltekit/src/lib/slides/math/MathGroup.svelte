@@ -21,6 +21,8 @@
 		guestAvatarMap?: Map<string, IconRecord>;
 		/** for the pictures of regular guests */
 		peopleById?: Map<string, Person>;
+		/** names the group for tests (data-math-group; none: no attribute) */
+		group?: string;
 	}
 
 	let {
@@ -28,11 +30,12 @@
 		showHint,
 		shown,
 		guestAvatarMap,
-		peopleById = new Map<string, Person>()
+		peopleById = new Map<string, Person>(),
+		group
 	}: Props = $props();
 </script>
 
-<div class="flex w-full items-center justify-center p-[5%]">
+<div class="flex w-full items-center justify-center p-[5%]" data-math-group={group}>
 	{#if showHint}
 		<div class={peopleGridClass(people.length)}>
 			{#each people as one (one.id)}
