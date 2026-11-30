@@ -328,15 +328,23 @@
 	@media (orientation: landscape) and (max-height: 500px) {
 		.helper-pad {
 			--bar-face: 40px;
-			--pic: 64px;
+			--pic: 56px;
 			--next-height: 64px;
 		}
 		header {
 			height: 40px;
 		}
 		.ask {
-			grid-template-columns: minmax(150px, 28%) minmax(0, 1fr);
+			grid-template-columns: minmax(124px, 22%) minmax(0, 1fr);
+			column-gap: 0.5rem;
 			padding-top: 0.25rem;
+		}
+		.turn {
+			font-size: 1rem;
+		}
+		.next :global([data-next]) {
+			padding: 0 0.5rem;
+			font-size: 1.1rem;
 		}
 		.prompt {
 			font-size: 1.2rem;
