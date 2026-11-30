@@ -24,9 +24,15 @@
 
 	// popovers on the slides are drawn on the stage, so they are scaled with it (StagePortal)
 	let stageElement: HTMLElement | undefined = $state();
+	// the binder-ring margin left of the slide, where a screen can put its own controls (the
+	// Feelings screen's Show / Hide); empty on every other screen
+	let railElement: HTMLElement | undefined = $state();
 	setStageContext({
 		get element() {
 			return stageElement;
+		},
+		get railElement() {
+			return railElement;
 		}
 	});
 
@@ -124,6 +130,13 @@
 			<div class={slideStyle + ' select-none'}>
 				{@render children()}
 			</div>
+			<!-- the rail: the slide's left margin (the binder rings), as wide as the slide's ml-*;
+			     empty, and click-through, unless a screen puts something in it -->
+			<div
+				bind:this={railElement}
+				class="3xl:w-34 pointer-events-none absolute inset-y-0 left-0 w-6 sm:w-12 md:w-14 lg:w-19 xl:w-24 2xl:w-28"
+				data-rail
+			></div>
 		</div>
 	</div>
 </div>

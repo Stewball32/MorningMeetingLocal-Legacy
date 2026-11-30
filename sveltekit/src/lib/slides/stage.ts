@@ -90,6 +90,12 @@ const STAGE_KEY = Symbol('stage');
 export interface StageContext {
 	/** the stage element, once it is mounted */
 	readonly element: HTMLElement | undefined;
+	/**
+	 * The rail: the binder-ring margin to the left of the slide (scaled with it), empty and
+	 * invisible unless a screen puts its controls there (the Feelings screen's Show / Hide,
+	 * #lib/pads/board/PadsRail.svelte). Undefined until it is mounted.
+	 */
+	readonly railElement?: HTMLElement | undefined;
 }
 
 /** Called by the presenter's layout, so popovers can be drawn on the stage (see StagePortal). */
