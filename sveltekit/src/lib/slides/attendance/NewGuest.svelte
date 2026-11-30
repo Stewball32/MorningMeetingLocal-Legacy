@@ -405,26 +405,47 @@
 					</button>
 				</div>
 
-				<!-- the People page's role -->
-				<div class="flex gap-[0.6em]" role="group" aria-label="Teacher or student">
-					{#each [['teacher', 'Teacher'] as const, ['student', 'Student'] as const] as [value, text] (value)}
-						<button
-							type="button"
-							class="{bigButton} min-w-0 flex-1 px-[0.5em] {chosenClass(role === value)}"
-							aria-pressed={role === value}
-							disabled={locked}
-							data-role={value}
-							onclick={() => pickRole(value)}
-						>
-							{text}
-						</button>
-					{/each}
+				<!-- the People page's role, and he or she (or neither: tapping the one chosen again unpicks
+				it), side by side: on top, always in sight -->
+				<div class="flex flex-wrap gap-x-[1.2em] gap-y-[0.5em]">
+					<div
+						class="flex min-w-0 flex-[2_1_auto] gap-[0.4em]"
+						role="group"
+						aria-label="Teacher or student"
+					>
+						{#each [['teacher', 'Teacher'] as const, ['student', 'Student'] as const] as [value, text] (value)}
+							<button
+								type="button"
+								class="{bigButton} min-w-0 flex-1 px-[0.6em] {chosenClass(role === value)}"
+								aria-pressed={role === value}
+								disabled={locked}
+								data-role={value}
+								onclick={() => pickRole(value)}
+							>
+								{text}
+							</button>
+						{/each}
+					</div>
+					<div class="flex flex-[1_1_auto] gap-[0.4em]" role="group" aria-label="He or she">
+						{#each [['he', 'He'] as const, ['she', 'She'] as const] as [value, text] (value)}
+							<button
+								type="button"
+								class="{bigButton} min-w-[3.2em] flex-1 px-[0.6em] {chosenClass(pronoun === value)}"
+								aria-pressed={pronoun === value}
+								disabled={locked}
+								data-pronoun={value}
+								onclick={() => togglePronoun(value)}
+							>
+								{text}
+							</button>
+						{/each}
+					</div>
 				</div>
 
 				<!-- a teacher's title (a student has none, like on the People page) -->
 				{#if role === 'teacher'}
 					<div
-						class="text-size-1 flex flex-wrap items-center gap-[0.45em]"
+						class="text-size-1 flex flex-wrap items-center gap-[0.35em]"
 						role="group"
 						aria-label="Title"
 						data-titles
@@ -432,7 +453,7 @@
 						{#each [...GUEST_TITLES, ''] as value (value)}
 							<button
 								type="button"
-								class="btn min-w-[3.8em] rounded-full border-2 px-[0.8em] py-[0.5em] leading-tight font-bold disabled:opacity-50 {chosenClass(
+								class="btn min-w-[3.2em] rounded-full border-2 px-[0.65em] py-[0.5em] leading-tight font-bold disabled:opacity-50 {chosenClass(
 									titleChoice === value
 								)}"
 								aria-pressed={titleChoice === value}
@@ -469,7 +490,7 @@
 						{:else}
 							<button
 								type="button"
-								class="btn preset-tonal-surface rounded-full border-2 border-dashed px-[0.8em] py-[0.5em] leading-tight font-semibold disabled:opacity-50"
+								class="btn preset-tonal-surface rounded-full border-2 border-dashed px-[0.65em] py-[0.5em] leading-tight font-semibold disabled:opacity-50"
 								aria-pressed="false"
 								disabled={locked}
 								data-title-other
@@ -601,22 +622,6 @@
 						{namesakeNote(namesake)}
 					</p>
 				{/if}
-
-				<!-- he or she (or neither: tapping the one chosen again unpicks it) -->
-				<div class="flex gap-[0.6em]" role="group" aria-label="He or she">
-					{#each [['he', 'He'] as const, ['she', 'She'] as const] as [value, text] (value)}
-						<button
-							type="button"
-							class="{bigButton} text-size-3 min-w-[30%] {chosenClass(pronoun === value)}"
-							aria-pressed={pronoun === value}
-							disabled={locked}
-							data-pronoun={value}
-							onclick={() => togglePronoun(value)}
-						>
-							{text}
-						</button>
-					{/each}
-				</div>
 
 				<div class="mt-auto flex flex-col gap-[0.4em]">
 					<!-- The guest as they will be, right above Add: the picture picked (never lost when other
