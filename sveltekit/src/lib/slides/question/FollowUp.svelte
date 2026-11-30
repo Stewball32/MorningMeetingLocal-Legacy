@@ -184,7 +184,7 @@
 			</h1>
 			{#if solved}
 				<p
-					class="text-size-4 text-success-800 mt-[0.2em] text-center leading-tight font-black text-balance"
+					class="text-size-3 text-success-800 mt-[0.2em] text-center leading-tight font-black text-balance"
 					role="status"
 					data-follow-up-line
 				>
