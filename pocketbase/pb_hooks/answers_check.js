@@ -31,19 +31,21 @@ const valueProblem = (question, value) => {
 	if (!Array.isArray(choices) || choices.length === 0)
 		return 'value.choices must hold at least one id (no answer is value null)';
 	if (choices.length > MAX_PICKS) return `value.choices holds more than ${MAX_PICKS} ids`;
-	const seen = {};
+	// a list, not an object's keys: an id like "constructor" or "__proto__" is a key every object
+	// already has, so it would count as picked before it is
+	const picked = [];
 	for (const id of choices) {
 		if (typeof id !== 'string' || !CHOICE_ID.test(id))
 			return `value.choices has an id that isn't one: ${JSON.stringify(id)}`;
-		if (seen[id]) return `value.choices has "${id}" twice`;
-		seen[id] = true;
 		if (question === 'feelings' && FEELING_IDS.indexOf(id) === -1)
 			return `"${id}" isn't one of the feelings`;
+		if (picked.indexOf(id) !== -1) return `value.choices has "${id}" twice`;
+		picked.push(id);
 	}
 	if (value.colors !== undefined) {
 		if (!isPlainObject(value.colors)) return 'value.colors must be an object';
 		for (const id of Object.keys(value.colors)) {
-			if (!seen[id]) return `value.colors has "${id}", which isn't picked`;
+			if (picked.indexOf(id) === -1) return `value.colors has "${id}", which isn't picked`;
 			if (typeof value.colors[id] !== 'string') return `value.colors["${id}"] must be a name`;
 		}
 	}
