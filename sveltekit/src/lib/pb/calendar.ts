@@ -356,12 +356,18 @@ export function getActiveObservances(signal?: AbortSignal): Promise<CalendarObse
 	});
 }
 
+/** What the month page shows in any month comes from these (see observancesForMonth). */
+export interface CalendarSources {
+	records: CalendarObservance[];
+	people: BirthdayPerson[];
+}
+
 /**
- * What the month page shows in a month (0-11): day of the month -> observances and birthdays.
+ * The observance records and the people with a birthday, for every month the month page shows.
  * Throws when the observances can't be loaded; without the birthdays (say PocketBase doesn't have
- * the birthday field yet) it still shows the observances.
+ * the birthday field yet) it still has the observances.
  */
-export async function getHolidayMap(year: number, month: number) {
+export async function getCalendarSources(): Promise<CalendarSources> {
 	const [records, people] = await Promise.all([
 		getActiveObservances(),
 		getBirthdayPeople().catch((error): BirthdayPerson[] => {
@@ -369,7 +375,22 @@ export async function getHolidayMap(year: number, month: number) {
 			return [];
 		})
 	]);
-	return observancesForMonth(records, year, month, undefined, people);
+	return { records, people };
+}
+
+/** What the month page shows in a month (0-11) of `sources`: day of the month -> observances. */
+export const sourcesForMonth = (
+	{ records, people }: CalendarSources,
+	year: number,
+	month: number
+) => observancesForMonth(records, year, month, undefined, people);
+
+/**
+ * What the month page shows in a month (0-11): day of the month -> observances and birthdays.
+ * Throws when the observances can't be loaded (see getCalendarSources).
+ */
+export async function getHolidayMap(year: number, month: number) {
+	return sourcesForMonth(await getCalendarSources(), year, month);
 }
 
 /** How long to wait for more changes before refetching (deleting an icon sends several). */

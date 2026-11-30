@@ -19,7 +19,7 @@ vi.mock('#lib/pb/index.ts', () => ({
 		`pb/${collectionId}/${id}/${file}`
 }));
 
-const { getHolidayMap } = await import('./calendar.ts');
+const { getCalendarSources, getHolidayMap, sourcesForMonth } = await import('./calendar.ts');
 
 const bluey = {
 	id: 'per000000000001',
@@ -74,5 +74,29 @@ describe('getHolidayMap', () => {
 		answers.calendar_observances = new Error('Failed to fetch');
 		answers.people = [bluey];
 		await expect(getHolidayMap(2026, 10)).rejects.toThrow('Failed to fetch');
+	});
+});
+
+describe('getCalendarSources and sourcesForMonth (the month page in any month)', () => {
+	it('loads once and shows each month its own days, across the year', async () => {
+		answers.people = [bluey, { ...bluey, id: 'per000000000002', name: 'Bingo', birthday: '01-04' }];
+		const sources = await getCalendarSources();
+		expect(requests.map((r) => r.collection).sort()).toEqual(['calendar_observances', 'people']);
+		const november = sourcesForMonth(sources, 2026, 10);
+		const december = sourcesForMonth(sources, 2026, 11);
+		const january = sourcesForMonth(sources, 2027, 0);
+		expect(november.get(26)?.map((h) => h.name)).toEqual(['Thanksgiving Day']);
+		expect(november.get(30)?.map((h) => h.name)).toEqual(["Bluey's Birthday"]);
+		expect(december.get(25)?.map((h) => h.name)).toEqual(['Christmas Day']);
+		expect(december.get(26)).toBeUndefined();
+		expect(december.get(30)).toBeUndefined();
+		expect(january.get(1)?.map((h) => h.name)).toEqual(["New Year's Day"]);
+		expect(january.get(4)?.map((h) => h.name)).toEqual(["Bingo's Birthday"]);
+		expect([...january.values()].flat().every((h) => h.dateObj.getFullYear() === 2027)).toBe(true);
+		// computing a month asks PocketBase nothing more
+		expect(requests).toHaveLength(2);
+		// and gives what getHolidayMap gives for that month
+		const map = await getHolidayMap(2026, 11);
+		expect([...map.keys()].sort()).toEqual([...december.keys()].sort());
 	});
 });
