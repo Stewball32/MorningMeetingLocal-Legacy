@@ -248,6 +248,53 @@ describe('publishing to the pads (two presenters)', () => {
 		void laptop;
 	});
 
+	it('a screen that goes before it is ready writes nothing, even with its key on the pads', async () => {
+		const room = classroom();
+		room.screen('tv', { arrived: true });
+		await vi.advanceTimersByTimeAsync(0);
+		const laptop = room.screen('laptop', { arrived: true, ready: false });
+		await vi.advanceTimersByTimeAsync(RECLAIM_MAX);
+		laptop.leave();
+		await vi.advanceTimersByTimeAsync(RECLAIM_MAX);
+		expect(room.writes.map((w) => w.screen)).toEqual(['tv']);
+		expect(room.owner()).toBe('tv');
+	});
+
+	it('a screen that goes while its re-claim waits never publishes', async () => {
+		const room = classroom();
+		const tv = room.screen('tv', { arrived: true });
+		await vi.advanceTimersByTimeAsync(0);
+		room.setPads({ ...room.pads, now: null });
+		await vi.advanceTimersByTimeAsync(RECLAIM_MS / 2);
+		tv.leave();
+		await vi.advanceTimersByTimeAsync(RECLAIM_MAX * 2);
+		expect(room.pads.now).toBeNull();
+		expect(room.writes).toHaveLength(1);
+	});
+
+	it('a morning with the TV and the laptop: every move settles, and nothing goes back and forth', async () => {
+		const room = classroom();
+		const tv = room.screen('tv', { arrived: true }, () => 0.2);
+		await vi.advanceTimersByTimeAsync(0);
+		let laptop = room.screen('laptop', { arrived: true }, () => 0.9); // the laptop walks on too
+		await vi.advanceTimersByTimeAsync(0);
+		expect(room.owner()).toBe('laptop');
+		laptop.leave(); // → to the Calendar on the laptop
+		await vi.advanceTimersByTimeAsync(RECLAIM_MAX);
+		expect(room.owner()).toBe('tv'); // the TV, still on Feelings, takes it back
+		laptop = room.screen('laptop', {}, () => 0.9); // ← from the Calendar: a fresh mount
+		await vi.advanceTimersByTimeAsync(0);
+		expect(room.owner()).toBe('laptop'); // adopts its own key
+		const settled = room.writes.length;
+		await vi.advanceTimersByTimeAsync(RECLAIM_MAX * 20);
+		expect(room.writes.length).toBe(settled);
+		tv.leave(); // the TV moves on: not its question any more, so it stays
+		laptop.leave();
+		await vi.advanceTimersByTimeAsync(RECLAIM_MAX * 5);
+		expect(room.pads.now).toBeNull();
+		expect(room.writes.length).toBe(settled + 1);
+	});
+
 	it('writes Show / Hide from whichever screen is tapped, keeping the other questions', async () => {
 		const room = classroom();
 		const tv = room.screen('tv', { arrived: true });

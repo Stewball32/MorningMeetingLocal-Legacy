@@ -13,8 +13,10 @@
 //   memory only: a reload drops an unsent set.
 // - A newer row from elsewhere (a teacher's correction) drops a set waiting for a retry, and so
 //   does a retry that finds one (a retry always looks the row up first: the live rows may be as
-//   stale as the set, right after the connection came back): a pad that was offline never
-//   overwrites a later correction. This device's own saves never count as newer.
+//   stale as the set, right after the connection came back; the row found is then shown until
+//   they have it). A tap on a set that is waiting for a retry is sent as a retry, and works from
+//   that set, so it keeps the set's base. So a pad that was offline never overwrites a later
+//   correction. This device's own saves never count as newer.
 // - A 400 (the server check, pb_hooks/answers.pb.js) or a 404 on create (no answers collection,
 //   or a guest whose check-in was just taken back) is never retried: the set is dropped, the
 //   live row shows again, and the console says why.
@@ -174,8 +176,10 @@ interface Entry extends SlotRef {
 	round: number;
 	by: AnswerBy;
 	/**
-	 * the newest `updated` this device knew for the row when it was tapped ('' for none), its own
-	 * saves included
+	 * The `updated` of the row the set was worked out from ('' for none): the newest this device
+	 * knew when the first tap of this entry came (its own saves included), and then each save of
+	 * the entry. Later taps work from the entry's own set, not from the live row, so they don't
+	 * move it: a row newer than this was changed elsewhere since the set's base.
 	 */
 	knownUpdated: string;
 	/** the row as the last save of this entry left it, or as this device had it */
@@ -183,6 +187,12 @@ interface Entry extends SlotRef {
 	inFlight: boolean;
 	/** the local set changed while a save was on its way: send again once it is back */
 	dirty: boolean;
+	/**
+	 * The set the last save of this entry sent, once one was sent. A save can reach PocketBase
+	 * and still fail here (its answer lost, a timeout): a row holding exactly this set is then
+	 * this device's own save, not a change made elsewhere.
+	 */
+	sent?: { value: AnswerValue | null };
 	/** clock() of the first failure since the last good save; undefined while not failing */
 	failingSince?: number;
 }
@@ -215,6 +225,10 @@ const pageVisible = () => typeof document === 'undefined' || document.visibility
 
 type RowIdentity = Pick<AnswerRecord, 'id' | 'date' | 'question' | 'person' | 'guest'>;
 
+/** Whether `row` holds the set this entry last sent: its own save, which got through after all. */
+const isOwnTry = (entry: Entry, row: AnswerRecord) =>
+	entry.sent !== undefined && sameContent(row.value ?? null, entry.sent.value);
+
 /** Whether `row` is the entry's row: by id when known, else by its identity. */
 const isRowOf = (entry: Entry, row: RowIdentity) => {
 	if (entry.row?.id === row.id) return true;
@@ -231,7 +245,10 @@ const isRowOf = (entry: Entry, row: RowIdentity) => {
  */
 export class AnswerQueue {
 	readonly #entries = new Map<string, Entry>();
-	/** this device's last saved row per slot, until the live rows have it (its echo) */
+	/**
+	 * A row per slot that is newer than the live rows have: this device's last saved one, until
+	 * its echo arrives, or one a retry found (see #send). Forgotten once the live rows have it.
+	 */
 	readonly #lastSaved = new Map<string, Saved>();
 	readonly #listeners = new Set<() => void>();
 	readonly #sources = new Set<RowSource>();
@@ -347,26 +364,26 @@ export class AnswerQueue {
 			value,
 			round,
 			by,
-			knownUpdated: '',
+			// the set's base: the newest `updated` this device knows for the row now, its own
+			// saves included (a tap on an entry that is still there works from the entry's set)
+			knownUpdated: later(later('', known?.updated), this.#lastSaved.get(id)?.row.updated),
 			inFlight: false,
 			dirty: false
 		};
-		// at tap time: the newest `updated` this device knows for the row, its own saves included
-		entry.knownUpdated = later(
-			later(entry.knownUpdated, known?.updated),
-			this.#lastSaved.get(id)?.row.updated
-		);
 		entry.row = newerRow(entry.row, known);
 		Object.assign(entry, { value, round, by, answerer, dirty: true });
 		this.#entries.set(id, entry);
 		this.#notify();
-		if (!entry.inFlight) void this.#send(id, entry, false);
+		// a set waiting for a retry is sent as one: the row is looked up first, so a correction
+		// made meanwhile (which this device may not have heard of yet) still wins
+		if (!entry.inFlight) void this.#send(id, entry, entry.failingSince !== undefined);
 	}
 
 	/**
 	 * A row from PocketBase (a live event or a load). Forgets this device's saved set once the
-	 * row has it (its echo), and drops a set waiting for a retry when the row is newer than
-	 * anything this device knew when it was tapped: a change made elsewhere meanwhile wins.
+	 * row has it (its echo), and drops a set waiting for a retry when the row is newer than the
+	 * set's base: a change made elsewhere meanwhile wins. A row holding exactly the set this
+	 * device last sent is its own save, which got through after all: the set waits on top of it.
 	 */
 	receive(row: AnswerRecord) {
 		let changed = false;
@@ -377,9 +394,16 @@ export class AnswerQueue {
 		}
 		for (const [id, entry] of this.#entries) {
 			if (entry.inFlight || !isRowOf(entry, row) || !(row.updated > entry.knownUpdated)) continue;
-			console.warn(
-				`answer pads: ${entry.key}'s ${entry.question} answer changed elsewhere; this device's unsent one is dropped`
-			);
+			if (isOwnTry(entry, row) && !sameContent(row.value, entry.value)) {
+				// its own earlier save got through after all: the taps since go on top of it
+				entry.knownUpdated = row.updated;
+				entry.row = row;
+				continue;
+			}
+			if (!isOwnTry(entry, row))
+				console.warn(
+					`answer pads: ${entry.key}'s ${entry.question} answer changed elsewhere; this device's unsent one is dropped`
+				);
 			this.#entries.delete(id);
 			changed = true;
 		}
@@ -425,17 +449,31 @@ export class AnswerQueue {
 			let live = this.#liveRow(entry);
 			// a retry: what PocketBase has now (the live rows may have missed changes, or be gone
 			// with the screen), and drop the set if the row changed elsewhere since it was tapped
+			const shown = live;
 			if (retry) live = newerRow(live, (await this.#find(slot)) ?? undefined);
 			if (retry && live && live.updated > entry.knownUpdated) {
-				if (!sameContent(live.value, entry.value))
-					console.warn(
-						`answer pads: ${entry.key}'s ${entry.question} answer changed elsewhere meanwhile; this device's unsent one is dropped`
-					);
-				// (the same set: an earlier try did get through, its answer was lost)
-				this.#entries.delete(id);
-				return;
+				const ownTry = isOwnTry(entry, live);
+				if (ownTry && !sameContent(live.value, entry.value)) {
+					// an earlier try did get through (its answer was lost), and taps came after
+					// it: they go on top of it
+					entry.knownUpdated = live.updated;
+					entry.row = live;
+				} else {
+					// (the same set: an earlier try got through, or another device made it too)
+					if (!ownTry && !sameContent(live.value, entry.value))
+						console.warn(
+							`answer pads: ${entry.key}'s ${entry.question} answer changed elsewhere meanwhile; this device's unsent one is dropped`
+						);
+					this.#entries.delete(id);
+					// show the row found until the live rows have it too (they may be as stale as
+					// the set was), so the next tap works from it
+					if (live !== shown && live.updated > (this.#lastSaved.get(id)?.row.updated ?? ''))
+						this.#lastSaved.set(id, { ...refOf(slot), row: live });
+					return;
+				}
 			}
 			entry.dirty = false;
+			entry.sent = { value: entry.value };
 			const saved = await this.#save({
 				...slot,
 				value: entry.value,
