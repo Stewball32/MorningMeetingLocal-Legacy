@@ -25,11 +25,14 @@
 	/** room around the grid for the badges that stick out of the corner tiles */
 	const EDGE = 12;
 	const GAP = 10;
+	/** clientWidth / clientHeight are rounded: a box of 469.6 px says 470, and 5 tiles of 470
+	 *  would wrap. Keep a little spare. */
+	const SPARE = 2;
 
 	let width = $state(0);
 	let height = $state(0);
 	const fit = $derived.by(() => {
-		const found = gridFit(width - 2 * EDGE, height - 2 * EDGE, {
+		const found = gridFit(width - 2 * EDGE - SPARE, height - 2 * EDGE - SPARE, {
 			count: choices.length,
 			gap: GAP,
 			max
@@ -78,6 +81,7 @@
 	}
 	.choice-grid {
 		display: flex;
+		flex-shrink: 0;
 		flex-wrap: wrap;
 		justify-content: center;
 	}
