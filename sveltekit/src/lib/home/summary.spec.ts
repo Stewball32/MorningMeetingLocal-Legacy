@@ -8,8 +8,10 @@ import {
 	monthsFrom,
 	nextBirthdaySummary,
 	peopleSummary,
+	questionsSummary,
 	schoolBadge,
 	upcomingDays,
+	videosSummary,
 	type ObservedDay
 } from './summary.ts';
 
@@ -50,6 +52,30 @@ describe('iconsSummary', () => {
 		];
 		expect(iconsSummary(icons)).toBe('12 for guests · 1 for the calendar');
 		expect(iconsSummary([])).toBe('No icons yet');
+	});
+});
+
+describe('videosSummary', () => {
+	it('counts the videos, and those that are not YouTube videos', () => {
+		expect(videosSummary([])).toBe('No videos yet');
+		expect(videosSummary([{ youtube_id: '8nv1m-aTCZI' }])).toBe('1 video');
+		expect(
+			videosSummary([
+				{ youtube_id: '8nv1m-aTCZI' },
+				{ youtube_id: 'https://youtu.be/dQw4w9WgXcQ' },
+				{ youtube_id: 'xyz987' }
+			])
+		).toBe('3 videos · 1 not a YouTube video');
+	});
+});
+
+describe('questionsSummary', () => {
+	it('counts the questions, and those in random picks', () => {
+		expect(questionsSummary([])).toBe('No questions yet');
+		expect(questionsSummary([{ random: true }])).toBe('1 question · 1 in random picks');
+		expect(questionsSummary([{ random: true }, { random: false }, { random: true }])).toBe(
+			'3 questions · 2 in random picks'
+		);
 	});
 });
 
