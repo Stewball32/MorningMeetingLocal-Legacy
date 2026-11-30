@@ -188,6 +188,13 @@
 	let dialog: HTMLElement | undefined = $state();
 	let nameBox: HTMLInputElement | undefined = $state();
 	let titleBox: HTMLInputElement | undefined = $state();
+	let problemBox: HTMLElement | undefined = $state();
+
+	// what went wrong is always in sight (a small screen scrolls the left side to it)
+	$effect(() => {
+		// (jsdom has no scrollIntoView)
+		if (problem) problemBox?.scrollIntoView?.({ block: 'nearest' });
+	});
 
 	onMount(() => {
 		// an empty name: the box (and the on-screen keyboard); a name from the search: the popup
@@ -425,7 +432,7 @@
 						{#each [...GUEST_TITLES, ''] as value (value)}
 							<button
 								type="button"
-								class="btn min-w-[3.6em] rounded-full border-2 px-[0.75em] py-[0.4em] leading-tight font-bold disabled:opacity-50 {chosenClass(
+								class="btn min-w-[3.8em] rounded-full border-2 px-[0.8em] py-[0.5em] leading-tight font-bold disabled:opacity-50 {chosenClass(
 									titleChoice === value
 								)}"
 								aria-pressed={titleChoice === value}
@@ -439,7 +446,7 @@
 						{#if titleChoice === OTHER}
 							<input
 								bind:this={titleBox}
-								class="input w-[7em] rounded-full border-2 px-[0.7em] py-[0.35em] font-bold"
+								class="input w-[7em] rounded-full border-2 px-[0.7em] py-[0.45em] font-bold"
 								type="text"
 								value={otherTitle}
 								maxlength={GUEST_TITLE_MAX}
@@ -462,7 +469,7 @@
 						{:else}
 							<button
 								type="button"
-								class="btn preset-tonal-surface rounded-full border-2 border-dashed px-[0.75em] py-[0.4em] leading-tight font-semibold disabled:opacity-50"
+								class="btn preset-tonal-surface rounded-full border-2 border-dashed px-[0.8em] py-[0.5em] leading-tight font-semibold disabled:opacity-50"
 								aria-pressed="false"
 								disabled={locked}
 								data-title-other
@@ -500,7 +507,7 @@
 						}}
 					/>
 					<!-- (it gives way to a question about the name, for room) -->
-					{#if tooLong || !(regular || visitor || namesake)}
+					{#if tooLong || !(regular || visitor || namesake || added)}
 						<span
 							id="new-guest-name-hint"
 							class="text-size-0 {tooLong ? 'text-error-700 font-semibold' : 'opacity-70'}"
@@ -616,7 +623,7 @@
 					pictures are dealt) and the whole name, with the title. (Not while there is a question
 					about the name: it needs the room, and shows who has that name. On a small screen:
 					beside Add.) -->
-					{#if !(regular || visitor)}
+					{#if !(regular || visitor || added)}
 						<div
 							class="text-size-2 hidden min-w-0 items-center gap-[0.5em] rounded-2xl border-2 border-dashed px-[0.6em] py-[0.3em] lg:flex"
 							data-new-guest-preview
@@ -634,7 +641,12 @@
 					{/if}
 
 					<!-- what went wrong (always there, so screen readers hear it when it appears) -->
-					<div id="new-guest-problem" class="flex flex-col gap-[0.4em]" aria-live="assertive">
+					<div
+						bind:this={problemBox}
+						id="new-guest-problem"
+						class="flex flex-col gap-[0.4em]"
+						aria-live="assertive"
+					>
 						{#if pickedGone}
 							<p class="text-size-1 text-error-700 leading-tight font-semibold" role="alert">
 								That picture was just removed on the Icons page. Please pick another one.
