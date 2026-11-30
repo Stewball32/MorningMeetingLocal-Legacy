@@ -124,6 +124,10 @@
 	/** someone new with an earlier visitor's name: it needs to be a little different */
 	const renaming = $derived(sameAsVisitor?.key === someoneNewFor ? sameAsVisitor : undefined);
 	const namesake = $derived(!added && check.ok ? check.namesake : undefined);
+	/** the regular guest whose name (without their title) was typed: check them in instead? */
+	const namesakeTile = $derived(
+		namesake?.tile && !namesake.tile.checkIn && !regular ? namesake.tile : undefined
+	);
 	/** nothing can change once the guest is on the People page (or while Add saves) */
 	const locked = $derived(saving || !!added);
 
@@ -664,23 +668,37 @@
 					</p>
 				{/if}
 				<!-- a student or teacher (or a regular guest with another title) has the name: said, but
-				Add adds them all the same -->
+				Add adds them all the same (a regular guest: check them in instead?) -->
 				{#if namesake && !regular}
-					<p
-						class="text-size-0 text-warning-800 leading-tight font-semibold [overflow-wrap:anywhere]"
-						role="status"
-						data-namesake
-					>
-						{namesakeNote(namesake)}
-					</p>
+					<div class="flex flex-col items-start gap-[0.4em]">
+						<p
+							class="text-size-0 text-warning-800 leading-tight font-semibold [overflow-wrap:anywhere]"
+							role="status"
+							data-namesake
+						>
+							{namesakeNote(namesake)}
+						</p>
+						{#if namesakeTile}
+							{@const tile = namesakeTile}
+							<button
+								type="button"
+								class="{bigButton} preset-filled-success-500 text-size-1"
+								disabled={saving}
+								data-namesake-check-in
+								onclick={() => checkInInstead(tile)}
+							>
+								{capitalized(checkInWords(tile))}
+							</button>
+						{/if}
+					</div>
 				{/if}
 
 				<div class="mt-auto flex flex-col gap-[0.4em]">
 					<!-- The guest as they will be, right above Add: the picture picked (never lost when other
 					pictures are dealt) and the whole name, with the title. (Not while there is a question
-					about the name: it needs the room, and shows who has that name. On a small screen:
-					beside Add.) -->
-					{#if !(regular || visitor || added)}
+					about the name, or a regular guest to check in instead: it needs the room, and shows who
+					has that name. On a small screen: beside Add.) -->
+					{#if !(regular || visitor || namesakeTile || added)}
 						<div
 							class="text-size-2 hidden min-w-0 items-center gap-[0.5em] rounded-2xl border-2 border-dashed px-[0.6em] py-[0.3em] lg:flex"
 							data-new-guest-preview

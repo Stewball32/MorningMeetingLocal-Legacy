@@ -488,10 +488,11 @@ describe('Add New Guest: a name the guest screen has', () => {
 
 	it('finds the regular guest by the name with the title picked, any case and accents', async () => {
 		const popup = setup({ tiles: tilesWith(), name: 'dàn' });
-		// without the title: someone else may have the name, so it is only said
+		// without the title: someone else may have the name, so it is only said (with a check-in)
 		expect(popup.namesake()).toBe(
 			'Officer Dan is a regular guest already. If this is someone else, you can still add them.'
 		);
+		expect(popup.button('Check in Officer Dan')).toBeDefined();
 		await popup.click(popup.dialog().querySelector<HTMLElement>('[data-title-other]')!);
 		await fireEvent.input(popup.dialog().querySelector('[data-title-other-box]')!, {
 			target: { value: 'OFFICER' }
@@ -503,6 +504,25 @@ describe('Add New Guest: a name the guest screen has', () => {
 		await popup.click(popup.title('Mr.')!);
 		expect(popup.text()).not.toContain('one of the regular guests');
 		expect(popup.namesake()).toContain('Officer Dan is a regular guest already.');
+	});
+
+	it('checks in the regular guest whose name was typed without the title, if asked', async () => {
+		const popup = setup({ tiles: tilesWith(), name: 'Dan' });
+		await popup.click(popup.button('Check in Officer Dan'));
+		await vi.waitFor(() => expect(popup.close).toHaveBeenCalledWith(true));
+		expect(popup.checkedIn.map((tile) => tile.key)).toEqual(['person:p1danxxxxxxxxxx']);
+		expect(popup.added).toEqual([]);
+	});
+
+	it('only says so when the regular guest whose name was typed is here already', () => {
+		const tiles = tilesWith([
+			{ ...visit('t1', 'Officer Dan', '', '2026-11-24'), person: 'p1danxxxxxxxxxx' } as GuestDaily
+		]);
+		const again = setup({ tiles, name: 'Dan' });
+		expect(again.namesake()).toBe(
+			'Officer Dan (a regular guest) is here today. If this is someone else, you can still add them.'
+		);
+		expect(again.dialog().querySelector('[data-namesake-check-in]')).toBeNull();
 	});
 
 	it('says when a student or teacher has the name, and adds the guest all the same', async () => {
