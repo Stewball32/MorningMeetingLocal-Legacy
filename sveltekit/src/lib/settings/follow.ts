@@ -83,13 +83,15 @@ export function followSettings(
 	};
 
 	/**
-	 * Follows one collection live, trying again every FOLLOW_RETRY_MS until it works. `reloads`:
-	 * load the settings again when the connection comes back (one watch is enough for that).
+	 * Follows one collection live, trying again every FOLLOW_RETRY_MS until it works. Once it is
+	 * set up, the settings are loaded again: a change made while the first load was on its way
+	 * (or before this watch was in place) is then not missed. `reloadOnReconnect`: load them again
+	 * when the live connection comes back (one watch is enough for that; both share it).
 	 */
 	const watch = <T extends SettingsRecord | VideoRecord>(
 		collection: string,
 		onChange: (event: RecordSubscription<T>) => void,
-		reloads: boolean,
+		reloadOnReconnect: boolean,
 		options?: WatchOptions
 	) => {
 		let offline = false;
@@ -98,7 +100,7 @@ export function followSettings(
 			{
 				onChange,
 				onConnect: () => {
-					if (reloads && offline) reload();
+					if (reloadOnReconnect && offline) reload();
 					offline = false;
 				},
 				onDisconnect: () => {
@@ -114,14 +116,14 @@ export function followSettings(
 				}
 				stops.push(stop);
 				// whatever changed while the first load was on its way (or while it failed)
-				if (reloads) reload();
+				reload();
 			},
 			(error) => {
 				if (stopped) return;
 				console.error(`Couldn't follow ${collection} live; trying again`, error);
 				const timer = setTimeout(() => {
 					retryTimers.delete(timer);
-					if (!stopped) watch(collection, onChange, reloads, options);
+					if (!stopped) watch(collection, onChange, reloadOnReconnect, options);
 				}, FOLLOW_RETRY_MS);
 				retryTimers.add(timer);
 			}

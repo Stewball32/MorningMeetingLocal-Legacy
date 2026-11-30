@@ -170,6 +170,19 @@ describe('followSettings', () => {
 		stop();
 	});
 
+	it("loads again once the videos are followed: a change to the song's video before that isn't missed", async () => {
+		// the first load answers with the song as it was; the video changes before the videos
+		// watch is in place (no event for it); the load after it is set up has the new times
+		const song = video('vid000000000002', 'dQw4w9WgXcQ', 10, 40);
+		answers = [answer(record(withSong(song))), answer(record(withSong({ ...song, end: 50 })))];
+		const target = defaultSettings();
+		const stop = followSettings(target);
+		await vi.advanceTimersByTimeAsync(0);
+		expect(findSettings.mock.calls.length).toBe(3); // the first load, and one per watch set up
+		expect(target.welcomeClip).toEqual({ id: 'dQw4w9WgXcQ', start: 10, end: 50 });
+		stop();
+	});
+
 	it('lets a video change win over a load that was already on its way', async () => {
 		const song = video('vid000000000002', 'dQw4w9WgXcQ', 10, 40);
 		answers = [answer(record(withSong(song)))];
