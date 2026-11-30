@@ -287,6 +287,27 @@ describe('Helper mode', () => {
 		expect(pad.bar().map((b) => b.name)).not.toContain('Grandma Rose');
 	});
 
+	it('a tap on a face right after its person left the bar waits 0.4 s (not saved for the next)', async () => {
+		const pad = setup();
+		await pad.settle();
+		await pad.jump('Grandma Rose');
+		await afterDoubleTap();
+		// marked away on the board as the Helper's finger comes down
+		await pad.view.rerender({ invited: INVITED.filter((a) => a.guest?.id !== roseIn.id) });
+		await tick();
+		expect(pad.current()).toBe('Dan');
+		await pad.click(pad.face('happy'));
+		await pad.settle();
+		expect(pad.picked()).toEqual([]);
+		expect(pad.saves).toHaveLength(0);
+		await afterDoubleTap();
+		await pad.click(pad.face('happy'));
+		await pad.settle();
+		expect(pad.saves.map((s) => [answererKey(s.answerer), s.value])).toEqual([
+			[`g:${danIn.id}`, picks('happy')]
+		]);
+	});
+
 	it("chooses nobody and shows no faces until today's answers are in", async () => {
 		let answersIn = () => {};
 		const pad = setup({

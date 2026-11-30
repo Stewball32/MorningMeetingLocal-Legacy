@@ -7,8 +7,8 @@
 	  person in the bar without an answer, wrapping round. Next with nothing picked just moves on.
 	  When nobody else is left: "No one left to ask. Tap a face to change an answer."
 	- While no question is open, the bar stays and the body says "Waiting for the board…".
-	The 0.4 s rule: a double tap on Next moves once, and after Next (or a jump) the faces wait 0.4 s,
-	so a tap can't land on the next person.
+	The 0.4 s rule: a double tap on Next moves once, and whenever the person changes (Next, a jump,
+	or their leaving the bar) the faces wait 0.4 s, so a tap can't land on the next person.
 	Nobody is chosen, and no faces are shown, until today's answers are in: the Helper never starts
 	on someone who already answered, and a tap can't replace picks it doesn't know yet.
 -->
@@ -88,7 +88,7 @@
 
 	// The person the Helper is on. At first, once today's answers are in: the first without an
 	// answer. When they leave the bar (marked absent, a check-in taken back): the first without an
-	// answer from where they were.
+	// answer from where they were. That changes the screen under the finger, so taps wait 0.4 s.
 	let chosen: AnswererKey | undefined = $state();
 	let lastIndex = 0;
 	const person = $derived(chosen ? findAnswerer(invited, chosen) : undefined);
@@ -101,6 +101,9 @@
 		if (!answers.loaded) return;
 		const start = untrack(() => startAt(list, answered, lastIndex));
 		const key = start && answererKey(start);
+		if (key === chosen) return;
+		// (a first choice changes nothing under a finger: no faces were shown)
+		if (chosen !== undefined) untrack(() => taps.holdAll());
 		chosen = key;
 	});
 
@@ -130,14 +133,11 @@
 	};
 
 	// a new question, Show or Hide: taps wait 0.4 s
-	let firstChange = true;
+	let shownScreen: string | undefined;
 	$effect(() => {
-		void [question?.key, revealed];
-		if (firstChange) {
-			firstChange = false;
-			return;
-		}
-		untrack(() => taps.holdAll());
+		const screen = `${question?.key}|${revealed}`;
+		if (shownScreen !== undefined && screen !== shownScreen) untrack(() => taps.holdAll());
+		shownScreen = screen;
 	});
 </script>
 

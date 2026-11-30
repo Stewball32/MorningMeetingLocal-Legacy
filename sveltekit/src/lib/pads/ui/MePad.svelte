@@ -115,14 +115,11 @@
 	$effect(() => () => clearTimeout(flashTimer));
 
 	// the screen changes under a finger (a new question, Show or Hide, marked here): taps wait
-	let firstChange = true;
+	let shownScreen: string | undefined;
 	$effect(() => {
-		void [question?.key, revealed, !!me, here];
-		if (firstChange) {
-			firstChange = false;
-			return;
-		}
-		untrack(() => taps.holdAll());
+		const screen = `${question?.key}|${revealed}|${!!me}|${here}`;
+		if (shownScreen !== undefined && screen !== shownScreen) untrack(() => taps.holdAll());
+		shownScreen = screen;
 	});
 </script>
 
