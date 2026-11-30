@@ -69,7 +69,7 @@
 		</span>
 
 		<span
-			class="mt-[0.4em] flex items-center gap-[0.3em] text-[12cqw] leading-tight font-semibold"
+			class="mt-[0.4em] flex items-center gap-[0.3em] text-[13cqw] leading-tight font-semibold"
 			data-pads-status={onPads ? 'on' : other ? 'other' : 'off'}
 		>
 			<span
@@ -78,15 +78,15 @@
 					: 'bg-surface-300 border-surface-500'}"
 				aria-hidden="true"
 			></span>
-			{onPads ? 'On pads' : 'Pads'}
+			{onPads ? 'On pads' : 'Not on pads'}
 		</span>
 		{#if other}
-			<p class="text-center text-[11cqw] leading-tight" data-pads-other>
+			<p class="text-center text-[13cqw] leading-tight" data-pads-other>
 				Pads are on: <b>{other.prompt}</b>
 			</p>
 			<button
 				type="button"
-				class="btn preset-filled-primary-500 w-full rounded-xl px-[0.3em] py-[0.4em] text-[12cqw] leading-tight font-bold whitespace-normal"
+				class="btn preset-filled-primary-500 w-full rounded-xl px-[0.2em] py-[0.7em] text-[15cqw] leading-tight font-black whitespace-normal"
 				data-show-on-pads
 				onclick={onshowonpads}
 			>
@@ -94,7 +94,7 @@
 			</button>
 		{/if}
 		{#if unsent}
-			<p class="text-error-700 text-center text-[10cqw] leading-tight font-semibold" data-unsent>
+			<p class="text-error-700 text-center text-[12cqw] leading-tight font-bold" data-unsent>
 				Not connected
 			</p>
 		{/if}
