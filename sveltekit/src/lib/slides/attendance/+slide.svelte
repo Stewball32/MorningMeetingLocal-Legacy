@@ -19,6 +19,7 @@
 	import PeopleSubtraction from './PeopleSubtraction.svelte';
 	import GuestBoard from './GuestBoard.svelte';
 	import WelcomeGuests from './WelcomeGuests.svelte';
+	import Feelings from './Feelings.svelte';
 	import NavArrows from '../NavArrows.svelte';
 
 	interface SlideProps {
@@ -73,6 +74,10 @@
 	let peopleMath: MathClassProps = $derived(attendanceDaily.peopleMath || ({} as MathClassProps));
 	// while Add New Guest is open on the guest screen, the arrows are hidden (they would lose it)
 	let addingGuest = $state(false);
+	// a person moved this screen on (its arrows or keys), rather than the page being loaded here:
+	// Feelings then takes the answer pads for its question, where a load only adopts (see
+	// #lib/pads/padQuestion.svelte.ts)
+	let arrived = $state(false);
 	let board: ReturnType<typeof GuestBoard> | undefined = $state();
 
 	onMount(async () => {
@@ -157,6 +162,7 @@
 		// Add New Guest belongs to the guest screen: it is gone with it, and doesn't open again by
 		// itself when the guest screen comes back
 		if (next !== 'guests') addingGuest = false;
+		arrived = true;
 		screen = next;
 		updateClassDailySlide('attendance', { screen: next });
 	};
@@ -268,5 +274,18 @@
 		{pageLeft}
 		{pageRight}
 		{updateClassDailySlide}
+	/>
+{:else if shownScreen === 'feelings'}
+	<Feelings
+		{peopleById}
+		{personDailyMap}
+		{guestDailies}
+		{guestAvatarMap}
+		{classDaily}
+		{arrived}
+		{updateAttendance}
+		{updateClassDailySlide}
+		{pageLeft}
+		{pageRight}
 	/>
 {/if}
