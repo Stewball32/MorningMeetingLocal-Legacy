@@ -3,12 +3,16 @@
 	Answering on the board (anyone without a device): the sheet over the Feelings slide, opened by
 	a tap on a picture in the row or an avatar in a pocket. Their picture, "How does Arthur feel
 	today?", the nine faces (5 + 4) with every pick ringed (all of them, also for someone in "A
-	lot of Feelings!"), "Arthur isn't here today" (students and teachers only: a guest is taken
-	back on the guest screen) and Done. A tap on a face picks it or takes it off, saved at once.
-	Done, or a tap outside, closes it. Nothing here jumps to the next person.
+	lot of Feelings!"), "Not here today" (students and teachers only: a guest is taken back on the
+	guest screen) and Done. A tap on a face picks it or takes it off, saved at once. Done, or a tap
+	outside, closes it. Nothing here jumps to the next person.
 
 	Until today's answers are in (`loading`), soft dots stand where the faces go: a tap before the
 	saved picks are known would replace them.
+
+	"Not here today" is for adults fixing attendance, so it is small and plain, and acts only when
+	held for a second (a ring fills, like the pad's Not me): a child who taps it, maybe because
+	it's next to Done, isn't marked absent.
 
 	A `role="dialog" aria-modal="true"` element, so the presenter's midnight reload waits for it
 	(and a tap after midnight reloads instead of saving: LiveAnswers.toggle).
@@ -22,6 +26,7 @@
 	import { fade } from 'svelte/transition';
 	import { DEFAULT_AVATAR } from '#lib/slides/people.ts';
 	import AnswersLoading from '../ui/AnswersLoading.svelte';
+	import HoldButton from '../ui/HoldButton.svelte';
 	import { COLOR_CSS, type PadChoice } from '../protocol.ts';
 
 	interface Props {
@@ -39,7 +44,7 @@
 		ontoggle: (id: string) => void;
 		/** Done, or a tap outside */
 		ondone: () => void;
-		/** "… isn't here today" (none for a guest) */
+		/** "Not here today", held for a second (none for a guest) */
 		onaway?: () => void;
 		/** prefers-reduced-motion */
 		reduced?: boolean;
@@ -165,14 +170,15 @@
 
 		<div class="flex h-[12%] w-full shrink-0 items-center justify-between gap-[3%] px-[2%]">
 			{#if onaway}
-				<button
-					type="button"
-					class="btn preset-tonal-surface text-size-2 h-[80%] max-w-[55%] rounded-full border-2 px-[1em] leading-tight font-semibold whitespace-normal"
+				<!-- for adults: small, and held for a second (a tap does nothing) -->
+				<span
+					class="text-size-0 shrink-0"
+					style:--hold-font-size="1em"
+					style:--hold-min-height="2.4em"
 					data-sheet-away
-					onclick={onaway}
 				>
-					{who.name} isn't here today
-				</button>
+					<HoldButton label="Not here today" onHold={onaway} />
+				</span>
 			{:else}
 				<span></span>
 			{/if}

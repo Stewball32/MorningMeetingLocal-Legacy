@@ -87,13 +87,14 @@
 		display: inline-flex;
 		align-items: center;
 		gap: 0.4em;
-		min-height: 44px;
+		/* (the board's sheet draws it at the stage's size: --hold-font-size, --hold-min-height) */
+		min-height: var(--hold-min-height, 44px);
 		padding: 0.25em 0.8em 0.25em 0.45em;
 		border-radius: 9999px;
 		border: 2px solid #b8b2a3;
 		background: #fffefa;
 		color: #4b4639;
-		font-size: 0.95rem;
+		font-size: var(--hold-font-size, 0.95rem);
 		font-weight: 600;
 		white-space: nowrap;
 		/* a hold must not scroll, zoom or select */

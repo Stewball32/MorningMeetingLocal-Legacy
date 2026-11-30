@@ -280,6 +280,16 @@ const click = async (selector: string) => {
 	await settle();
 };
 const eye = () => document.querySelector<HTMLButtonElement>('[data-eye]');
+/** "Not here today": held for a second (a ring fills), then let go */
+const AWAY = '[data-sheet-away] [data-hold-button]';
+const holdAway = async () => {
+	const button = document.querySelector<HTMLElement>(AWAY);
+	if (!button) throw new Error('no "Not here today"');
+	await fireEvent.pointerDown(button);
+	await new Promise((done) => setTimeout(done, 1050));
+	await fireEvent.pointerUp(button);
+	await settle();
+};
 
 beforeEach(() => {
 	// only the date is faked (the tap rule's clock and the timers are real)
@@ -630,16 +640,26 @@ describe('Feelings: the sheet', () => {
 		expect(sheet()).toBeNull();
 	});
 
-	it('"… isn\'t here today" marks a student or teacher absent and closes; a guest has none', async () => {
+	it('"Not here today", held for a second, marks a student or teacher absent and closes; a tap does nothing; a guest has none', async () => {
 		const t = setup();
 		await settle();
 		await click('[data-row-key="p:dee"]');
-		expect(document.querySelector('[data-sheet-away]')?.textContent?.trim()).toBe(
-			"Dee isn't here today"
-		);
+		// small and plain, for adults: not the child's name (nothing on it draws a child to it)
+		expect(document.querySelector(AWAY)?.textContent?.trim()).toBe('Not here today');
+		expect(document.querySelector('[data-sheet-away]')?.textContent).not.toContain('Dee');
 		await afterHold();
-		await click('[data-sheet-away]');
-		expect(t.props.updateAttendance).toHaveBeenCalledWith(dee, false);
+		// a child's tap (or a quick press): nothing happens, the sheet stays
+		await click(AWAY);
+		await fireEvent.pointerDown(document.querySelector(AWAY)!);
+		await new Promise((done) => setTimeout(done, 300));
+		await fireEvent.pointerUp(document.querySelector(AWAY)!);
+		await new Promise((done) => setTimeout(done, 900));
+		await settle();
+		expect(t.props.updateAttendance).not.toHaveBeenCalled();
+		expect(sheet()?.getAttribute('data-sheet')).toBe('p:dee');
+		// held for a second: marked absent, and the sheet closes
+		await holdAway();
+		expect(t.props.updateAttendance).toHaveBeenCalledExactlyOnceWith(dee, false);
 		expect(sheet()).toBeNull();
 		await afterHold();
 		await click('[data-row-key="g:g-nana"]');
@@ -712,7 +732,7 @@ describe('Feelings: the sheet', () => {
 		expect(rowKeys()).not.toContain('p:bob');
 	});
 
-	it('after midnight a tap saves nothing: the page reloads instead (a feeling, or "isn\'t here")', async () => {
+	it('after midnight a tap saves nothing: the page reloads instead (a feeling, or "Not here today")', async () => {
 		const t = setup();
 		await settle();
 		await click('[data-row-key="p:ann"]');
@@ -723,7 +743,7 @@ describe('Feelings: the sheet', () => {
 		expect(t.onDayChanged).toHaveBeenCalled();
 		expect(t.saves).toHaveLength(0);
 		await afterHold();
-		await click('[data-sheet-away]');
+		await holdAway();
 		expect(t.props.reload).toHaveBeenCalled();
 		expect(t.props.updateAttendance).not.toHaveBeenCalled();
 	});
