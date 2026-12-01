@@ -1,8 +1,9 @@
-# The Videos list and the Question of the Day: the data (`qotd-data`)
+# The Videos list and the Question of the Day: the data
 
-What the editors (VideoPicker, the Videos and Questions pages) and the Question slide build on. The
-spec is `/var/tmp/mmplan/qotd-spec.md` (decisions Q1-Q7); the answer pads' core, which the
-Question of the Day reuses, is `#lib/pads/README.md`.
+What the editors (VideoPicker, the Videos and Questions pages) and the Question slide build on, and
+where each uses it (the end of this file). The spec is `/var/tmp/mmplan/qotd-spec.md` (decisions
+Q1-Q7); the answer pads' core, which the Question of the Day reuses, is `#lib/pads/README.md`; the
+slide is `#lib/slides/question/README.md`.
 
 | File                                               | What                                                                                    |
 | -------------------------------------------------- | --------------------------------------------------------------------------------------- |
@@ -116,21 +117,24 @@ and `qotdQuestion(question, picture?)`: the `PadQuestionSpec` to publish with `p
 `protocol.ts`'s `BUILT_LAYOUTS` has `'yesno'` (the slide stream): the pads draw two huge buttons
 (`#lib/pads/ui/YesNoButtons.svelte`); see `#lib/slides/question/README.md` for the slide.
 
-## What already reads the new fields
+## Where it is used
 
-- The presenter loads the Videos list (`getVideoMap`), keeps it live (`videos/*`, refetched on
-  reconnect), and passes `videoMap` to the Attendance slide; `WhoIsHere` plays `personClip`.
-- The welcome song: `findSettings` asks for `expand: 'welcome_video'` (`SETTINGS_WATCH`), and
+- **The presenter** loads the Videos list (`getVideoMap`), keeps it live (`videos/*`, refetched on
+  reconnect), and passes `videoMap` to the Attendance slide (`WhoIsHere` plays `personClip`) and
+  to the Question slide (a question's video and its thumbnail in Find).
+- **The welcome song**: `findSettings` asks for `expand: 'welcome_video'` (`SETTINGS_WATCH`), and
   `followSettings` also follows `videos/*` for the song's own video; `clipFromRecord` reads it.
-- Without migration 8 the presenter works as before (the old fields are read); without 9 nothing
-  reads questions yet.
-
-## Left for Stage 2 (the forms keep working meanwhile)
-
-- **People**: `PersonFormValues.video` is the relation id; the form has no input for it (it keeps
-  what is saved and sends it only when changed). Put the VideoPicker there, bound to
-  `values.video`, suggesting `clipName(displayName(person))`. `PersonRow` uses `hasVideo`.
-- **Settings**: `SettingsForm.welcomeVideo` is the relation id (the part `'video'` in
-  `changedParts`/`mergeSaved`; error key `welcomeVideo`). The page shows the song read-only
-  (`data-welcome-song`, `data-welcome-current`); put the VideoPicker there, suggesting
-  `WELCOME_SONG_NAME`. "Use the original song" = `welcomeVideo: ''`.
+- **The editors**: `#lib/videos/VideoPicker.svelte` (the chosen video, its lookup and "New video",
+  which is `#lib/videos/VideoForm.svelte`; what they say and suggest is `#lib/videos/editor.ts`) in
+  People (`PersonForm`, bound to `values.video`, suggesting `clipName(displayName(person))`;
+  `PersonRow` uses `hasVideo`), Settings (`SettingsForm.welcomeVideo`, suggesting
+  `WELCOME_SONG_NAME`; "Use the original song" is `welcomeVideo: ''`) and the Questions page's
+  form (`#lib/questions/form.ts`, `QuestionForm.svelte`, the icon lookup `IconLookup.svelte`). The
+  Videos page is `routes/(editor)/videos` (`VideoRow`, `DeleteVideoConfirm` with `usageText`), the
+  Questions page `routes/(editor)/questions`; Home has a tile for each (`#lib/home/summary.ts`).
+  A dialog's Save with a "New video" pasted but not saved adds that video first and uses it.
+- **The slide** (`#lib/slides/question`) and the pads' Yes / No (`#lib/pads/ui/YesNoButtons.svelte`).
+- **Without migration 8** the presenter works as before (the old fields are read), the People and
+  Settings pages keep every other field and the picker says the Videos list isn't there; **without
+  9** the Question slide says it isn't set up, and the Questions page and its Home tile say why
+  they can't load.
