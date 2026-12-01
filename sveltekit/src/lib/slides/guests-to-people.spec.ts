@@ -636,6 +636,17 @@ describe('the rollback check', () => {
 		answersOn: { g1: { a0: 'z', a1: 'y' } } as Record<string, Record<string, string>>
 	});
 
+	it('counts each kind, in words for one or more', () => {
+		const now = untouched();
+		now.checkIns.g1 = null;
+		now.checkIns.g3 = null;
+		now.laterCheckIns.p1 = 3;
+		expect(G.rollbackProblems([added, linked], now)).toEqual([
+			{ what: 'added guest was checked in again', n: 1 },
+			{ what: 'check-ins it linked were changed or deleted', n: 2 }
+		]);
+	});
+
 	it('finds nothing when nothing was used', () => {
 		expect(G.rollbackProblems([added, linked], untouched())).toEqual([]);
 	});
@@ -645,43 +656,43 @@ describe('the rollback check', () => {
 			'edited',
 			(now: ReturnType<typeof untouched>) =>
 				(now.people.p1 = { id: 'p1', name: 'Nan', updated: 'u2' }),
-			'added guests were edited (name, title, picture, birthday, video ...)'
+			'added guest was edited (name, title, picture, birthday, video ...)'
 		],
 		[
 			'deleted',
 			(now: ReturnType<typeof untouched>) => (now.people.p1 = null),
-			'added guests were deleted'
+			'added guest was deleted'
 		],
 		[
 			'checked in again',
 			(now: ReturnType<typeof untouched>) => (now.laterCheckIns.p1 = 1),
-			'added guests were checked in again'
+			'added guest was checked in again'
 		],
 		[
 			'given attendance',
 			(now: ReturnType<typeof untouched>) => (now.ownHistory.p1 = 2),
-			'added guests got attendance or answers of their own'
+			'added guest got attendance or answers of their own'
 		],
 		[
 			'given an answer',
 			(now: ReturnType<typeof untouched>) => (now.answersOn.g1 = { a0: 'z', a1: 'y', a9: 'n' }),
-			'answers of added guests were given or changed'
+			'answer of an added guest was given or changed'
 		],
 		[
 			'a check-in taken back',
 			(now: ReturnType<typeof untouched>) => (now.checkIns.g3 = null),
-			'check-ins it linked were changed or deleted'
+			'check-in it linked was changed or deleted'
 		],
 		[
 			'an answer moved since',
 			(now: ReturnType<typeof untouched>) =>
 				(now.answers.a1 = { id: 'a1', guest: 'g9', updated: 'y' }),
-			'answers it moved were changed or deleted'
+			'answer it moved was changed or deleted'
 		],
 		[
 			'a deleted check-in back',
 			(now: ReturnType<typeof untouched>) => (now.checkIns.g2 = { id: 'g2' }),
-			'check-ins it deleted are back'
+			'check-in it deleted is back'
 		]
 	])('notices a guest %s', (_, change, what) => {
 		const now = untouched();

@@ -378,6 +378,31 @@ const summaryLines = (plan, counts) => {
  * - answersOn: check-in id -> { answer id: updated } now.
  * Returns [{ what, n }] (empty: nothing would be lost).
  */
+/** What rollbackProblems can find: [one, more than one]. */
+const ROLLBACK_PROBLEMS = {
+	deleted: ['added guest was deleted', 'added guests were deleted'],
+	edited: [
+		'added guest was edited (name, title, picture, birthday, video ...)',
+		'added guests were edited (name, title, picture, birthday, video ...)'
+	],
+	checkedIn: ['added guest was checked in again', 'added guests were checked in again'],
+	own: [
+		'added guest got attendance or answers of their own',
+		'added guests got attendance or answers of their own'
+	],
+	answered: [
+		'answer of an added guest was given or changed',
+		'answers of added guests were given or changed'
+	],
+	linked: [
+		'check-in it linked was changed or deleted',
+		'check-ins it linked were changed or deleted'
+	],
+	merged: ['check-in it deleted is back', 'check-ins it deleted are back'],
+	moved: ['answer it moved was changed or deleted', 'answers it moved were changed or deleted'],
+	dropped: ['answer it deleted is back', 'answers it deleted are back']
+};
+
 const rollbackProblems = (entries, now) => {
 	const counts = {};
 	const add = (what) => (counts[what] = (counts[what] || 0) + 1);
@@ -391,36 +416,31 @@ const rollbackProblems = (entries, now) => {
 		const added = kind === 'added';
 		if (added) {
 			const row = now.people[person];
-			if (!row) add('added guests were deleted');
-			else if (!same(data.person, row))
-				add('added guests were edited (name, title, picture, birthday, video ...)');
-			if ((now.laterCheckIns[person] || 0) > 0) add('added guests were checked in again');
-			if ((now.ownHistory[person] || 0) > 0)
-				add('added guests got attendance or answers of their own');
+			if (!row) add('deleted');
+			else if (!same(data.person, row)) add('edited');
+			if ((now.laterCheckIns[person] || 0) > 0) add('checkedIn');
+			if ((now.ownHistory[person] || 0) > 0) add('own');
 		}
 		for (const row of data.linked || []) {
 			const current = now.checkIns[row.id];
-			if (!current || current.person !== person || !same(row, current, 'person'))
-				add('check-ins it linked were changed or deleted');
+			if (!current || current.person !== person || !same(row, current, 'person')) add('linked');
 			else if (added) {
 				const before = (data.answers || {})[row.id] || {};
 				const after = now.answersOn[row.id] || {};
 				const ids = new Set([...Object.keys(before), ...Object.keys(after)]);
-				for (const id of ids)
-					if (before[id] !== after[id]) add('answers of added guests were given or changed');
+				for (const id of ids) if (before[id] !== after[id]) add('answered');
 			}
 		}
-		for (const { row } of data.merged || [])
-			if (now.checkIns[row.id]) add('check-ins it deleted are back');
+		for (const { row } of data.merged || []) if (now.checkIns[row.id]) add('merged');
 		for (const { row, to } of data.moved || []) {
 			const current = now.answers[row.id];
-			if (!current || current.guest !== to || !same(row, current, 'guest'))
-				add('answers it moved were changed or deleted');
+			if (!current || current.guest !== to || !same(row, current, 'guest')) add('moved');
 		}
-		for (const { row } of data.dropped || [])
-			if (now.answers[row.id]) add('answers it deleted are back');
+		for (const { row } of data.dropped || []) if (now.answers[row.id]) add('dropped');
 	}
-	return Object.keys(counts).map((what) => ({ what, n: counts[what] }));
+	return Object.keys(ROLLBACK_PROBLEMS)
+		.filter((key) => counts[key])
+		.map((key) => ({ what: ROLLBACK_PROBLEMS[key][counts[key] === 1 ? 0 : 1], n: counts[key] }));
 };
 
 const guestsToPeople = {
@@ -438,7 +458,8 @@ const guestsToPeople = {
 	planConversion,
 	personLine,
 	summaryLines,
-	rollbackProblems
+	rollbackProblems,
+	plural
 };
 
 // For the unit tests (Node). PocketBase's engine has no `module` here.
@@ -1144,11 +1165,14 @@ migrate(
 		// Printed before the older migrations' down steps run: if one of them refuses, PocketBase
 		// undoes this one too and prints no "Reverted" line (DEPLOY.md C2).
 		say(
-			`undoing: ${undone.visitors} check-ins are earlier visitors again` +
-				(undone.later ? ` (and ${undone.later} later ones, with the person's name)` : '') +
-				`, ${undone.merged} same-day check-ins and ${undone.moved + undone.dropped} answers are ` +
-				`back as they were, and the ${undone.people} people it added are deleted with their ` +
-				'pictures, once the whole rollback succeeds'
+			`undoing: ${G.plural(undone.visitors, 'check-in')} back to earlier visitors` +
+				(undone.later
+					? ` (and ${G.plural(undone.later, 'later check-in')}, with the person's name)`
+					: '') +
+				`, ${G.plural(undone.merged, 'same-day check-in')} and ` +
+				`${G.plural(undone.moved + undone.dropped, 'answer')} back as they were, and ` +
+				`${G.plural(undone.people, 'added guest')} deleted with their pictures, once the whole ` +
+				'rollback succeeds'
 		);
 	}
 );
