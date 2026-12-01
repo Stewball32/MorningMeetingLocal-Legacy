@@ -6,6 +6,9 @@
 
 	A `role="alertdialog" aria-modal="true"` element (the presenter's midnight reload waits for an
 	open dialog).
+
+	It covers the board and Find (z-30), but not the slide's ← → arrows (raised to z-[35] on the
+	question): a tap on them pages at once, and the change isn't made, as with the sheet open.
 -->
 <script lang="ts">
 	import { fade } from 'svelte/transition';
@@ -34,7 +37,7 @@
 </script>
 
 <div
-	class="bg-surface-50/75 absolute inset-0 z-40 flex items-center justify-center backdrop-blur-sm"
+	class="bg-surface-50/75 absolute inset-0 z-[34] flex items-center justify-center backdrop-blur-sm"
 	role="presentation"
 	onclick={onBackdrop}
 	onkeydown={onKeydown}

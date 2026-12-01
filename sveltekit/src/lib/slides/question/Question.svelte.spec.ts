@@ -531,6 +531,19 @@ describe('Question of the Day: the question on the board', () => {
 		expect(text('[data-question-hint]')).toBe('No other question is in random picks.');
 		expect(t.writes.filter((w) => w.column === 'question')).toHaveLength(0);
 	});
+
+	it('a tap on → while "Change it?" is open pages at once; the question stays', async () => {
+		const t = setup({ day: snowDay, rows: [answerRow('p:ann', key, 'yes')] });
+		await settle();
+		await click('[data-change-question-button]');
+		await click('[data-change="random"]');
+		expect(q('[data-confirm-change]')).not.toBeNull();
+		await click('[data-nav-arrows] button:last-child');
+		expect(q('[data-confirm-change]')).toBeNull();
+		expect(q('[data-follow-up]')).not.toBeNull();
+		expect(t.dayWritten()).toMatchObject({ page: 1 });
+		expect(t.dayWritten()).not.toHaveProperty('id');
+	});
 });
 
 describe('Question of the Day: → and ←, and the follow-up (page 1)', () => {

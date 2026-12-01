@@ -29,7 +29,8 @@ in `#lib/slides/order.ts`: indexes 0 and 1 don't move). The spec is `/var/tmp/mm
 - **Random** (`randomFor`): `pickRandom` over the questions in random picks, never the one on the
   slide or one picked earlier today while there is another. **Find** searches every question.
 - **Change question** asks first when someone answered the question on the slide; the old answers
-  stay under their key, and the new question starts empty and hidden (its own `revealed`).
+  stay under their key, and the new question starts empty and hidden (its own `revealed`). The
+  confirm (like the sheet and Find) stays under the slide's arrows: a tap on → or ← pages at once.
 - **The pads**: `QuestionBoard` publishes `qotdQuestion(question, smallPicture)` with `padQuestion`
   while it is shown. The slide draws one board per question (`{#key question.id}`), so a new question
   is a new publisher: the old one releases its own question, the new one claims (a pick here, or
