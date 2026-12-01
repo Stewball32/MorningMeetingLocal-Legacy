@@ -206,16 +206,25 @@ export interface QuestionDay {
 	page?: number;
 	/** the follow-up's boxes, for the question in `id` (null: a new question starts without them) */
 	followUp?: FollowUpProps | null;
+	/**
+	 * each question picked today: its last_asked from before today ('' for never), kept on its
+	 * first pick, so a question changed for another before anyone answered it gets its date back
+	 * (lastAskedWanted)
+	 */
+	askedBefore?: Record<string, string>;
 }
 
 const isObject = (value: unknown): value is Record<string, unknown> =>
 	typeof value === 'object' && value !== null && !Array.isArray(value);
 
+/** A last_asked value: YYYY-MM-DD, or '' for never. */
+const LAST_ASKED = /^(\d{4}-\d{2}-\d{2})?$/;
+
 /**
  * class_dailies.question as it can be read safely (also on a server without the questions
  * migration, or a record from a newer version): `id` only when it is a record id, `asked` only
- * the ids in it, `page` 0 or 1 (else 0), `followUp` an object or null. Anything else the value
- * has is kept as it is.
+ * the ids in it, `page` 0 or 1 (else 0), `followUp` an object or null, `askedBefore` only record
+ * ids with a date or ''. Anything else the value has is kept as it is.
  */
 export function questionDayOf(value: unknown): QuestionDay {
 	if (!isObject(value)) return {};
@@ -228,21 +237,61 @@ export function questionDayOf(value: unknown): QuestionDay {
 	else delete day.asked;
 	day.page = value.page === 1 ? 1 : 0;
 	if (!isObject(value.followUp)) day.followUp = null;
+	if (isObject(value.askedBefore))
+		day.askedBefore = Object.fromEntries(
+			Object.entries(value.askedBefore).filter(
+				(entry): entry is [string, string] =>
+					RECORD_ID.test(entry[0]) && typeof entry[1] === 'string' && LAST_ASKED.test(entry[1])
+			)
+		);
+	else delete day.askedBefore;
 	return day;
 }
 
 /**
  * What picking question `id` (Random, Find or Change question) changes in the day `day`: it is
  * today's question, listed last in `asked`, and the follow-up starts over (`followUp: null`: its
- * guesses were for the old question). The old question's answers stay under its own key. The
- * presenter merges these keys into the column (`updateClassDailySlide('question',
- * pickQuestion(day, id))`); then save the question's last_asked (markAsked in
- * #lib/pb/questions.ts).
+ * guesses were for the old question). The old question's answers stay under its own key. On its
+ * first pick today, its `lastAsked` (the record's last_asked, when it isn't `today` already) is
+ * kept in `askedBefore`. The presenter merges these keys into the column
+ * (`updateClassDailySlide('question', pickQuestion(day, id, { lastAsked, today }))`); the slide
+ * then saves the questions' last_asked as lastAskedWanted says.
  */
 export function pickQuestion(
 	day: QuestionDay,
-	id: string
-): Required<Pick<QuestionDay, 'id' | 'asked' | 'followUp'>> {
+	id: string,
+	{ lastAsked, today }: { lastAsked?: string; today?: string } = {}
+): Required<Pick<QuestionDay, 'id' | 'asked' | 'followUp'>> & Pick<QuestionDay, 'askedBefore'> {
 	const asked = (day.asked ?? []).filter((earlier) => earlier !== id);
-	return { id, asked: [...asked, id], followUp: null };
+	const picked = { id, asked: [...asked, id], followUp: null };
+	const before = day.askedBefore ?? {};
+	if (
+		lastAsked === undefined ||
+		!LAST_ASKED.test(lastAsked) ||
+		lastAsked === today ||
+		Object.hasOwn(before, id)
+	)
+		return picked;
+	return { ...picked, askedBefore: { ...before, [id]: lastAsked } };
+}
+
+/**
+ * What question `id`'s last_asked should be after today's picks (`today`: YYYY-MM-DD), or
+ * undefined to leave it as it is:
+ * - today's question (`day.id`), or one picked today that someone answered (`answered`): today;
+ * - one picked today and changed for another before anyone answered it: its date from before
+ *   today (`askedBefore`; Random again still leaves it out today, as it is in `asked`);
+ * - anything else (not picked today, or picked before its date was kept): undefined.
+ */
+export function lastAskedWanted(
+	day: QuestionDay,
+	id: string,
+	today: string,
+	answered: boolean
+): string | undefined {
+	if (id === day.id) return today;
+	if (!(day.asked ?? []).includes(id)) return undefined;
+	if (answered) return today;
+	const before = day.askedBefore ?? {};
+	return Object.hasOwn(before, id) ? before[id] : undefined;
 }

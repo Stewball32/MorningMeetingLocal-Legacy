@@ -6,7 +6,10 @@
 	  (QuestionStart, QuestionFind). With one: the question, its picture or video, the picture row,
 	  the Yes and No columns (hidden until the eye), the answer sheet, and "Change question"
 	  (QuestionBoard). The pick is saved in class_dailies.question, so every presenter shows it
-	  live, and the question's last_asked becomes today.
+	  live, and the question's last_asked becomes today. A question changed for another before
+	  anyone answered it gets its last_asked back (it wasn't really asked; Random again still
+	  leaves it out today). Those dates are saved until they are right: a save that couldn't
+	  reach PocketBase is sent again.
 	- Page 1, the follow-up: "Do more people say Yes or No?" (FollowUp). Opening it shows the
 	  answers (the eye's Show). With no question picked (or today's deleted) it says "Pick a
 	  question first!".
@@ -33,6 +36,7 @@
 	import {
 		answererKey,
 		answererLook,
+		hasPicks,
 		invitedAnswerers,
 		isRevealed,
 		padsColumn,
@@ -41,8 +45,14 @@
 	} from '#lib/pads/protocol.ts';
 	import { NO, qotdKey, YES, yesNoOf } from '#lib/pads/qotd.ts';
 	import { dayChanged } from '#lib/present/dayWatch.ts';
+	import { isUnreachable } from '#lib/present/saveError.ts';
 	import { reportSaveError, clearSaveError } from '#lib/present/saveStatus.svelte.ts';
-	import { pickQuestion, questionDayOf, type FollowUpProps } from '#lib/questions.ts';
+	import {
+		lastAskedWanted,
+		pickQuestion,
+		questionDayOf,
+		type FollowUpProps
+	} from '#lib/questions.ts';
 	import NavArrows from '../NavArrows.svelte';
 	import ConfirmChange from './ConfirmChange.svelte';
 	import FollowUp from './FollowUp.svelte';
@@ -74,8 +84,8 @@
 		answers?: LiveAnswers;
 		/** the questions, live (a test passes its own; by default the slide makes and starts one) */
 		questions?: QuestionsSource;
-		/** saves a pick's last_asked (a test passes its own) */
-		saveAsked?: (id: string, today: string) => Promise<unknown>;
+		/** saves a question's last_asked: today, or its date from before (a test passes its own) */
+		saveAsked?: (id: string, date: string) => Promise<unknown>;
 		/** reloads the page (a pick after midnight); a test passes its own */
 		reload?: () => void;
 	}
@@ -176,11 +186,9 @@
 		}
 		note = undefined;
 		claimFor = id;
-		updateClassDailySlide('question', pickQuestion(day, id));
-		saveAsked(id, today).then(
-			() => clearSaveError('question:asked'),
-			(error) => reportSaveError(error, 'when the question was asked', false, 'question:asked')
-		);
+		const lastAsked = questions.items.find((q) => q.id === id)?.last_asked ?? '';
+		updateClassDailySlide('question', pickQuestion(day, id, { lastAsked, today }));
+		// (the last_asked dates follow: see "The dates" below)
 	};
 
 	/** asks first when someone answered the question on the slide (in the board's order) */
@@ -231,6 +239,54 @@
 					? 'No question is in random picks. Use Find.'
 					: '')
 	);
+
+	// --- The dates (last_asked) -------------------------------------------------------------------
+
+	// Each question picked today gets the last_asked lastAskedWanted says (today, or its date from
+	// before for one changed before anyone answered), as soon as the questions and today's answers
+	// are in, and again until PocketBase has it: a save that couldn't reach PocketBase is tried
+	// again 5 s later (and whenever the questions load again, after a reconnect). Every presenter
+	// on this slide does the same, so it doesn't matter which one picked.
+	const RETRY_ASKED_MS = 5000;
+	/** the last_asked this screen saved (or is saving) per question id */
+	// eslint-disable-next-line svelte/prefer-svelte-reactivity -- bookkeeping, not state
+	const savedAsked = new Map<string, string>();
+	let retryAsked = $state(0);
+	let retryTimer: ReturnType<typeof setTimeout> | undefined;
+	onMount(() => () => clearTimeout(retryTimer));
+	const answeredToday = (id: string) => {
+		const k = qotdKey(id);
+		for (const row of answers.rows.values())
+			if (row.question === k && hasPicks(row.value)) return true;
+		return false;
+	};
+	$effect(() => {
+		void retryAsked;
+		if (missing || !ready || !answers.ready) return;
+		const ids = new Set([...(day.asked ?? []), ...(day.id ? [day.id] : [])]);
+		for (const id of ids) {
+			const record = questions.items.find((q) => q.id === id);
+			if (!record) continue;
+			const wanted = lastAskedWanted(day, id, today, answeredToday(id));
+			if (wanted === undefined || (record.last_asked ?? '') === wanted) {
+				savedAsked.delete(id);
+				continue;
+			}
+			if (savedAsked.get(id) === wanted) continue;
+			savedAsked.set(id, wanted);
+			saveAsked(id, wanted).then(
+				() => clearSaveError('question:asked'),
+				(error) => {
+					if (savedAsked.get(id) === wanted) savedAsked.delete(id);
+					const retrying = isUnreachable(error);
+					reportSaveError(error, 'The date this question was asked', retrying, 'question:asked');
+					if (!retrying) return;
+					clearTimeout(retryTimer);
+					retryTimer = setTimeout(() => retryAsked++, RETRY_ASKED_MS);
+				}
+			);
+		}
+	});
 
 	// --- Pages ----------------------------------------------------------------------------------
 

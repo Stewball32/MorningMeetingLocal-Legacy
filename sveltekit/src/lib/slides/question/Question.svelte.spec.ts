@@ -20,6 +20,7 @@ import { LiveAnswers } from '#lib/pads/liveAnswers.svelte.ts';
 import { FEELINGS_QUESTION } from '#lib/pads/feelings.ts';
 import type { AnswerRecord, PadQuestion, PadsColumn } from '#lib/pads/protocol.ts';
 import type { QuestionDay } from '#lib/questions.ts';
+import { saveStatus, clearSaveError } from '#lib/present/saveStatus.svelte.ts';
 import type { QuestionsSource } from './liveQuestions.svelte.ts';
 
 vi.mock('$app/env/public', () => ({ PUBLIC_POCKETBASE_URL: 'http://pocketbase.invalid' }));
@@ -133,6 +134,8 @@ interface Options {
 	missing?: boolean;
 	/** no answers collection either */
 	noAnswers?: boolean;
+	/** saving a last_asked (default: saved, and the questions follow, as LiveList does) */
+	saveAsked?: (id: string, date: string) => Promise<unknown>;
 }
 
 function setup(options: Options = {}) {
@@ -189,7 +192,16 @@ function setup(options: Options = {}) {
 		question: options.day ?? null
 	} as ClassDaily;
 	const writes: { column: string; partial: Record<string, unknown> }[] = [];
-	const saveAsked = vi.fn(async () => ({}));
+	const saveAsked = vi.fn(
+		options.saveAsked ??
+			(async (id: string, date: string) => {
+				// (the live list follows the save)
+				questions.items = questions.items.map((question) =>
+					question.id === id ? { ...question, last_asked: date } : question
+				);
+				return {};
+			})
+	);
 	const props = {
 		peopleById: new Map(everyone.map((p) => [p.id, p])),
 		personDailyMap: new Map([
@@ -287,7 +299,13 @@ describe('Question of the Day: picking today’s question', () => {
 		const t = setup();
 		await settle();
 		await click('[data-random-question]');
-		expect(t.dayWritten()).toEqual({ id: ID.snow, asked: [ID.snow], followUp: null });
+		expect(t.dayWritten()).toEqual({
+			id: ID.snow,
+			asked: [ID.snow],
+			followUp: null,
+			askedBefore: { [ID.snow]: '' }
+		});
+		await settle();
 		expect(t.saveAsked).toHaveBeenCalledWith(ID.snow, DAY);
 		await settle();
 		expect(text('[data-question-text]')).toBe('Do you like snow?');
@@ -319,6 +337,7 @@ describe('Question of the Day: picking today’s question', () => {
 		await click(`[data-find-question-id="${ID.turkey}"]`);
 		expect(q('[data-find-question]')).toBeNull();
 		expect(t.dayWritten()).toMatchObject({ id: ID.turkey });
+		await settle();
 		expect(t.saveAsked).toHaveBeenCalledWith(ID.turkey, DAY);
 	});
 
@@ -361,6 +380,95 @@ describe('Question of the Day: picking today’s question', () => {
 		await settle();
 		expect(text('[data-question-start] p')).toBe("Today's question was deleted. Pick another one.");
 		expect(q('[data-random-question]')).not.toBeNull();
+	});
+
+	it('a question changed before anyone answered gets its date back (it stays in today’s picks)', async () => {
+		const t = setup();
+		await settle();
+		await click('[data-random-question]');
+		await settle();
+		expect(t.saveAsked.mock.calls).toEqual([[ID.snow, DAY]]);
+		// nobody answered the snow: Random again, at once (no confirm)
+		await click('[data-change-question-button]');
+		await click('[data-change="random"]');
+		await settle();
+		expect(t.dayWritten()).toEqual({
+			id: ID.pet,
+			asked: [ID.snow, ID.pet],
+			followUp: null,
+			askedBefore: { [ID.snow]: '', [ID.pet]: '2026-11-20' }
+		});
+		expect(t.saveAsked.mock.calls).toEqual([
+			[ID.snow, DAY],
+			[ID.snow, ''],
+			[ID.pet, DAY]
+		]);
+		expect(t.questions.items.map((q) => [q.id, q.last_asked])).toEqual([
+			[ID.turkey, ''],
+			[ID.pet, DAY],
+			[ID.snow, '']
+		]);
+		// picked again with Find: today again, and its date from before is kept
+		await click('[data-change-question-button]');
+		await click('[data-change="find"]');
+		await click(`[data-find-question-id="${ID.snow}"]`);
+		await settle();
+		expect(t.dayWritten()).toMatchObject({
+			id: ID.snow,
+			askedBefore: { [ID.snow]: '', [ID.pet]: '2026-11-20' }
+		});
+		expect(t.saveAsked.mock.calls.slice(3)).toEqual([
+			[ID.pet, '2026-11-20'],
+			[ID.snow, DAY]
+		]);
+	});
+
+	it('a question someone answered keeps today as its date when it is changed', async () => {
+		const t = setup({
+			day: { id: ID.snow, asked: [ID.snow], askedBefore: { [ID.snow]: '' } },
+			rows: [answerRow('p:ann', `qotd:${ID.snow}`, 'yes')],
+			questions: QUESTIONS.map((q) => (q.id === ID.snow ? { ...q, last_asked: DAY } : q))
+		});
+		await settle();
+		expect(t.saveAsked).not.toHaveBeenCalled();
+		await click('[data-change-question-button]');
+		await click('[data-change="random"]');
+		await click('[data-confirm-yes]');
+		await settle();
+		expect(t.saveAsked.mock.calls).toEqual([[ID.pet, DAY]]);
+	});
+
+	it("a date that couldn't be saved says so, and is saved once PocketBase is back", async () => {
+		let down = true;
+		const t = setup({
+			saveAsked: async () => {
+				if (down) throw new ClientResponseError({ status: 0 });
+				return {};
+			}
+		});
+		await settle();
+		clearSaveError();
+		await click('[data-random-question]');
+		await settle();
+		expect(saveStatus.message).toBe(
+			"The date this question was asked wasn't saved: can't reach PocketBase. It will be saved as soon as PocketBase is back."
+		);
+		expect(t.saveAsked).toHaveBeenCalledTimes(1);
+		// back: the questions load again (LiveList after a reconnect), and it is sent again
+		down = false;
+		t.questions.items = [...t.questions.items];
+		await settle();
+		expect(t.saveAsked).toHaveBeenCalledTimes(2);
+		expect(t.saveAsked).toHaveBeenLastCalledWith(ID.snow, DAY);
+		expect(saveStatus.message).toBe('');
+	});
+
+	it('a load puts right a date a pick on another presenter left unsaved', async () => {
+		const t = setup({
+			day: { id: ID.pet, asked: [ID.pet], askedBefore: { [ID.pet]: '2026-11-20' } }
+		});
+		await settle();
+		expect(t.saveAsked.mock.calls).toEqual([[ID.pet, DAY]]);
 	});
 
 	it('a pick after midnight reloads the page instead of saving it for yesterday', async () => {
@@ -524,7 +632,12 @@ describe('Question of the Day: the question on the board', () => {
 		await click('[data-change="random"]');
 		await click('[data-confirm-yes]');
 		// Random again: another one (the pet), the old one still listed as asked today
-		expect(t.dayWritten()).toEqual({ id: ID.pet, asked: [ID.snow, ID.pet], followUp: null });
+		expect(t.dayWritten()).toEqual({
+			id: ID.pet,
+			asked: [ID.snow, ID.pet],
+			followUp: null,
+			askedBefore: { [ID.pet]: '2026-11-20' }
+		});
 		await settle();
 		expect(text('[data-question-text]')).toBe('Do you have a pet?');
 		// the new question starts empty and hidden

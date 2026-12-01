@@ -23,9 +23,17 @@ in `#lib/slides/order.ts`: indexes 0 and 1 don't move). The spec is `/var/tmp/mm
 ## How it behaves
 
 - **The day's state** is `class_dailies.question` (`QuestionDay`): `id` (today's question), `asked`
-  (every pick today), `page` (0 or 1, the screen's own place, like the Calendar's) and `followUp`
-  (page 1's guesses). A pick merges `pickQuestion(day, id)` into it and saves the question's
-  `last_asked` (`markAsked`). Every presenter follows it live.
+  (every pick today), `page` (0 or 1, the screen's own place, like the Calendar's), `followUp`
+  (page 1's guesses) and `askedBefore` (each pick's `last_asked` from before today). A pick merges
+  `pickQuestion(day, id, { lastAsked, today })` into it. Every presenter follows it live.
+- **The dates (`last_asked`)**: while the slide is open, each question picked today gets what
+  `lastAskedWanted` says (`markAsked`): today for today's question, or one someone answered; and
+  for one changed for another before anyone answered (a Random pick rejected at once), its date
+  from before, so it isn't "Asked today" and keeps its place in random picks (Random again still
+  leaves it out today: it is in `asked`). It is saved until PocketBase has it: a save that
+  couldn't reach PocketBase says so in the banner ("The date this question was asked wasn't
+  saved: … It will be saved as soon as PocketBase is back.") and is sent again 5 s later, and
+  whenever the questions load again. Every presenter on the slide does the same.
 - **Random** (`randomFor`): `pickRandom` over the questions in random picks, never the one on the
   slide or one picked earlier today while there is another. **Find** searches every question.
 - **Change question** asks first when someone answered the question on the slide; the old answers

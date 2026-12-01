@@ -105,13 +105,14 @@ export function deleteQuestion(id: string): Promise<boolean> {
 }
 
 /**
- * The question was picked on the slide today (`today`: YYYY-MM-DD, the presenter's day): its
- * last_asked becomes today, so random picks leave it for a while (pickRandom).
+ * Sets the question's last_asked: `date` (YYYY-MM-DD, the presenter's day) when it is picked on
+ * the slide, so random picks leave it for a while (pickRandom); or back to what it was ('' for
+ * never) when it was changed for another before anyone answered it (lastAskedWanted).
  */
-export function markAsked(id: string, today: string): Promise<QuestionRecord> {
+export function markAsked(id: string, date: string): Promise<QuestionRecord> {
 	return pb
 		.collection(QUESTIONS)
-		.update<QuestionRecord>(id, { last_asked: today }, { ...writeOptions(), expand: EXPAND });
+		.update<QuestionRecord>(id, { last_asked: date }, { ...writeOptions(), expand: EXPAND });
 }
 
 /**

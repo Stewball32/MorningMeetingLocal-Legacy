@@ -6,6 +6,7 @@ import {
 	daysSinceAsked,
 	followUpLine,
 	lastAskedText,
+	lastAskedWanted,
 	MAX_QUESTION_TEXT,
 	pickQuestion,
 	pickRandom,
@@ -215,6 +216,66 @@ describe('the day: class_dailies.question', () => {
 		).toEqual({ id: other, asked: [ID, other], followUp: null });
 		// picked again later in the day: once in the list, last
 		expect(pickQuestion({ id: other, asked: [ID, other] }, ID).asked).toEqual([other, ID]);
+	});
+
+	it('reads askedBefore safely: record ids with a date or nothing', () => {
+		expect(
+			questionDayOf({ askedBefore: { [ID]: '2026-11-20', zyxwvutsrq54321: '', bad: '', x: 3 } })
+				.askedBefore
+		).toEqual({ [ID]: '2026-11-20', zyxwvutsrq54321: '' });
+		expect(questionDayOf({ askedBefore: { [ID]: 'monday' } }).askedBefore).toEqual({});
+		expect(questionDayOf({ askedBefore: [ID] })).not.toHaveProperty('askedBefore');
+		expect(questionDayOf({})).not.toHaveProperty('askedBefore');
+	});
+
+	it("keeps a question's date from before its first pick today", () => {
+		const other = 'zyxwvutsrq54321';
+		const today = '2026-11-30';
+		expect(pickQuestion({}, ID, { lastAsked: '', today })).toEqual({
+			id: ID,
+			asked: [ID],
+			followUp: null,
+			askedBefore: { [ID]: '' }
+		});
+		const day = { id: ID, asked: [ID], askedBefore: { [ID]: '' } };
+		expect(pickQuestion(day, other, { lastAsked: '2026-10-02', today }).askedBefore).toEqual({
+			[ID]: '',
+			[other]: '2026-10-02'
+		});
+		// picked again: the date from before today is kept, not today's
+		const later = {
+			id: other,
+			asked: [ID, other],
+			askedBefore: { [ID]: '', [other]: '2026-10-02' }
+		};
+		expect(pickQuestion(later, ID, { lastAsked: today, today })).not.toHaveProperty('askedBefore');
+		// already today (saved by another presenter, its date from before unknown), or no date given
+		expect(pickQuestion({}, ID, { lastAsked: today, today })).not.toHaveProperty('askedBefore');
+		expect(pickQuestion({}, ID)).not.toHaveProperty('askedBefore');
+		expect(pickQuestion({}, ID, { lastAsked: 'soon', today })).not.toHaveProperty('askedBefore');
+	});
+
+	it('says what each question picked today should have as its last_asked', () => {
+		const other = 'zyxwvutsrq54321';
+		const third = 'third0000000001';
+		const today = '2026-11-30';
+		const day = {
+			id: other,
+			asked: [ID, third, other],
+			askedBefore: { [ID]: '', [other]: '2026-10-02' }
+		};
+		// today's question: today
+		expect(lastAskedWanted(day, other, today, false)).toBe(today);
+		// changed for another before anyone answered: its date from before
+		expect(lastAskedWanted(day, ID, today, false)).toBe('');
+		// someone answered it: it was asked today
+		expect(lastAskedWanted(day, ID, today, true)).toBe(today);
+		// its date from before isn't known: left alone
+		expect(lastAskedWanted(day, third, today, false)).toBeUndefined();
+		expect(lastAskedWanted(day, third, today, true)).toBe(today);
+		// not picked today: left alone
+		expect(lastAskedWanted(day, 'notpicked000001', today, true)).toBeUndefined();
+		expect(lastAskedWanted({}, ID, today, false)).toBeUndefined();
 	});
 
 	it('compares the Yes and No counts ("0 and 0" is the same)', () => {
