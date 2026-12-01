@@ -34,7 +34,7 @@
 	} from '#lib/videos.ts';
 	import { joinWords } from '#lib/icons/icons.ts';
 	import DeleteVideoDialog from '#lib/videos/DeleteVideoDialog.svelte';
-	import { sortVideos } from '#lib/videos/editor.ts';
+	import { endSentence, sortVideos } from '#lib/videos/editor.ts';
 	import VideoFormDialog from '#lib/videos/VideoFormDialog.svelte';
 	import VideoRow from '#lib/videos/VideoRow.svelte';
 
@@ -139,7 +139,10 @@
 	function onSaved(video: VideoRecord, outcome: SaveOutcome) {
 		formOpen = false;
 		if (outcome === 'unchanged') {
-			notices.show({ text: `No changes to save for ${video.name}.`, tone: 'success' });
+			notices.show({
+				text: `No changes to save for ${endSentence(video.name, '.')}`,
+				tone: 'success'
+			});
 			return;
 		}
 		videos.upsert(video);
@@ -149,7 +152,7 @@
 			if (!searchVideos([video], search).length) search = '';
 		}
 		notices.show({
-			text: outcome === 'created' ? `Added ${video.name}.` : `Saved ${video.name}.`,
+			text: `${outcome === 'created' ? 'Added' : 'Saved'} ${endSentence(video.name, '.')}`,
 			tone: 'success'
 		});
 	}
@@ -173,8 +176,8 @@
 			text: alreadyGone
 				? `${video.name} had already been deleted (in another window).`
 				: parts.length > 0
-					? `Deleted ${video.name}. It was taken off ${joinWords(parts)}.`
-					: `Deleted ${video.name}.`,
+					? `Deleted ${endSentence(video.name, '.')} It was taken off ${joinWords(parts)}.`
+					: `Deleted ${endSentence(video.name, '.')}`,
 			tone: 'success'
 		});
 	}

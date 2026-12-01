@@ -3,6 +3,7 @@ import type { VideoUsage } from '#lib/videos.ts';
 import {
 	clipLine,
 	deleteEffects,
+	endSentence,
 	hasName,
 	newVideoName,
 	playsFor,
@@ -59,6 +60,20 @@ describe('newVideoName', () => {
 	it('takes the suggestion when the search found something, or is empty', () => {
 		expect(newVideoName('song', 1, "Bluey's video 2", videos)).toBe("Bluey's video 2");
 		expect(newVideoName('  ', 0, "Bluey's video 2", videos)).toBe("Bluey's video 2");
+	});
+});
+
+describe('endSentence', () => {
+	it('adds the mark after a name', () => {
+		expect(endSentence("Bluey's video", '.')).toBe("Bluey's video.");
+		expect(endSentence('Welcome song', '?')).toBe('Welcome song?');
+	});
+	it("doesn't add one after a name that already ends a sentence (a question's text)", () => {
+		expect(endSentence('Can you hop like a frog?', '?')).toBe('Can you hop like a frog?');
+		expect(endSentence('Can you hop like a frog?', '.')).toBe('Can you hop like a frog?');
+		expect(endSentence('Hooray!', '.')).toBe('Hooray!');
+		expect(endSentence('Wait for it…', '?')).toBe('Wait for it…');
+		expect(endSentence('Do you like snow？ ', '.')).toBe('Do you like snow？ ');
 	});
 });
 

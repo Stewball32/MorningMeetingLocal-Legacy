@@ -64,6 +64,15 @@ export function videoFieldError(
 		: described;
 }
 
+/**
+ * A video's name at the end of a sentence, with `mark` after it unless the name already ends a
+ * sentence. A question's video is named after the question ("Can you hop like a frog?"), so a
+ * name often ends in a question mark: "Delete Can you hop like a frog?", not "…frog??", and
+ * "Deleted Can you hop like a frog? It was taken off …", not "…frog?. It was…".
+ */
+export const endSentence = (name: string, mark: '.' | '?') =>
+	/[.?!…？！]$/.test(name.trim()) ? name : `${name}${mark}`;
+
 /** Whether a video has exactly this name (any case, spaces around it don't count). */
 export const hasName = (video: Pick<VideoRecord, 'name'>, name: string) =>
 	nameKey(video.name) === nameKey(name);

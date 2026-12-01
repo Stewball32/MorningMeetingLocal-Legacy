@@ -10,7 +10,7 @@
 	import type { VideoRecord } from '#lib/pb/types.ts';
 	import { deleteVideo, videoUsage } from '#lib/pb/videos.ts';
 	import { usageCount, usageText, type VideoUsage } from '#lib/videos.ts';
-	import { deleteEffects } from './editor.ts';
+	import { deleteEffects, endSentence } from './editor.ts';
 	import VideoThumb from './VideoThumb.svelte';
 
 	interface Props {
@@ -33,7 +33,7 @@
 
 <DeleteConfirm
 	bind:this={confirm}
-	title="Delete {name}?"
+	title="Delete {endSentence(name, '?')}"
 	count={() => videoUsage(video.id)}
 	remove={() => deleteVideo(video.id)}
 	doing="delete {name}"
@@ -53,7 +53,7 @@
 			{:else if usage === null}
 				Finding out what uses {name}…
 			{:else if usageCount(usage) === 0}
-				Nothing uses {name}. This takes it off the Videos list.
+				Nothing uses {endSentence(name, '.')} This takes it off the Videos list.
 			{:else}
 				<strong class="font-semibold">{usageText(usage)}.</strong>
 				If you delete it, it is taken off them: {joinWords(deleteEffects(usage))}.
