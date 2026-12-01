@@ -3,15 +3,19 @@
 // The meeting starts with the students (who is here, and how many), then the teachers, then the
 // guests ("Any guests today?" Yes / No, and on Yes the guests to tap), then (only when a guest is
 // checked in) the Welcome song, then how many people in all, then how they feel (Feelings, the
-// last Attendance screen; answering never holds →), and the Calendar.
+// last Attendance screen; answering never holds →), the Calendar, and the Question of the Day
+// (its question, then "Do more people say Yes or No?").
 //
 // Where a screen was left is saved by name (`class_dailies.attendance.screen`), not by number, so
 // changing the order never sends a saved day to the wrong screen. Older days saved a number
 // (`attendance.page`, from before the screens had names): it no longer fits, and those days start
 // on the first screen.
 
-/** The presenter's slides, in order (`class_dailies.slide` is the index). */
-export const SLIDES = ['attendance', 'calendar'] as const;
+/**
+ * The presenter's slides, in order (`class_dailies.slide` is the index: a new slide goes at the
+ * end, so the days already saved keep theirs).
+ */
+export const SLIDES = ['attendance', 'calendar', 'question'] as const;
 
 /**
  * The slide a screen starts on: the saved one if it is a slide that exists, else the first one.

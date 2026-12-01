@@ -117,6 +117,31 @@ describe('rowItemWidth (a picture and its name)', () => {
 		expect(nameSize('Grandma Rose', width, nameLeast(TV.slide))).toBe(nameLeast(TV.slide));
 	});
 
+	it('a row measured in whole px (rounded up) still fits the real, fractional width', () => {
+		// e.g. a 1562.75 px row measured as 1563: filled exactly to 1563, its last picture wrapped
+		// onto a third line (28 invited on the TV before Show)
+		let checked = 0;
+		for (let real = 600; real <= 2000; real += 0.25) {
+			const measured = Math.round(real);
+			for (const [height, max] of [
+				[TV.rowHeight, 84],
+				[TV.shownHeight, 56],
+				[148, 65],
+				[106, 40]
+			]) {
+				for (let count = 1; count <= 40; count++) {
+					const layout = rowLayout(count, measured, height, max, nameLeast(TV.slide));
+					const width = rowItemWidth(layout, measured);
+					const row = layout.columns * width + (layout.columns - 1) * layout.size * ROW_GAP_X;
+					// (half a px left for the browser's own rounding of each picture's width)
+					expect(row).toBeLessThanOrEqual(real - 0.5 + 1e-9);
+					checked++;
+				}
+			}
+		}
+		expect(checked).toBeGreaterThan(100_000);
+	});
+
 	it('not laid out yet', () => {
 		expect(rowItemWidth({ size: 50, columns: 3, rows: 1 }, 0)).toBeCloseTo(
 			50 * (ROW_ITEM_WIDTH - ROW_GAP_X),

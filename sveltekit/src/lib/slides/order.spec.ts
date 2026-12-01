@@ -38,7 +38,8 @@ describe('the presenter order', () => {
 			'peopleMath',
 			'feelings'
 		]);
-		expect(SLIDES).toEqual(['attendance', 'calendar']);
+		// (the Question of the Day after the Calendar: indexes 0 and 1 don't move)
+		expect(SLIDES).toEqual(['attendance', 'calendar', 'question']);
 	});
 
 	it('shows Welcome only when a guest is checked in', () => {
@@ -150,6 +151,7 @@ describe('where a screen starts', () => {
 		expect(startScreen('guests', true)).toBe('guests');
 		expect(startScreen('peopleMath', false)).toBe('peopleMath');
 		expect(SLIDES.indexOf('calendar')).toBe(1); // saved slide numbers don't shift
+		expect(SLIDES.indexOf('question')).toBe(2);
 	});
 
 	it('starts on How many people when Welcome was saved but nobody is checked in', () => {
@@ -191,8 +193,10 @@ describe('where a screen starts', () => {
 	it('starts on the saved slide if it exists, else the first one', () => {
 		expect(startSlide(0)).toBe(0);
 		expect(startSlide(1)).toBe(1);
-		for (const saved of [2, -1, 0.5, NaN, Infinity, '1', null, undefined, {}])
+		expect(startSlide(2)).toBe(2);
+		for (const saved of [3, -1, 0.5, NaN, Infinity, '1', null, undefined, {}])
 			expect(startSlide(saved)).toBe(0);
-		expect(startSlide(2, 3)).toBe(2);
+		// (an older build, with two slides, starts a day saved on the Question of the Day on the first)
+		expect(startSlide(2, 2)).toBe(0);
 	});
 });

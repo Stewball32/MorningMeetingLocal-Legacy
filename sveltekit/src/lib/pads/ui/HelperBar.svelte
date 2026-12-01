@@ -13,7 +13,8 @@
 	import { prefersReducedMotion } from 'svelte/motion';
 	import { LOTS_OF_FEELINGS_PICTURE } from '../feelings.ts';
 	import type { BarItem } from '../padView.ts';
-	import type { AnswererKey, PadChoice } from '../protocol.ts';
+	import { COLOR_CSS, type AnswererKey, type PadChoice } from '../protocol.ts';
+	import ChoiceMark from './ChoiceMark.svelte';
 	import Picture from './Picture.svelte';
 
 	interface Props {
@@ -69,6 +70,15 @@
 							{@const choice = pictures.get(id)}
 							{#if choice?.picture}
 								<img src={choice.picture} alt="" draggable={false} />
+							{:else if choice}
+								<!-- a choice without a picture (Yes, No): its mark in its colour -->
+								<span
+									class="mark"
+									style:background-color={COLOR_CSS[choice.color ?? 'gray']}
+									data-pick-mark={id}
+								>
+									<ChoiceMark {id} strokeWidth={4} />
+								</span>
 							{/if}
 						{/each}
 					</span>
@@ -166,6 +176,22 @@
 		border-radius: 9999px;
 		background: white;
 		box-shadow: 0 1px 2px rgb(0 0 0 / 0.3);
+	}
+	.picks .mark {
+		display: flex;
+		width: 26px;
+		height: 26px;
+		align-items: center;
+		justify-content: center;
+		margin-left: -8px;
+		border: 2px solid white;
+		border-radius: 9999px;
+		color: white;
+		box-shadow: 0 1px 2px rgb(0 0 0 / 0.3);
+	}
+	.picks .mark :global(svg) {
+		width: 16px;
+		height: 16px;
 	}
 	.name {
 		max-width: 100%;

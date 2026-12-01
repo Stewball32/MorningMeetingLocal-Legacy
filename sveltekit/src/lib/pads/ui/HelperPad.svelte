@@ -25,6 +25,7 @@
 		answererKey,
 		answererLook,
 		askFor,
+		drawnLayout,
 		findAnswerer,
 		picksOf,
 		type Answerer,
@@ -41,7 +42,9 @@
 	import NotConnected from './NotConnected.svelte';
 	import NotSetUp from './NotSetUp.svelte';
 	import Picture from './Picture.svelte';
+	import PromptPicture from './PromptPicture.svelte';
 	import { TapGuard } from './tapGuard.ts';
+	import YesNoButtons from './YesNoButtons.svelte';
 
 	interface Props {
 		/** the question the pad shows, or null ("Waiting for the board…") */
@@ -166,15 +169,27 @@
 				<div class="pic">
 					<Picture src={personLook.picture} class="helper-picture" />
 				</div>
-				<h1 class="prompt" data-prompt>{askFor(question, personLook.name)}</h1>
+				<h1 class="prompt" data-prompt>
+					<PromptPicture src={question.picture} />{askFor(question, personLook.name)}
+				</h1>
 				<div class="faces">
-					<ChoiceGrid
-						choices={question.choices}
-						{picked}
-						badge="theirs"
-						avatar={answererLook(person, peopleById, icons, SMALL_PICTURE).picture}
-						onTap={tap}
-					/>
+					{#if drawnLayout(question) === 'yesno'}
+						<YesNoButtons
+							choices={question.choices}
+							{picked}
+							badge="theirs"
+							avatar={answererLook(person, peopleById, icons, SMALL_PICTURE).picture}
+							onTap={tap}
+						/>
+					{:else}
+						<ChoiceGrid
+							choices={question.choices}
+							{picked}
+							badge="theirs"
+							avatar={answererLook(person, peopleById, icons, SMALL_PICTURE).picture}
+							onTap={tap}
+						/>
+					{/if}
 				</div>
 				<div class="next">
 					<NextButton {nextName} answered={answered.has(answererKey(person))} {onNext} />

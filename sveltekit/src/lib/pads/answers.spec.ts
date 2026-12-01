@@ -11,6 +11,7 @@ import {
 } from './answers.ts';
 import { FEELINGS_QUESTION } from './feelings.ts';
 import type { Answerer, AnswerRecord, AnswerValue } from './protocol.ts';
+import { YES_NO_CHOICES } from './qotd.ts';
 
 const ann = { id: 'ann', collectionName: 'people', name: 'Ann' } as Person;
 const rose = { id: 'ann', collectionName: 'guest_dailies', date: '2026-11-30' } as GuestDaily;
@@ -418,6 +419,44 @@ describe('the save queue', () => {
 		expect(errors.mock.calls.join(' ')).toMatch(/won't be tried again: Answer pads: no\./);
 		await vi.advanceTimersByTimeAsync(RETRY_MS * 3);
 		expect(calls).toHaveLength(1);
+	});
+
+	it('remembers a question refused because it no longer exists (a deleted Question of the Day)', async () => {
+		vi.useFakeTimers();
+		const { queue, calls } = setup();
+		const gone = 'qotd:gone00000000001';
+		const yesNo = { ...Q, key: gone, kind: 'one' as const, choices: YES_NO_CHOICES };
+		const tapYes = () =>
+			queue.toggle({
+				date: DATE,
+				question: gone,
+				answerer: ANN,
+				choiceId: 'yes',
+				q: yesNo,
+				round: 0,
+				by: 'self'
+			});
+		tapYes();
+		expect(queue.isGone(DATE, gone)).toBe(false);
+		calls[0].reject(
+			new ClientResponseError({
+				status: 400,
+				response: { message: 'Answer pads: there is no question gone00000000001.' }
+			})
+		);
+		await vi.advanceTimersByTimeAsync(0);
+		expect(queue.isGone(DATE, gone)).toBe(true);
+		expect(queue.isGone('2026-12-01', gone)).toBe(false);
+		expect(queue.isGone(DATE, 'feelings')).toBe(false);
+		expect(queue.isPending({ date: DATE, question: gone, answerer: ANN })).toBe(false);
+		// any other refusal isn't taken for it
+		const other = setup();
+		other.tap('happy');
+		other.calls[0].reject(
+			new ClientResponseError({ status: 400, response: { message: 'Answer pads: no.' } })
+		);
+		await vi.advanceTimersByTimeAsync(0);
+		expect(other.queue.isGone(DATE, 'feelings')).toBe(false);
 	});
 
 	it('retries every 5 s while visible, keeping the set on screen meanwhile', async () => {

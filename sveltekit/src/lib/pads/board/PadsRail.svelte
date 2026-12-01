@@ -1,8 +1,8 @@
 <!--
 	@component
 	The rail: a cream sticky-note strip in the binder-ring margin left of the slide (the presenter
-	layout's rail, scaled with the stage), shown only on Feelings. Every other screen looks exactly
-	as before.
+	layout's rail, scaled with the stage), shown only on Feelings and on the Question of the Day's
+	question. Every other screen looks exactly as before.
 
 	- The eye: Show / Hide the answers, shared by every presenter. Hidden by default; it never
 	  pulses, counts or shows itself.
@@ -34,9 +34,20 @@
 		ontoggle: () => void;
 		/** "Show on pads" */
 		onshowonpads: () => void;
+		/** what the eye shows and hides ("Show the feelings") */
+		what?: string;
 	}
 
-	let { revealed, ready, onPads, other, unsent = false, ontoggle, onshowonpads }: Props = $props();
+	let {
+		revealed,
+		ready,
+		onPads,
+		other,
+		unsent = false,
+		ontoggle,
+		onshowonpads,
+		what = 'feelings'
+	}: Props = $props();
 
 	const stage = getStageContext();
 	const target = $derived(stage?.railElement);
@@ -53,7 +64,7 @@
 				? 'preset-filled-primary-500 border-primary-700'
 				: 'border-surface-500 bg-white'}"
 			aria-pressed={revealed}
-			aria-label={revealed ? 'Hide the feelings' : 'Show the feelings'}
+			aria-label={revealed ? `Hide the ${what}` : `Show the ${what}`}
 			disabled={!ready}
 			data-eye={revealed ? 'shown' : 'hidden'}
 			onclick={ontoggle}

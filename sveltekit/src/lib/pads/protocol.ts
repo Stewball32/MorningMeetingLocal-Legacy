@@ -87,8 +87,11 @@ export interface PadChoice {
 
 /** A drawing hint. A pad that doesn't know a layout draws 'tiles' (see drawnLayout). */
 export type PadLayout = 'faces' | 'yesno' | 'pills' | 'tiles' | 'numbers' | 'calendar' | 'outfit';
-/** The layouts this version draws; every other one is drawn as 'tiles'. */
-export const BUILT_LAYOUTS: readonly PadLayout[] = ['faces', 'tiles'];
+/**
+ * The layouts this version draws; every other one is drawn as 'tiles'. 'yesno': the Question of
+ * the Day's two huge buttons (#lib/pads/qotd.ts, ui/YesNoButtons.svelte).
+ */
+export const BUILT_LAYOUTS: readonly PadLayout[] = ['faces', 'yesno', 'tiles'];
 
 /** The kinds this version knows. A question of another kind is from a newer version. */
 export const PAD_KINDS = ['one', 'many'] as const;

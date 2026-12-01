@@ -106,6 +106,14 @@ export class PadLive {
 	 * (null: "Look at the board!").
 	 */
 	shown: PadQuestion | null = $state.raw(null);
+	/**
+	 * What the pad draws: `shown`, unless PocketBase refused an answer to it because the question
+	 * doesn't exist any more (a Question of the Day deleted while the pads still showed it, with
+	 * no board open to take it off): then "Look at the board!", rather than taps that do nothing.
+	 */
+	drawn: PadQuestion | null = $derived.by(() =>
+		this.shown && !this.answers.isGone(this.shown.key) ? this.shown : null
+	);
 
 	/** everyone, active or not, by name */
 	people: Person[] = $derived(peopleByName(this.#people));

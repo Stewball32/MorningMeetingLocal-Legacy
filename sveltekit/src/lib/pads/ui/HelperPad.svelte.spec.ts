@@ -8,6 +8,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { AnswerQueue, type SaveAnswer } from '../answers.ts';
 import { FEELINGS_QUESTION } from '../feelings.ts';
 import { LiveAnswers } from '../liveAnswers.svelte.ts';
+import { qotdQuestion } from '../qotd.ts';
 import {
 	answererKey,
 	invitedAnswerers,
@@ -369,5 +370,61 @@ describe('Helper mode', () => {
 		expect(pad.bar()).toHaveLength(7);
 		expect(pad.root.textContent).toContain('Waiting for the board…');
 		expect(pad.face('happy')).toBeNull();
+	});
+});
+
+describe('Helper mode: a Question of the Day (Yes or No)', () => {
+	const YES_NO: PadQuestion = {
+		...qotdQuestion({ id: 'q12345678901234', text: 'Do you like snow?' }),
+		round: 0,
+		screen: 'screen000001',
+		at: '2026-11-30T09:00:00.000Z'
+	};
+	let errors: ReturnType<typeof vi.spyOn>;
+	beforeEach(() => {
+		errors = vi.spyOn(console, 'error').mockImplementation(() => {});
+	});
+	afterEach(() => errors.mockRestore());
+
+	it('asks "Ann: Do you like snow?" with Yes and No; a tap saves, Next goes on', async () => {
+		const pad = setup({ question: YES_NO });
+		await pad.settle();
+		expect(pad.prompt()).toBe('Ann: Do you like snow?');
+		expect(pad.root.querySelector('[data-yesno-buttons]')).not.toBeNull();
+		await pad.click(pad.face('no'));
+		await pad.settle();
+		expect(pad.picked()).toEqual(['no']);
+		expect(pad.saves.at(-1)).toMatchObject({ question: 'qotd:q12345678901234', by: 'helper' });
+		await afterDoubleTap();
+		await pad.click(pad.next());
+		expect(pad.current()).toBe('Bo');
+		expect(pad.prompt()).toBe('Bo: Do you like snow?');
+	});
+
+	it('the bar: checks before Show; after it, a Yes or No mark in its colour', async () => {
+		const pad = setup({
+			question: YES_NO,
+			rows: [
+				{ ...rowFor(INVITED[0], picks('yes')), question: YES_NO.key },
+				{ ...rowFor(INVITED[6], picks('no')), question: YES_NO.key }
+			]
+		});
+		await vi.waitFor(() => expect(pad.count()).toBe('2 answered'));
+		expect(pad.bar().map((b) => b.mark)).toEqual([
+			'check',
+			'none',
+			'none',
+			'none',
+			'none',
+			'none',
+			'check'
+		]);
+		await pad.view.rerender({ revealed: true });
+		expect(
+			[...pad.root.querySelectorAll('[data-pick-mark]')].map((m) =>
+				m.getAttribute('data-pick-mark')
+			)
+		).toEqual(['yes', 'no']);
+		expect(pad.root.querySelector('[data-pick-mark="yes"] [data-mark="yes"]')).not.toBeNull();
 	});
 });

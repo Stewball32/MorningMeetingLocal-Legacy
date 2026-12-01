@@ -539,6 +539,8 @@ describe('validQuestion and checkQuestion', () => {
 
 	it("draws a layout it doesn't know as tiles", () => {
 		expect(drawnLayout(Q)).toBe('faces');
+		// (the Question of the Day's Yes and No)
+		expect(drawnLayout(question({ layout: 'yesno' }))).toBe('yesno');
 		expect(drawnLayout(question({ layout: 'outfit' }))).toBe('tiles');
 		expect(validQuestion({ ...Q, layout: 'hologram' })).toBe(true);
 		expect(drawnLayout({ layout: 'hologram' as PadQuestion['layout'] })).toBe('tiles');

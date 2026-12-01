@@ -56,7 +56,7 @@ Types: `PadQuestion` (what `pads.now` holds), `PadQuestionSpec` (a question with
 | `picksOf(value)`, `hasPicks(value)`, `newest(a, b)`                                                 | small utilities                                                                                                                                                                                                                                                                                                   |
 | `checkQuestion(x)`, `validQuestion(x)`                                                              | is `pads.now` showable; `{ ok: false, newer: true }` means a newer version (the pad reloads once, at most every 5 min)                                                                                                                                                                                            |
 | `openQuestion(classDaily, today)`, `padsColumn(raw)`, `isRevealed(pads, key)`, `roundOf(pads, key)` | reading `class_dailies.pads` safely (anything malformed is dropped)                                                                                                                                                                                                                                               |
-| `drawnLayout(q)`                                                                                    | `'faces'`, or `'tiles'` for a layout this version doesn't draw                                                                                                                                                                                                                                                    |
+| `drawnLayout(q)`                                                                                    | `'faces'`, `'yesno'` (the Question of the Day), or `'tiles'` for a layout this version doesn't draw                                                                                                                                                                                                               |
 | `COLOR_CSS[token]`                                                                                  | the colour a choice's `color` is drawn in, the same on the board and the pads                                                                                                                                                                                                                                     |
 
 Constants: `LOTS_POCKET` (`'*lots'`, never a choice id), `MAX_PICKS` (9), `PADS_VERSION`.
@@ -91,6 +91,7 @@ const answers = liveAnswers({ date }); // the presenter's classDaily.date, or th
 | `toggle({ question, answerer, choiceId, by })` | a tap: picks or takes off, shows at once, saves through the queue; returns the new set. `question` is the PadQuestion (needs `key`, `kind`, `choices`, `round`). Run the tap guard first |
 | `isPending(key, answerer)`                     | a tap of this device not saved yet (the pad's small dot)                                                                                                                                 |
 | `unsentSince`                                  | since when (`Date.now()`) a set hasn't reached PocketBase, or null: show adults "Not connected…" once it is 10 s ago                                                                     |
+| `isGone(key)`                                  | a save to this question was refused because it doesn't exist any more (deleted): the pad says "Look at the board!"                                                                       |
 | `row(key, answerer)`                           | the live row                                                                                                                                                                             |
 | `refetch()`, `restart()`                       | a pad's `checkLive`: load again; stop and start the live updates and load                                                                                                                |
 
@@ -102,6 +103,11 @@ dropped; a tap on an unsent set is sent as a retry too, and a row the retry foun
 until the live rows have it; a row holding exactly what this device last sent is its own save
 that got through after all, and later taps go on top of it), drops a set the server refuses (400) without retrying, and lets queued saves finish
 after the screen is gone (the queue is module-level: → never waits).
+
+**A deleted question:** when the server refuses a save because its question doesn't exist (a
+Question of the Day deleted while the pads still showed it, with no presenter open to take it
+off), `isGone(key)` turns true, and the pad (`PadLive.drawn`, which the pad page draws instead of
+`shown`) says "Look at the board!" until the board publishes another question.
 
 **After midnight** `toggle` saves nothing and reloads the page (`onDayChanged`; the presenter's
 `watchDay` lets taps through while a dialog is open, so this is what keeps the board's sheet from
@@ -142,6 +148,21 @@ taps.holdAll();
 
 Times, not timers (`performance.now()`): a late timer can't swallow the next real tap. Tiles
 never wait for each other or for their save.
+
+## Yes or No (the Question of the Day)
+
+A question with `layout: 'yesno'` (`qotdQuestion` in `qotd.ts`) is drawn by these parts; Feelings
+draws exactly as before (each new prop has Feelings' value as its default).
+
+| Part                       | What                                                                                                                                                                        |
+| -------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `ui/ChoiceMark.svelte`     | a check for `yes`, a cross for `no` (a dot for any other choice without a picture), in the text colour: the same marks on the board, the sheet, the pads and the Helper bar |
+| `ui/YesNoButtons.svelte`   | the pad's two huge buttons (Me and Helper): side by side, or one above the other on a phone held upright; a pick ringed, with "Mine!" or the person's picture and a check   |
+| `ui/PromptPicture.svelte`  | `PadQuestion.picture`, small at the start of the prompt (nothing without one, or when it doesn't load)                                                                      |
+| `ui/HelperBar.svelte`      | after Show, a pick without a picture shows its mark in its colour                                                                                                           |
+| `board/YesNoColumn.svelte` | a Yes or No column on the board: its heading and the pocket (AvatarPocket), with the count after Show                                                                       |
+| `board/AnswerSheet.svelte` | `layout="yesno"`: a big Yes and No in one row, with their marks; `label` names the choices for screen readers                                                               |
+| `board/PadsRail.svelte`    | `what`: what the eye shows ("Show the answers"; Feelings: "Show the feelings")                                                                                              |
 
 ## Notes for the builders
 

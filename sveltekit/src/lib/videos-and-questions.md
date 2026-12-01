@@ -113,8 +113,8 @@ and cross), `QOTD_PREFIX`, `qotdKey(id)`, `questionIdOfKey(key)`, `isQotdKey`, `
 and `qotdQuestion(question, picture?)`: the `PadQuestionSpec` to publish with `padQuestion`
 (`kind: 'one'`, `layout: 'yesno'`, `who: 'present'`, `prompt` the text, `promptFor` "{name}: <text>",
 `picture` when given). `PadQuestion` gained an optional `picture` (checked to be a string).
-`protocol.ts`'s `BUILT_LAYOUTS` still lacks `'yesno'`: until the slide stream adds it (and the
-pads draw it), a pad draws the two choices as `'tiles'`.
+`protocol.ts`'s `BUILT_LAYOUTS` has `'yesno'` (the slide stream): the pads draw two huge buttons
+(`#lib/pads/ui/YesNoButtons.svelte`); see `#lib/slides/question/README.md` for the slide.
 
 ## What already reads the new fields
 
