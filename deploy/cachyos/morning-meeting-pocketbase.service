@@ -2,7 +2,7 @@
 # Don't copy this by hand: `bash deploy/cachyos/install-services.sh` fills in @REPO@ (the checkout
 # folder) and installs it. PocketBase finds pb_data, pb_migrations and pb_hooks next to the binary
 # and applies any new migrations when it starts. It listens on this machine only; Caddy passes
-# http://meet.local/api/ and /_/ to it.
+# the classroom address's /api/ and /_/ to it.
 [Unit]
 Description=Morning Meeting: PocketBase (database)
 

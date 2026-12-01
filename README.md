@@ -37,7 +37,7 @@ This script will:
 
 Config options can be modified in `setup.env` before running the script.
 
-Packages are installed with **pnpm** (`sudo pacman -S pnpm` on CachyOS/Arch, or `corepack enable pnpm`). `package-lock.json` stays for the classroom Pi, whose update steps in `DEPLOY.md` use `npm ci`; after changing packages with npm, run `pnpm import` to bring `pnpm-lock.yaml` in step. For the classroom server on CachyOS (`meet.local`), see `CLASSROOM-SERVER.md`.
+Packages are installed with **pnpm** (`sudo pacman -S pnpm` on CachyOS/Arch, or `corepack enable pnpm`). `package-lock.json` stays for the classroom Pi, whose update steps in `DEPLOY.md` use `npm ci`; after changing packages with npm, run `pnpm import` to bring `pnpm-lock.yaml` in step. For the classroom server on CachyOS (`http://<pc-name>.local`), see `CLASSROOM-SERVER.md`.
 
 ### 3. Dev Scripts
 

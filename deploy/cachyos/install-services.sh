@@ -1,6 +1,7 @@
 #!/bin/bash
 # Installs Morning Meeting's two systemd *user* services (PocketBase and the web app) for this
-# checkout, and starts them. Run it as yourself (not with sudo), from anywhere:
+# checkout, and starts them, for the address in sveltekit/.env (PUBLIC_POCKETBASE_URL).
+# Run it as yourself (not with sudo), from anywhere:
 #   bash deploy/cachyos/install-services.sh            install and start
 #   bash deploy/cachyos/install-services.sh --print    only show the two files it would install
 set -euo pipefail
@@ -9,7 +10,10 @@ REPO="$(cd "$(dirname "${BASH_SOURCE[0]}")/../.." && pwd)"
 UNIT_DIR="${XDG_CONFIG_HOME:-$HOME/.config}/systemd/user"
 SERVICES=(morning-meeting-pocketbase morning-meeting-web)
 
-unit_text() { sed "s#@REPO@#${REPO}#g" "$REPO/deploy/cachyos/$1.service"; }
+# shellcheck source=deploy/cachyos/address.sh
+source "$REPO/deploy/cachyos/address.sh"
+
+unit_text() { sed "s#@REPO@#${REPO}#g; s#@ADDRESS@#${ADDRESS}#g" "$REPO/deploy/cachyos/$1.service"; }
 
 if [[ "${1:-}" == "--print" ]]; then
 	for name in "${SERVICES[@]}"; do
