@@ -72,8 +72,18 @@ migrate(
 
 		const hasPeopleVideos = !!people.fields.getByName('video_id');
 		const hasWelcome = !!settings.fields.getByName('welcome_video_id');
+		// The times are read as decimals (-0 makes a DynamicModel field a float, 0 an integer): a time
+		// that isn't whole (typed straight into the database) is rounded down by `seconds` below, and
+		// doesn't stop the whole update. Through the app and the dashboard they are always whole.
 		const personRows = arrayOf(
-			new DynamicModel({ id: '', name: '', title: '', video_id: '', video_start: 0, video_end: 0 })
+			new DynamicModel({
+				id: '',
+				name: '',
+				title: '',
+				video_id: '',
+				video_start: -0,
+				video_end: -0
+			})
 		);
 		if (hasPeopleVideos)
 			// by name as the app sorts them (the stored text as is), then id: the "first by name"
@@ -84,7 +94,7 @@ migrate(
 				)
 				.all(personRows);
 		const settingsRows = arrayOf(
-			new DynamicModel({ id: '', video_id: '', video_start: 0, video_end: 0 })
+			new DynamicModel({ id: '', video_id: '', video_start: -0, video_end: -0 })
 		);
 		if (hasWelcome)
 			app
