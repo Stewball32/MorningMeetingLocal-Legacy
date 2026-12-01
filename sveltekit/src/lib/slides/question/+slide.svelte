@@ -149,8 +149,13 @@
 	// --- Picking --------------------------------------------------------------------------------
 
 	let finding = $state(false);
-	/** a line for the teacher (no question in random picks, …), until the next pick */
-	let note = $state('');
+	/**
+	 * A line for the teacher from Random again (no other question in random picks, …), until the
+	 * next pick or page, and only while the question it was said for is on the slide (it goes with
+	 * the question: changed on another presenter, or deleted).
+	 */
+	let note: { line: string; question: string | undefined } | undefined = $state();
+	const noteLine = $derived(note && note.question === question?.id ? note.line : '');
 	/** a change waiting for "Change it" */
 	let confirming: { line: string; go: () => void } | undefined = $state();
 
@@ -162,7 +167,7 @@
 			reload();
 			return;
 		}
-		note = '';
+		note = undefined;
 		arrivedHere = true;
 		updateClassDailySlide('question', pickQuestion(day, id));
 		saveAsked(id, today).then(
@@ -188,12 +193,15 @@
 		const result = randomFor(questions.items, day, today);
 		if (result.kind === 'pick') confirmed(() => pick(result.id));
 		else
-			note =
-				result.kind === 'same'
-					? 'No other question is in random picks.'
-					: questions.items.length
-						? 'No question is in random picks. Use Find.'
-						: 'No questions yet. Add some on the Questions page.';
+			note = {
+				line:
+					result.kind === 'same'
+						? 'No other question is in random picks.'
+						: questions.items.length
+							? 'No question is in random picks. Use Find.'
+							: 'No questions yet. Add some on the Questions page.',
+				question: question?.id
+			};
 	};
 	const find = () => {
 		if (ready) finding = true;
@@ -209,7 +217,7 @@
 
 	const inRandom = $derived(questions.items.some((q) => q.random === true));
 	const startNote = $derived(
-		note ||
+		noteLine ||
 			(ready && questions.items.length === 0
 				? 'No questions yet. Add some on the Questions page.'
 				: ready && !inRandom
@@ -224,7 +232,7 @@
 		page = next;
 		finding = false;
 		confirming = undefined;
-		note = '';
+		note = undefined;
 		arrivedHere = true;
 		if (!missing) updateClassDailySlide('question', { page: next });
 	};
@@ -301,7 +309,7 @@
 				{pageLeft}
 				{pageRight}
 				onchange={change}
-				{note}
+				note={noteLine}
 			/>
 		{/key}
 	{:else}

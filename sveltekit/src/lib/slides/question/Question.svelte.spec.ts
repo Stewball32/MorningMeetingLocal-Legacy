@@ -168,7 +168,7 @@ function setup(options: Options = {}) {
 		today: () => DAY,
 		onDayChanged: vi.fn()
 	});
-	const questions: QuestionsSource = $state({
+	const questions: { -readonly [K in keyof QuestionsSource]: QuestionsSource[K] } = $state({
 		items: options.missing ? [] : (options.questions ?? QUESTIONS),
 		ready: !options.missing,
 		missing: !!options.missing,
@@ -530,6 +530,28 @@ describe('Question of the Day: the question on the board', () => {
 		await click('[data-change="random"]');
 		expect(text('[data-question-hint]')).toBe('No other question is in random picks.');
 		expect(t.writes.filter((w) => w.column === 'question')).toHaveLength(0);
+	});
+
+	it("Random again's line goes with its question: changed on another presenter, or deleted", async () => {
+		const t = setup({ day: snowDay, questions: [QUESTIONS[0], QUESTIONS[2]] });
+		await settle();
+		await click('[data-change-question-button]');
+		await click('[data-change="random"]');
+		expect(text('[data-question-hint]')).toBe('No other question is in random picks.');
+		// another presenter picks the turkey: its board has the usual line
+		await t.setDay({ question: { id: ID.turkey, asked: [ID.snow, ID.turkey] } });
+		expect(text('[data-question-text]')).toBe('Are you excited for Thanksgiving?');
+		expect(text('[data-question-hint]')).toBe('Tap your picture, then Yes or No.');
+		// back to the snow, Random again says it again; then the snow is deleted
+		await t.setDay({ question: { id: ID.snow, asked: [ID.snow, ID.turkey] } });
+		await click('[data-change-question-button]');
+		await click('[data-change="random"]');
+		expect(text('[data-question-hint]')).toBe('No other question is in random picks.');
+		t.questions.items = [QUESTIONS[0]];
+		await settle();
+		expect(text('[data-question-start] p')).toBe("Today's question was deleted. Pick another one.");
+		// the start page's own line, not the old one (no question is left in random picks)
+		expect(text('[data-question-note]')).toBe('No question is in random picks. Use Find.');
 	});
 
 	it('a tap on → while "Change it?" is open pages at once; the question stays', async () => {
