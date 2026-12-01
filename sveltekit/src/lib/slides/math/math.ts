@@ -79,6 +79,29 @@ export function peopleGridClass(count: number): string {
 	return `grid ${colClass}`;
 }
 
+/** The most pictures across a box of pictures has as How Many People? draws it (peopleGridClass). */
+export const GROUP_COLUMNS = 5;
+
+/**
+ * The columns of a box of pictures that has to stay inside its cell (the follow-up's groups,
+ * where most of a big class can say Yes): as peopleGridClass draws it (up to five across, each a
+ * fifth of `width`) while its rows fit `height`, and more across, with smaller pictures, once they
+ * don't. `width`: the pictures' width (px); `height`: the cell's (px; a px over still fits, as the
+ * sizes are measured in whole px). 0 x 0 (not laid out yet): as peopleGridClass.
+ *
+ * (On the stage, four rows of five exactly fill the cell, as on How Many People?: 16 to 20
+ * pictures look the same there; from 21, more go across.)
+ */
+export function fittedColumns(count: number, width: number, height: number): number {
+	const least = Math.min(Math.max(count, 1), GROUP_COLUMNS);
+	if (!(width > 0) || !(height > 0)) return least;
+	for (let columns = least; columns < count; columns++) {
+		const size = width / Math.max(columns, GROUP_COLUMNS);
+		if (Math.ceil(count / columns) * size <= height + 1) return columns;
+	}
+	return Math.max(least, count);
+}
+
 /** What one press of ← or → does on a counting screen. */
 export type KeyStep =
 	| { kind: 'page' }

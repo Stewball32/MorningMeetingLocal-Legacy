@@ -2,6 +2,7 @@ import { describe, expect, it } from 'vitest';
 import {
 	answerClass,
 	boxLook,
+	fittedColumns,
 	guessDisabled,
 	keyStep,
 	newOptDist,
@@ -103,5 +104,47 @@ describe('keyStep (the teacher keys)', () => {
 		expect(keyStep('ArrowLeft', [undefined, undefined, undefined], answers)).toEqual({
 			kind: 'page'
 		});
+	});
+});
+
+describe('fittedColumns (a box of pictures that stays inside its cell)', () => {
+	// the follow-up's group on the TV (a 1645 x 987 stage): a third of the width less 5% on each
+	// side for the pictures (98.7 px a fifth), 40% of the height for the cell
+	const W = 493.5;
+	const H = 394.8;
+	it('as How Many People? draws it while the rows fit: up to five across', () => {
+		for (const count of [0, 1, 3, 5]) expect(fittedColumns(count, W, H)).toBe(Math.max(1, count));
+		// four rows of five exactly fill the cell, as on How Many People?
+		for (const count of [6, 12, 15, 16, 20]) expect(fittedColumns(count, W, H)).toBe(5);
+		// not laid out yet
+		expect(fittedColumns(23, 0, 0)).toBe(5);
+		expect(fittedColumns(2, 0, 0)).toBe(2);
+	});
+
+	it('more across (smaller pictures) once five across would need more rows than fit', () => {
+		// 21: five rows of 98.7 px don't fit; six across, four rows of 82 px do
+		expect(fittedColumns(21, W, H)).toBe(6);
+		expect(fittedColumns(22, W, H)).toBe(6);
+		expect(fittedColumns(25, W, H)).toBe(7);
+		for (let count = 1; count <= 40; count++) {
+			for (const [width, height] of [
+				[W, H],
+				// a 1366x768 laptop's stage, a wider and a taller cell
+				[341.5, 273.2],
+				[420, 250],
+				[300, 400]
+			]) {
+				const columns = fittedColumns(count, width, height);
+				const size = width / Math.max(columns, 5);
+				expect(Math.ceil(count / columns) * size).toBeLessThanOrEqual(height + 1);
+				// never more across than needed: one fewer doesn't fit (or is How Many People?'s)
+				if (columns > Math.min(count, 5)) {
+					const fewer = columns - 1;
+					expect(Math.ceil(count / fewer) * (width / Math.max(fewer, 5))).toBeGreaterThan(
+						height + 1
+					);
+				}
+			}
+		}
 	});
 });

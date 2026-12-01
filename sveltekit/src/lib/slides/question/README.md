@@ -43,8 +43,10 @@ in `#lib/slides/order.ts`: indexes 0 and 1 don't move). The spec is `/var/tmp/mm
   and writes nothing.
 - **Page 1** counts the invited answerers who said Yes and No (`yesNoOf`), live. Its boxes are the
   math screens' (`numberOptions`, `optDist`, guesses, hints, the right / wrong sounds); the middle
-  one offers `COMPARE_SIGNS`. The keys are the math screens' (→ fills in Yes, No, then the sign;
-  ← takes them away), the slide's arrows never wait.
+  one offers `COMPARE_SIGNS`. Its groups are `MathGroup fit`: up to 20 pictures as How Many People?
+  draws them (five across), and with more on one side, more across and smaller (`fittedColumns`),
+  so they never run into the boxes. The keys are the math screens' (→ fills in Yes, No, then the
+  sign; ← takes them away), the slide's arrows never wait.
 - **→ and ←** are never held. Typing in Find's box doesn't page.
 - **Without migration 9** (or the answer pads' 7) the slide says it isn't set up and writes nothing.
 

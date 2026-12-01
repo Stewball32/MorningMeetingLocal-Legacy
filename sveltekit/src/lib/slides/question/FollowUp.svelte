@@ -2,7 +2,8 @@
 	@component
 	The Question of the Day's follow-up (the slide's page 1): "Do more people say Yes or No?". The
 	counting screens' look (How Many People?, with the same shared parts): the pictures of the
-	people who said Yes on the left and No on the right (only those who answered), and under them
+	people who said Yes on the left and No on the right (only those who answered; with most of a
+	big class on one side, more go across, smaller, so they stay above the boxes), and under them
 	three "?" boxes: [Yes's count] [the sign] [No's count]. The number boxes offer four numbers
 	around the answer; the middle one >, < and = with their words ("more than", "fewer than", "the
 	same as"). Each is checked as on the counting screens, with the same right and wrong sounds, and
@@ -166,12 +167,15 @@
 			</p>
 		{/if}
 	</div>
-	<div class="grid h-[40%] grid-cols-3 items-center justify-center">
+	<!-- (one row, as high as its 40%: with most of a big class on one side, its pictures get
+	     smaller across rather than run into the boxes) -->
+	<div class="grid h-[40%] grid-cols-3 grid-rows-1 items-center justify-center">
 		<MathGroup
 			people={yes}
 			showHint={showHintYes}
 			shown={yesSelected === yesAnswer ? yesSelected : '?'}
 			group="yes"
+			fit
 			{guestAvatarMap}
 			{peopleById}
 		/>
@@ -197,6 +201,7 @@
 			showHint={showHintNo}
 			shown={noSelected === noAnswer ? noSelected : '?'}
 			group="no"
+			fit
 			{guestAvatarMap}
 			{peopleById}
 		/>
