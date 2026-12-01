@@ -61,8 +61,9 @@
 	bind:clientHeight={height}
 	class="flex h-full w-full items-center justify-center"
 >
+	<!-- (as wide as its rows, never squeezed narrower: then a row's last picture would wrap) -->
 	<ul
-		class="flex flex-wrap content-center justify-center"
+		class="flex shrink-0 flex-wrap content-center justify-center"
 		style:width={width > 0 ? `${Math.ceil(rowWidth) + 1}px` : '100%'}
 		style:column-gap="{gapX}px"
 		style:row-gap="{gapY}px"

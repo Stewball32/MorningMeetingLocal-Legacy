@@ -23,6 +23,13 @@ export const ROW_GAP_X = 0.08;
 export const ROW_GAP_Y = 0.06;
 /** A name in the row can take up to this much of the row's spare width, per px of picture. */
 export const ROW_ITEM_MAX_WIDTH = 1.8;
+/**
+ * The row is filled across to this many px less than its measured width. The width is measured
+ * in whole px (up to half a px more than the row really has), and a row filled exactly to it was
+ * then a hair too wide, and its last pictures went onto another line, over the names and what is
+ * under the row.
+ */
+export const ROW_SLACK = 1;
 
 // --- Names -----------------------------------------------------------------------------------
 // "Pictures first, names always": every picture in the row has its name under it, and so does
@@ -130,12 +137,12 @@ export const rowLayout = (
  * How wide a picture with its name is in the row (px, without the gap): at least the picture's
  * share (ROW_ITEM_WIDTH, less the gap), and more when the row has room to spare across (after
  * Show it does), up to ROW_ITEM_MAX_WIDTH, so long names ("Grandma Rose") fit under small
- * pictures.
+ * pictures. `width`: the row's width as measured (whole px); a full row leaves ROW_SLACK of it.
  */
 export const rowItemWidth = ({ size, columns }: RowLayout, width: number) => {
 	const least = size * (ROW_ITEM_WIDTH - ROW_GAP_X);
 	if (columns <= 0 || !(width > 0)) return least;
-	const share = (width - (columns - 1) * size * ROW_GAP_X) / columns;
+	const share = (width - ROW_SLACK - (columns - 1) * size * ROW_GAP_X) / columns;
 	return Math.max(least, Math.min(size * ROW_ITEM_MAX_WIDTH, share));
 };
 
