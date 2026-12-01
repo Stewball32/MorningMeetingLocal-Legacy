@@ -23,9 +23,7 @@ const record = (fields: Partial<Person>): Person => ({
 	role: 'student',
 	title: '',
 	pronoun: 'she',
-	video_id: 'zenQCKkKEwc',
-	video_start: 14,
-	video_end: 30,
+	video: 'vid000000000001',
 	is_guest: false,
 	active: true,
 	...fields
@@ -54,9 +52,7 @@ describe('formFromPerson', () => {
 			role: 'teacher',
 			title: 'Ms.',
 			pronoun: 'she',
-			video: 'zenQCKkKEwc',
-			start: '14',
-			end: '30',
+			video: 'vid000000000001',
 			birthdayMonth: '11',
 			birthdayDay: '5',
 			is_guest: false,
@@ -64,21 +60,13 @@ describe('formFromPerson', () => {
 		});
 	});
 
-	it('shows 0 and missing values as empty fields', () => {
-		const form = formFromPerson(
-			record({
-				title: undefined,
-				pronoun: undefined,
-				video_id: '',
-				video_start: 0,
-				video_end: undefined
-			})
-		);
+	it('shows missing values as empty fields', () => {
+		const form = formFromPerson(record({ title: undefined, pronoun: undefined, video: '' }));
 		expect(form.title).toBe('');
 		expect(form.pronoun).toBe('');
 		expect(form.video).toBe('');
-		expect(form.start).toBe('');
-		expect(form.end).toBe('');
+		// a server without the videos migration: no video field at all
+		expect(formFromPerson(record({ video: undefined })).video).toBe('');
 	});
 });
 
@@ -94,40 +82,9 @@ describe('validateForm', () => {
 		expect(validateForm(emptyForm({ name: '   ' })).name).toBeTruthy();
 	});
 
-	it('rejects a video it cannot read, accepts links and IDs', () => {
-		expect(validateForm({ ...valid(), video: 'not a video' }).video).toBeTruthy();
-		expect(validateForm({ ...valid(), video: 'https://youtu.be/dQw4w9WgXcQ?t=5' })).toEqual({});
-		expect(validateForm({ ...valid(), video: 'dQw4w9WgXcQ' })).toEqual({});
-	});
-
-	it('checks start and end times', () => {
-		expect(validateForm({ ...valid(), start: 'soon' }).start).toBeTruthy();
-		expect(validateForm({ ...valid(), end: '-4' }).end).toBeTruthy();
-		expect(validateForm({ ...valid(), start: '1:30', end: '1m45s' })).toEqual({});
-		expect(validateForm({ ...valid(), end: '20' })).toEqual({});
-		expect(validateForm({ ...valid(), start: '20' })).toEqual({});
-	});
-
-	it('wants the end after the start', () => {
-		expect(validateForm({ ...valid(), start: '30', end: '30' }).end).toMatch(/after the start/);
-		expect(validateForm({ ...valid(), start: '1:30', end: '60' }).end).toMatch(/1:30/);
-		expect(validateForm({ ...valid(), start: '30', end: '31' })).toEqual({});
-	});
-
-	it('takes times up to 24 hours', () => {
-		expect(validateForm({ ...valid(), start: '99999999999999999999' }).start).toMatch(/24 hours/);
-		expect(validateForm({ ...valid(), end: '25:00:00' }).end).toMatch(/24 hours/);
-		expect(validateForm({ ...valid(), start: '24:00:00' })).toEqual({});
-	});
-
-	it('lets an odd value saved long ago through as long as it is not changed', () => {
-		const saved = formFromPerson(record({ video_id: 'oldvid', video_start: 40, video_end: 20 }));
-		expect(validateForm({ ...saved, name: 'Dora M' }, saved)).toEqual({});
-		expect(validateForm({ ...saved, video: ' oldvid ' }, saved)).toEqual({});
-		expect(validateForm({ ...saved, video: 'oldvid2' }, saved).video).toBeTruthy();
-		expect(validateForm({ ...saved, end: '30' }, saved).end).toMatch(/after the start/);
-		// Without the starting values everything is checked.
-		expect(validateForm(saved).video).toBeTruthy();
+	it('has nothing to check about the welcome video (a video of the Videos list)', () => {
+		expect(validateForm({ ...valid(), video: 'vid000000000001' })).toEqual({});
+		expect(validateForm({ ...valid(), video: '' })).toEqual({});
 	});
 });
 
@@ -149,9 +106,7 @@ describe('fieldsFromForm', () => {
 			role: 'teacher',
 			title: ' Mr. ',
 			pronoun: 'he',
-			video: 'https://www.youtube.com/watch?v=dQw4w9WgXcQ&t=1m30s',
-			start: '1:30',
-			end: '100',
+			video: 'vid000000000001',
 			birthdayMonth: '2',
 			birthdayDay: '29',
 			is_guest: false,
@@ -162,40 +117,24 @@ describe('fieldsFromForm', () => {
 			role: 'teacher',
 			title: 'Mr.',
 			pronoun: 'he',
-			video_id: 'dQw4w9WgXcQ',
-			video_start: 90,
-			video_end: 100,
+			video: 'vid000000000001',
 			birthday: '02-29',
 			is_guest: false,
 			active: true
 		});
 	});
 
-	it('drops the title for students and stores empty times as 0', () => {
+	it('drops the title for students, and saves no video as empty', () => {
 		const fields = fieldsFromForm(emptyForm({ name: 'Bluey', title: 'Dr.', video: '' }));
 		expect(fields.title).toBe('');
-		expect(fields.video_id).toBe('');
-		expect(fields.video_start).toBe(0);
-		expect(fields.video_end).toBe(0);
+		expect(fields.video).toBe('');
 		expect(fields.pronoun).toBe('');
 		expect(fields.active).toBe(true);
+		expect(Object.keys(fields)).not.toContain('video_id');
 	});
 
-	it('saves no times without a video', () => {
-		const fields = fieldsFromForm(
-			emptyForm({ name: 'Bluey', video: ' ', start: '30', end: '1:00' })
-		);
-		expect(fields.video_id).toBe('');
-		expect(fields.video_start).toBe(0);
-		expect(fields.video_end).toBe(0);
-	});
-
-	it('keeps an unreadable video ID saved long ago as it is', () => {
-		const person = record({ video_id: 'oldvid', video_start: 5 });
-		expect(fieldsFromForm(formFromPerson(person))).toMatchObject({
-			video_id: 'oldvid',
-			video_start: 5
-		});
+	it('sends the saved video only when it changes (the form has no input for it yet)', () => {
+		const person = record({ video: 'vid000000000001' });
 		const form = { ...formFromPerson(person), name: 'Dora M' };
 		expect(changedFields(fieldsFromForm(formFromPerson(person)), fieldsFromForm(form))).toEqual({
 			name: 'Dora M'
@@ -216,9 +155,7 @@ describe('fieldsFromForm', () => {
 			role: person.role,
 			title: person.title,
 			pronoun: person.pronoun,
-			video_id: person.video_id,
-			video_start: person.video_start,
-			video_end: person.video_end,
+			video: person.video,
 			birthday: person.birthday,
 			is_guest: person.is_guest,
 			active: person.active
@@ -361,10 +298,10 @@ describe('changedFields', () => {
 
 		const form = formFromPerson(person);
 		form.name = 'Dora Marquez';
-		form.start = '20';
+		form.video = 'vid000000000002';
 		expect(changedFields(before, fieldsFromForm(form))).toEqual({
 			name: 'Dora Marquez',
-			video_start: 20
+			video: 'vid000000000002'
 		});
 	});
 
@@ -378,13 +315,11 @@ describe('changedFields', () => {
 		expect('active' in changes).toBe(false);
 	});
 
-	it('clears the times when the video is removed', () => {
-		const person = record({ video_id: 'zenQCKkKEwc', video_start: 14, video_end: 30 });
+	it('takes the video off when it is removed', () => {
+		const person = record({ video: 'vid000000000001' });
 		const form = { ...formFromPerson(person), video: '' };
 		expect(changedFields(fieldsFromForm(formFromPerson(person)), fieldsFromForm(form))).toEqual({
-			video_id: '',
-			video_start: 0,
-			video_end: 0
+			video: ''
 		});
 	});
 

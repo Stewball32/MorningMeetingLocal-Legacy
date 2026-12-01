@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import type { SettingsRecord } from '#lib/pb/types.ts';
+import type { SettingsRecord, VideoRecord } from '#lib/pb/types.ts';
 import { DEFAULT_WELCOME_CLIP, defaultSettings, type AppSettings } from './app-settings.svelte.ts';
 import {
 	applySettings,
@@ -27,6 +27,7 @@ import {
 	timesOwner,
 	timesState,
 	validateSettings,
+	validateVideoValues,
 	videoIdOf,
 	weekdayOrder,
 	weekStartOf,
@@ -38,17 +39,40 @@ import {
 } from './settings.ts';
 
 const VIDEO = 'dQw4w9WgXcQ';
+const WELCOME_ID = 'vidwelcome00001';
 
-/** A settings record as PocketBase sends it (the migration's defaults unless overridden). */
+/** A video of the Videos list. */
+const video = (youtube_id: string, start: number, end: number, id = 'vid000000000001') =>
+	({
+		id,
+		collectionId: 'pbc_1795344912',
+		collectionName: 'videos',
+		name: 'A video',
+		youtube_id,
+		start,
+		end
+	}) as VideoRecord;
+
+/** The welcome song the migrations made (the settings migration's, moved to the Videos list). */
+const welcomeSong = () => video('batjBLqr8ck', 201, 223, WELCOME_ID);
+
+/** The settings' welcome song is `clip` (a video of the Videos list, as findSettings expands it). */
+const withSong = (clip: VideoRecord): Partial<SettingsRecord> => ({
+	welcome_video: clip.id,
+	expand: { welcome_video: clip }
+});
+
+/**
+ * A settings record as PocketBase sends it (with its welcome song expanded, as findSettings asks):
+ * the migrations' defaults unless overridden.
+ */
 const record = (fields: Partial<SettingsRecord> = {}): SettingsRecord =>
 	({
 		id: 'set000000000001',
 		collectionId: 'pbc_1795344910',
 		collectionName: 'settings',
 		key: 'class',
-		welcome_video_id: 'batjBLqr8ck',
-		welcome_start: 201,
-		welcome_end: 223,
+		...withSong(welcomeSong()),
 		week_start: 'sunday',
 		sound_present: '',
 		sound_present_off: false,
@@ -62,6 +86,20 @@ const record = (fields: Partial<SettingsRecord> = {}): SettingsRecord =>
 		sound_incorrect_off: false,
 		...fields
 	}) as SettingsRecord;
+
+/** A record from before the videos migration: the welcome song in three fields of its own. */
+const legacy = (fields: Record<string, unknown> = {}): SettingsRecord => {
+	const old: Record<string, unknown> = {
+		...record(),
+		welcome_video_id: 'batjBLqr8ck',
+		welcome_start: 201,
+		welcome_end: 223,
+		...fields
+	};
+	delete old.welcome_video;
+	delete old.expand;
+	return old as SettingsRecord;
+};
 
 const fileUrl = (r: SettingsRecord, file: string) =>
 	`http://pb/api/files/${r.collectionId}/${r.id}/${file}`;
@@ -142,9 +180,7 @@ describe('settingsFromRecord (what the slides use)', () => {
 	it('reads the clip, the week start and the sounds', () => {
 		const settings = settingsFromRecord(
 			record({
-				welcome_video_id: VIDEO,
-				welcome_start: 30,
-				welcome_end: 60,
+				...withSong(video(VIDEO, 30, 60)),
 				week_start: 'monday',
 				sound_present: 'cheer_abc.mp3',
 				sound_absent_off: true,
@@ -165,21 +201,24 @@ describe('settingsFromRecord (what the slides use)', () => {
 		});
 	});
 
-	it('plays the original song for an empty or unreadable video, and a link typed in the dashboard works', () => {
-		expect(clipFromRecord(record({ welcome_video_id: '' }))).toEqual(DEFAULT_WELCOME_CLIP);
-		expect(clipFromRecord(record({ welcome_video_id: 'not a video' }))).toEqual(
+	it('plays the original song without a video, for a video that is gone, or one that isn’t a YouTube video', () => {
+		expect(clipFromRecord(record({ welcome_video: '', expand: {} }))).toEqual(DEFAULT_WELCOME_CLIP);
+		// still pointing at a video, but it isn't there (just deleted)
+		expect(clipFromRecord(record({ welcome_video: 'vidgone00000001', expand: {} }))).toEqual(
 			DEFAULT_WELCOME_CLIP
 		);
+		expect(clipFromRecord(record(withSong(video('not a video', 0, 0))))).toEqual(
+			DEFAULT_WELCOME_CLIP
+		);
+		// a whole link saved as the video's id plays (its own times aren't used)
 		expect(
-			clipFromRecord(record({ welcome_video_id: `https://youtu.be/${VIDEO}`, welcome_start: 0 }))
+			clipFromRecord(record(withSong(video(`https://youtu.be/${VIDEO}?t=5`, 0, 223))))
 		).toEqual({ id: VIDEO, end: 223 });
 	});
 
 	it('leaves out times that are 0, odd, or an end that is not after the start', () => {
 		const clip = (start: unknown, end: unknown) =>
-			clipFromRecord(
-				record({ welcome_video_id: VIDEO, welcome_start: start, welcome_end: end } as never)
-			);
+			clipFromRecord(record(withSong(video(VIDEO, start as number, end as number))));
 		expect(clip(0, 0)).toEqual({ id: VIDEO });
 		expect(clip(10, 0)).toEqual({ id: VIDEO, start: 10 });
 		expect(clip(0, 40)).toEqual({ id: VIDEO, end: 40 });
@@ -188,6 +227,29 @@ describe('settingsFromRecord (what the slides use)', () => {
 		expect(clip(-5, 1.5)).toEqual({ id: VIDEO });
 		expect(clip(null, '30')).toEqual({ id: VIDEO });
 		expect(clip(90_000, 0)).toEqual({ id: VIDEO });
+	});
+
+	it('reads the old fields on a server without the videos migration', () => {
+		expect(clipFromRecord(legacy())).toEqual(DEFAULT_WELCOME_CLIP);
+		expect(clipFromRecord(legacy({ welcome_video_id: VIDEO, welcome_start: 30 }))).toEqual({
+			id: VIDEO,
+			start: 30,
+			end: 223
+		});
+		expect(clipFromRecord(legacy({ welcome_video_id: '' }))).toEqual(DEFAULT_WELCOME_CLIP);
+		expect(clipFromRecord(legacy({ welcome_video_id: 'not a video' }))).toEqual(
+			DEFAULT_WELCOME_CLIP
+		);
+		expect(
+			clipFromRecord(legacy({ welcome_video_id: `https://youtu.be/${VIDEO}`, welcome_start: 0 }))
+		).toEqual({ id: VIDEO, end: 223 });
+		expect(
+			clipFromRecord(legacy({ welcome_video_id: VIDEO, welcome_end: 100, welcome_start: 150 }))
+		).toEqual({ id: VIDEO, start: 150 });
+		expect(settingsFromRecord(legacy({ week_start: 'monday' }), fileUrl)).toEqual({
+			...defaultSettings(),
+			weekStartsOn: 'monday'
+		});
 	});
 
 	it('reads anything but monday as Sunday', () => {
@@ -261,25 +323,23 @@ describe('settingsSummary (the Home tile)', () => {
 });
 
 describe('the form', () => {
-	it('shows the original song, Sunday and the built-in sounds without a record', () => {
+	it('shows no video (the original song), Sunday and the built-in sounds without a record', () => {
 		expect(formFromRecord(null)).toEqual({
-			video: 'batjBLqr8ck',
-			start: '3:21',
-			end: '3:43',
+			welcomeVideo: '',
 			weekStart: 'sunday',
 			sounds: Object.fromEntries(
 				SOUND_NAMES.map((name) => [name, { choice: 'default', file: '', upload: '' }])
 			)
 		});
-		expect(formFromRecord(record())).toEqual(formFromRecord(null));
+		expect(formFromRecord(record())).toEqual({ ...formFromRecord(null), welcomeVideo: WELCOME_ID });
+		// a server without the videos migration: nothing to show as picked
+		expect(formFromRecord(legacy())).toEqual(formFromRecord(null));
 	});
 
-	it('shows times as m:ss and each sound as default, file or off', () => {
+	it('shows the welcome video picked, and each sound as default, file or off', () => {
 		const form = formFromRecord(
 			record({
-				welcome_video_id: VIDEO,
-				welcome_start: 0,
-				welcome_end: 3725,
+				...withSong(video(VIDEO, 0, 3725)),
 				week_start: 'monday',
 				sound_present: 'cheer.mp3',
 				sound_absent: 'boo.mp3',
@@ -287,9 +347,7 @@ describe('the form', () => {
 				sound_bonk_off: true
 			})
 		);
-		expect(form.video).toBe(VIDEO);
-		expect(form.start).toBe('');
-		expect(form.end).toBe('1:02:05');
+		expect(form.welcomeVideo).toBe('vid000000000001');
 		expect(form.weekStart).toBe('monday');
 		expect(form.sounds.present).toEqual({ choice: 'file', file: 'cheer.mp3', upload: '' });
 		expect(form.sounds.absent).toEqual({ choice: 'off', file: 'boo.mp3', upload: '' });
@@ -297,25 +355,21 @@ describe('the form', () => {
 		expect(form.sounds.correct).toEqual({ choice: 'default', file: '', upload: '' });
 	});
 
-	it('shows the original song when no video is saved (that is what plays)', () => {
-		const form = formFromRecord(record({ welcome_video_id: '  ', welcome_start: 5 }));
-		expect([form.video, form.start, form.end]).toEqual(['batjBLqr8ck', '3:21', '3:43']);
+	it('shows no video when none is saved (the original song plays)', () => {
+		const form = formFromRecord(record({ welcome_video: '', expand: {} }));
+		expect(form.welcomeVideo).toBe('');
 	});
 
 	it('round-trips: the fields of a record’s form are the record’s fields', () => {
 		const saved = record({
-			welcome_video_id: VIDEO,
-			welcome_start: 12,
-			welcome_end: 99,
+			...withSong(video(VIDEO, 12, 99)),
 			week_start: 'monday',
 			sound_correct: 'ding.ogg',
 			sound_incorrect_off: true
 		});
 		const fields = fieldsFromForm(formFromRecord(saved));
 		expect(fields).toEqual({
-			welcome_video_id: VIDEO,
-			welcome_start: 12,
-			welcome_end: 99,
+			welcome_video: 'vid000000000001',
 			week_start: 'monday',
 			sound_present_off: false,
 			sound_absent_off: false,
@@ -326,22 +380,11 @@ describe('the form', () => {
 		expect(fileChanges(formFromRecord(saved))).toEqual({});
 	});
 
-	it('saves a pasted link as its video id, and m:ss as seconds', () => {
-		const form: SettingsForm = {
-			...formFromRecord(null),
-			video: `https://www.youtube.com/watch?v=${VIDEO}&t=42`,
-			start: '0:42',
-			end: '75'
-		};
-		expect(fieldsFromForm(form)).toMatchObject({
-			welcome_video_id: VIDEO,
-			welcome_start: 42,
-			welcome_end: 75
-		});
-		expect(fieldsFromForm({ ...form, start: '', end: '' })).toMatchObject({
-			welcome_start: 0,
-			welcome_end: 0
-		});
+	it('saves the video picked by its id, and none as empty (the original song)', () => {
+		const form: SettingsForm = { ...formFromRecord(null), welcomeVideo: 'vid000000000002' };
+		expect(fieldsFromForm(form)).toMatchObject({ welcome_video: 'vid000000000002' });
+		expect(fieldsFromForm({ ...form, welcomeVideo: '' })).toMatchObject({ welcome_video: '' });
+		expect(Object.keys(fieldsFromForm(form))).not.toContain('welcome_video_id');
 	});
 
 	it('uploads chosen files (also while off) and removes a saved file going back to the default', () => {
@@ -367,11 +410,9 @@ describe('the form', () => {
 });
 
 describe('change detection', () => {
-	it('ignores spaces around text, and an unused file', () => {
+	it('ignores an unused file', () => {
 		const saved = formFromRecord(record({ sound_present: 'cheer.mp3' }));
 		const values = copyForm(saved);
-		values.video = ` ${values.video} `;
-		values.start = '3:21 ';
 		expect(sameForm(values, saved)).toBe(true);
 		values.sounds.present.choice = 'default';
 		expect(changedParts(values, saved)).toEqual(['present']);
@@ -382,7 +423,7 @@ describe('change detection', () => {
 	it('names the parts that changed', () => {
 		const saved = formFromRecord(null);
 		const values = copyForm(saved);
-		values.end = '3:50';
+		values.welcomeVideo = 'vid000000000001';
 		values.weekStart = 'monday';
 		values.sounds.bonk.choice = 'off';
 		values.sounds.correct = { choice: 'file', file: '', upload: '7' };
@@ -402,11 +443,10 @@ describe('mergeSaved (a save in another window)', () => {
 		const values = copyForm(saved);
 		values.weekStart = 'monday'; // changed here
 		const remote = formFromRecord(
-			record({ welcome_video_id: VIDEO, welcome_start: 0, welcome_end: 30, sound_bonk_off: true })
+			record({ ...withSong(video(VIDEO, 0, 30)), sound_bonk_off: true })
 		);
 		const merged = mergeSaved(saved, values, remote);
-		expect(merged.values.video).toBe(VIDEO);
-		expect([merged.values.start, merged.values.end]).toEqual(['', '0:30']);
+		expect(merged.values.welcomeVideo).toBe('vid000000000001');
 		expect(merged.values.weekStart).toBe('monday');
 		expect(merged.values.sounds.bonk.choice).toBe('off');
 		expect(merged.updated).toEqual(['video', 'bonk']);
@@ -414,7 +454,7 @@ describe('mergeSaved (a save in another window)', () => {
 	});
 
 	it('keeps what was changed here when it was changed there too, and says so', () => {
-		const saved = formFromRecord(null);
+		const saved = formFromRecord(record());
 		const values = copyForm(saved);
 		values.weekStart = 'monday';
 		values.sounds.correct = { choice: 'file', file: '', upload: '1' };
@@ -438,11 +478,11 @@ describe('mergeSaved (a save in another window)', () => {
 	it('shows the defaults for the parts not changed here when the record was deleted', () => {
 		const saved = formFromRecord(record({ week_start: 'monday', sound_present_off: true }));
 		const values = copyForm(saved);
-		values.end = '3:40';
+		values.welcomeVideo = 'vid000000000002';
 		const merged = mergeSaved(saved, values, formFromRecord(null));
 		expect(merged.values.weekStart).toBe('sunday');
 		expect(merged.values.sounds.present.choice).toBe('default');
-		expect(merged.values.end).toBe('3:40');
+		expect(merged.values.welcomeVideo).toBe('vid000000000002');
 		expect(merged.updated).toEqual(['weekStart', 'present']);
 	});
 
@@ -665,21 +705,15 @@ describe('clipFromValues (the preview) and the original song', () => {
 		});
 	});
 
-	it('plays an end of 0:00 to the end of the video, and Save takes it the same way', () => {
-		const values = (start: string, end: string) => ({
-			...formFromRecord(null),
-			video: VIDEO,
-			start,
-			end
-		});
+	it('plays an end of 0:00 to the end of the video, and the check takes it the same way', () => {
+		const values = (start: string, end: string): VideoValues => ({ video: VIDEO, start, end });
 		expect(clipFromValues(values('', '0:00'))).toEqual({ id: VIDEO });
-		expect(validateSettings(values('', '0:00'))).toEqual({});
-		expect(fieldsFromForm(values('', '0:00')).welcome_end).toBe(0);
+		expect(validateVideoValues(values('', '0:00'))).toEqual({});
 		expect(clipFromValues(values('1:00', '0'))).toEqual({ id: VIDEO, start: 60 });
-		expect(validateSettings(values('1:00', '0'))).toEqual({});
-		// an end before the start: no preview, and Save says why
+		expect(validateVideoValues(values('1:00', '0'))).toEqual({});
+		// an end before the start: no preview, and the check says why
 		expect(clipFromValues(values('1:00', '0:30'))).toBeNull();
-		expect(validateSettings(values('1:00', '0:30')).end).toMatch(/after the start \(1:00\)/);
+		expect(validateVideoValues(values('1:00', '0:30')).end).toMatch(/after the start \(1:00\)/);
 	});
 
 	it('has none while the link or a time can’t be used', () => {
@@ -704,37 +738,37 @@ describe('validateSettings', () => {
 		...changes
 	});
 
-	it('takes the defaults', () => {
+	it('takes the defaults, and any video picked (or none)', () => {
 		expect(validateSettings(form())).toEqual({});
+		expect(validateSettings(form({ welcomeVideo: 'vid000000000001' }))).toEqual({});
 	});
 
-	it('asks for a video, and a readable one', () => {
-		expect(validateSettings(form({ video: '' })).video).toMatch(/paste a YouTube link/);
-		expect(validateSettings(form({ video: 'https://vimeo.com/123' })).video).toBe(
+	it('checks a link box: a video, and a readable one', () => {
+		const song = originalSong();
+		expect(validateVideoValues(song)).toEqual({});
+		expect(validateVideoValues({ ...song, video: '' }).video).toMatch(/paste a YouTube link/);
+		expect(validateVideoValues({ ...song, video: 'https://vimeo.com/123' }).video).toBe(
 			"That doesn't look like a YouTube link or video ID."
 		);
 	});
 
-	it('reads m:ss and seconds, and asks for an end after the start', () => {
-		expect(validateSettings(form({ start: '1:5x' })).start).toMatch(/like 3:21/);
-		expect(validateSettings(form({ end: '-4' })).end).toMatch(/like 3:21/);
-		expect(validateSettings(form({ start: '25:00:00' })).start).toMatch(/24 hours/);
-		expect(validateSettings(form({ start: '3:21', end: '3:00' })).end).toBe(
-			'The end must be after the start (3:21).'
-		);
+	it('checks a link box: m:ss and seconds, and an end after the start', () => {
+		const box = (start: string, end: string) => validateVideoValues({ video: VIDEO, start, end });
+		expect(box('1:5x', '').start).toMatch(/like 3:21/);
+		expect(box('', '-4').end).toMatch(/like 3:21/);
+		expect(box('25:00:00', '').start).toMatch(/24 hours/);
+		expect(box('3:21', '3:00').end).toBe('The end must be after the start (3:21).');
 		// 0 is no end: to the end of the video
-		expect(validateSettings(form({ start: '', end: '0' }))).toEqual({});
-		expect(validateSettings(form({ start: '90', end: '2:00' }))).toEqual({});
-		expect(validateSettings(form({ start: '', end: '' }))).toEqual({});
+		expect(box('', '0')).toEqual({});
+		expect(box('90', '2:00')).toEqual({});
+		expect(box('', '')).toEqual({});
 	});
 
-	it('keeps an odd saved song as it is until it is changed', () => {
-		const saved = formFromRecord(
-			record({ welcome_video_id: 'odd value', welcome_start: 50, welcome_end: 40 })
-		);
-		expect(validateSettings(saved, saved)).toEqual({});
-		expect(validateSettings({ ...saved, end: '0:45' }, saved).end).toMatch(/after the start/);
-		expect(validateSettings({ ...saved, video: 'odd value!' }, saved).video).toMatch(
+	it('keeps an odd saved link as it is until it is changed', () => {
+		const saved: VideoValues = { video: 'odd value', start: '50', end: '40' };
+		expect(validateVideoValues(saved, saved)).toEqual({});
+		expect(validateVideoValues({ ...saved, end: '0:45' }, saved).end).toMatch(/after the start/);
+		expect(validateVideoValues({ ...saved, video: 'odd value!' }, saved).video).toMatch(
 			/doesn't look/
 		);
 	});

@@ -287,3 +287,93 @@ PK=~/mm-backups/pads; mkdir -p "$PK"
 - **The new code without the migration** (or after C2 with the new code still in place): the presenter works as before, and Feelings says its answers aren't set up on this server yet; → goes on as everywhere. The pads say the same.
 - **Debugging live updates:** start PocketBase with `MM_LOG_REALTIME=1` to get the old per-message log lines back. Only for a moment: with many pads it slows the Pi.
 - **Don't change the fields of `answers`** in the admin dashboard (like the collections listed above). Answers can only be removed with their person, or with a guest's check-in.
+
+## Question of the Day and the Videos list (two migrations)
+
+Another later, separate update: **install it after the answer pads have run in class for a few days.** (If it ever ships together with the answer pads, the three migrations go up in one `migrate up`: expect three `Applied` lines in step 4, and `migrate down 3` in C2.)
+
+It adds the **Question of the Day** (a third slide, after the Calendar: a yes-or-no question with a picture or a video, answered on the board or the pads, then "Do more people say Yes or No?"), the **Questions** page, and a **Videos** list: YouTube clips with a name, which people's welcome videos, the guests' welcome song and the questions pick from. It changes the database with two migrations:
+
+- `1795344912_videos.js`: a new `videos` collection (a name, the YouTube video, where it starts and ends). Each person's welcome video and the Settings page's welcome song move into it: every different clip becomes one video, named "Welcome song" or after its person ("Ms. Kay's video", "Bluey's video"; a clip several people share is named after the first of them by name; a name already taken gets a number, "Sam's video 2"). People and the settings then point at their video: `people.video_id`, `video_start`, `video_end` and `settings.welcome_video_id`, `welcome_start`, `welcome_end` are removed.
+- `1795344913_questions.js`: a new `questions` collection (the question, "Use for random picks", a picture or a video, the day it was last asked), a new `class_dailies.question` field (the day's question and the follow-up's guesses), and answers can be saved for a Question of the Day (`answers.question` takes `qotd:<question id>`).
+
+It also teaches the answer check (`pb_hooks/answers.pb.js`) the Question of the Day's answers (Yes or No, for a question that exists), and adds `pb_hooks/questions.pb.js` (a question added in the dashboard is in random picks unless switched off).
+
+Use the same `REPO`, `PB_URL` and `BRANCH` as at the top, and a backup folder of its own:
+
+```bash
+QK=~/mm-backups/qotd; mkdir -p "$QK"
+```
+
+### A few days before
+
+1. **A1-A4 still hold:** the Node version, how the servers run (the user that owns `pb_data`, and any `--dir`/`--migrationsDir`/`--hooksDir` flags: add them to every `./pocketbase` command below), the frontend address in `.env`, and the branch.
+2. **Dry run** on a copy, exactly as in A5 (worth it here: this update moves data). Expect two `Applied` lines (`1795344912_videos.js`, `1795344913_questions.js`), one `videos migration: made "…"` line per video (with what uses it), and `videos migration: added the Videos list: N videos for M people and the welcome song`.
+   - Lines containing `videos migration: warning:` and `doesn't look like a YouTube video id` are worth noting: that person's video id was typed oddly (e.g. in the dashboard), so their video never played. It is kept as it is; the Videos page marks it "Not a YouTube video" until a real link is pasted there.
+
+### The update (after school)
+
+1. **Stop both servers** (PocketBase and the Node server), as in B1.
+2. **Back up** `pb_data`, the old frontend, and which version this is (C1 relies on them):
+   ```bash
+   cd "$REPO/pocketbase"
+   [ -e "$QK/pb_data-before-qotd" ] && mv "$QK" "$QK-$(date +%F-%H%M)" && mkdir -p "$QK"
+   cp -a pb_data "$QK/pb_data-before-qotd" && du -sh pb_data "$QK/pb_data-before-qotd"   # same size
+   cp -a "$REPO/sveltekit/build" "$REPO/sveltekit/node_modules" "$QK/"
+   git -C "$REPO" rev-parse HEAD > "$QK/commit-before-qotd.txt"
+   git -C "$REPO" status --short > "$QK/git-status-before.txt"; cat "$QK/git-status-before.txt"
+   ```
+   Ask first about any ` M` line: the next step overwrites it.
+3. **Get the new code:**
+   ```bash
+   cd "$REPO" && git fetch origin && git checkout -f -B "$BRANCH" "origin/$BRANCH" && git log --oneline -1
+   ```
+4. **Migrate by hand** (as PocketBase's user, with the same flags PocketBase is started with) **and read the output.** Expect exactly two `Applied` lines:
+   ```bash
+   cd "$REPO/pocketbase" && ./pocketbase migrate up 2>&1 | tee "$QK/qotd-up.log"
+   [ "$(grep -c 'Applied ' "$QK/qotd-up.log")" = 2 ] && grep -q 'Applied 1795344912_videos.js' "$QK/qotd-up.log" && grep -q 'Applied 1795344913_questions.js' "$QK/qotd-up.log" && echo MIGRATED
+   grep 'videos migration:' "$QK/qotd-up.log"
+   ```
+   - **Good:** `MIGRATED`, the `videos migration: made "…"` lines (the same as the dry run's), `videos migration: added the Videos list: …`, and `questions migration: added questions, …`.
+   - `videos migration: a collection named "videos" already exists`, `questions migration: a collection named "questions" already exists`, or `… already has a field named …`: nothing was changed. Someone made one in the dashboard: ask whoever maintains the app before renaming anything. Meanwhile go back with C1.
+   - `Error: Failed to apply migration ...`: nothing was changed (PocketBase applies both or neither, even if `videos migration:` lines were printed). Go to C1.
+5. **Build the frontend:** `cd "$REPO/sveltekit" && npm ci && npm run build` (as B5).
+6. **Start PocketBase and the Node server** exactly as before (B6). PocketBase must print `Server started at ...` and no `Error:` line.
+7. **Check:**
+   ```bash
+   curl -s "$PB_URL/api/collections/videos/records?perPage=1&fields=id" | grep -o '"totalItems":[0-9]*'      # the number of "made" lines
+   curl -s "$PB_URL/api/collections/questions/records?perPage=1" | grep -o '"totalItems":[0-9]*'             # "totalItems":0
+   curl -s -o /dev/null -w '%{http_code}\n' -G "$PB_URL/api/collections/people/records" --data-urlencode "filter=video != ''"   # 200 (400: migration 8 is missing)
+   curl -s "$PB_URL/api/collections/settings/records?expand=welcome_video" | grep -o '"name":"Welcome song"'  # "name":"Welcome song" (nothing: the settings record was deleted earlier, or had no song)
+   ```
+   - Reload every open Morning Meeting tab (Ctrl+Shift+R).
+   - On `/present`, tap a student who had a welcome video: their video shows, from the same time as before. Tap one without: their picture.
+   - Check in a guest: Welcome plays the same welcome song as before (the Settings page's).
+   - → past Feelings and the Calendar: the Question of the Day comes next.
+   - `/settings` shows the welcome song ("Welcome song", with its times). `/people` shows "video" for the people who had one.
+   - Clean up: take the test guest back on the guest screen.
+8. **Reload the TV and any open pads.** Keep `$QK` for a few weeks.
+
+### Going back, cheapest first
+
+0. **C0, code only, is not enough here:** the old version reads the welcome videos and the welcome song from the fields this update removed, so on the old version nobody's welcome video plays and the guests hear the original song (nothing crashes, and the videos stay in the database). Go back with C2 then C0, or with C1.
+1. **C1, restore the backup** (always works; loses whatever was done since the update, attendance and answers too):
+   1. Stop both servers (B1).
+   2. Move new migration files aside: run `git -C "$REPO" status --short pocketbase/pb_migrations | grep -vxFf "$QK/git-status-before.txt"` and move every file it prints into `$QK`.
+   3. `cd "$REPO/pocketbase" && mv pb_data "$QK/pb_data-qotd-failed" && cp -a "$QK/pb_data-before-qotd" pb_data`
+   4. Put the old code back: `cd "$REPO" && git checkout -f "$(cat "$QK/commit-before-qotd.txt")" && cd sveltekit && npm ci && npm run build` (without internet: put the old `build` and `node_modules` folders from `$QK` back into `sveltekit/` instead).
+   5. Start both servers; reload the browser tabs.
+2. **C2, `migrate down 2`**, only **while the new code is still checked out**, with both servers stopped:
+   ```bash
+   cd "$REPO/pocketbase" && ./pocketbase migrate down 2
+   ```
+   - Answer `y` only if it lists exactly `1795344913_questions.js` and `1795344912_videos.js`.
+   - **Good:** `Reverted 1795344913_questions.js` and `Reverted 1795344912_videos.js`. Every person and the settings get their video back in the old fields, from the video they point at (with the times it has now). Then put the old code back: C1 step 4, and start both servers.
+   - **Lost by C2:** the names given to the videos, videos nothing uses (the `videos migration: undoing` line lists them), and the questions.
+   - **A line containing `not rolling back: N questions and M answers`:** questions were added (or answered) since the update, and nothing was changed. Use C1, or, to throw the questions and their answers away: `sudo -u <user> env MM_QOTD_FORCE_DOWN=1 ./pocketbase migrate down 2`.
+
+### Afterwards
+
+- **The new code without the two migrations** (or after C2 with the new code still in place): the presenter works as before (welcome videos and the welcome song from the old fields), and the Question of the Day says it isn't set up on this server yet; → goes on as everywhere.
+- **Deleting a video** (on the Videos page, or in the dashboard) takes it off whatever used it: that person has no welcome video, the guests hear the original song, a question shows no video. The Videos page says what uses a video before it is deleted.
+- **Don't change the fields of `videos` or `questions`** in the admin dashboard (like the collections listed above).

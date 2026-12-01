@@ -47,9 +47,7 @@ const fields: PersonFields = {
 	role: 'teacher',
 	title: 'Mr.',
 	pronoun: 'he',
-	video_id: '',
-	video_start: 0,
-	video_end: 0,
+	video: '',
 	birthday: '',
 	is_guest: true,
 	active: true
