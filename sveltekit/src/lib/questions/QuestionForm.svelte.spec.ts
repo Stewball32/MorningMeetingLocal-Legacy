@@ -197,6 +197,8 @@ describe('QuestionForm: a new question', () => {
 		expect(pb.createQuestion).not.toHaveBeenCalled();
 
 		await click('[data-from-icons]');
+		// the cursor is in its search, as in the video lookup
+		await vi.waitFor(() => expect(document.activeElement).toBe(q('[data-icon-search]')));
 		const options = [...document.querySelectorAll<HTMLElement>('[data-icon-option]')];
 		// only icons with a picture: there is nothing to copy from the others
 		expect(options.map((option) => option.textContent?.trim())).toEqual(['Cat', 'Dog']);

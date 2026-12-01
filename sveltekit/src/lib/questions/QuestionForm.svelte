@@ -115,9 +115,15 @@
 			?.scrollIntoView({ block: 'nearest' });
 	}
 
-	function toggleIcons() {
+	/** Opens or closes the icon lookup; it opens with the cursor in its search, as the video lookup. */
+	async function toggleIcons() {
 		iconsOpen = !iconsOpen;
-		if (iconsOpen) reveal('[data-icon-lookup]');
+		if (!iconsOpen) return;
+		await tick();
+		document
+			.querySelector<HTMLElement>('[data-question-form] [data-icon-search]')
+			?.focus({ preventScroll: true });
+		reveal('[data-icon-lookup]');
 	}
 
 	// The picture. PicturePicker stays in the page while another choice is shown, so a picture
