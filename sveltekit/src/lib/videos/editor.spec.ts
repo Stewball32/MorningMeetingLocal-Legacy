@@ -7,7 +7,9 @@ import {
 	newVideoName,
 	playsFor,
 	sortVideos,
-	suggestedName
+	suggestedName,
+	VIDEO_DELETED,
+	videoFieldError
 } from './editor.ts';
 
 const named = (...names: string[]) => names.map((name, index) => ({ id: `v${index}`, name }));
@@ -134,5 +136,38 @@ describe('deleteEffects', () => {
 		expect(deleteEffects(usage({ people: people.slice(0, 4) }))).toEqual([
 			'A, B, C and D have no welcome video any more'
 		]);
+	});
+});
+
+describe('videoFieldError', () => {
+	/** A PocketBase 400 as the SDK gives it, with these validation errors. */
+	const refused = (data: Record<string, { code: string; message: string }>) => ({
+		status: 400,
+		response: { message: 'Failed to update record.', data }
+	});
+	const gone = {
+		code: 'validation_missing_rel_records',
+		message: 'Failed to find all relation records with the provided ids.'
+	};
+
+	it("says a video deleted after it was chosen in a teacher's words", () => {
+		const error = refused({ video: gone });
+		expect(videoFieldError(error, 'video', gone.message)).toBe(VIDEO_DELETED);
+		expect(VIDEO_DELETED).toBe(
+			'This video was deleted (on the Videos page). Choose another one, or remove it.'
+		);
+		// the welcome song's field
+		expect(videoFieldError(refused({ welcome_video: gone }), 'welcome_video', gone.message)).toBe(
+			VIDEO_DELETED
+		);
+	});
+
+	it("keeps any other error as it was, and the other fields' errors aren't the video's", () => {
+		const other = { code: 'validation_required', message: 'Cannot be blank.' };
+		expect(videoFieldError(refused({ video: other }), 'video', other.message)).toBe(
+			'Cannot be blank.'
+		);
+		expect(videoFieldError(refused({ name: gone }), 'video', undefined)).toBeUndefined();
+		expect(videoFieldError(new Error('offline'), 'video', undefined)).toBeUndefined();
 	});
 });

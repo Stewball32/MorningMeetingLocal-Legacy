@@ -2,6 +2,7 @@
 // Questions) and the Videos page (/videos) say and suggest. What a video plays, its names, its
 // usage and the "New video" form's checks are in #lib/videos.ts; PocketBase access in
 // #lib/pb/videos.ts.
+import { validationCodes } from '#lib/editor/errors.ts';
 import { compareByName, plural } from '#lib/editor/list.ts';
 import { joinWords } from '#lib/icons/icons.ts';
 import type { VideoRecord } from '#lib/pb/types.ts';
@@ -43,6 +44,25 @@ export function newVideoName(
  */
 export const NEW_VIDEO_NOT_SAVED =
 	"The new video isn't saved yet: see what it says, then save again (or Cancel the new video).";
+
+/** A chosen video that was deleted (on the Videos page, or in another window) before saving. */
+export const VIDEO_DELETED =
+	'This video was deleted (on the Videos page). Choose another one, or remove it.';
+
+/**
+ * PocketBase's error for a video field (`field`: 'video', 'welcome_video'), in a teacher's words:
+ * a video deleted after it was chosen ("Failed to find all relation records with the provided
+ * ids.") is VIDEO_DELETED; any other as PocketBase put it (`described`, from describeError).
+ */
+export function videoFieldError(
+	error: unknown,
+	field: string,
+	described: string | undefined
+): string | undefined {
+	return validationCodes(error)[field] === 'validation_missing_rel_records'
+		? VIDEO_DELETED
+		: described;
+}
 
 /** Whether a video has exactly this name (any case, spaces around it don't count). */
 export const hasName = (video: Pick<VideoRecord, 'name'>, name: string) =>

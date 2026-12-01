@@ -32,7 +32,7 @@
 	import type { IconRecord, QuestionRecord, VideoRecord } from '#lib/pb/types.ts';
 	import { MAX_QUESTION_TEXT, type QuestionMedia } from '#lib/questions.ts';
 	import { questionVideoName } from '#lib/videos.ts';
-	import { NEW_VIDEO_NOT_SAVED } from '#lib/videos/editor.ts';
+	import { NEW_VIDEO_NOT_SAVED, videoFieldError } from '#lib/videos/editor.ts';
 	import VideoPicker from '#lib/videos/VideoPicker.svelte';
 	import {
 		emptyQuestionForm,
@@ -227,7 +227,7 @@
 				noun: 'question',
 				fieldOf: QUESTION_FIELD_OF
 			});
-			errors = problem.fields;
+			errors = { ...problem.fields, video: videoFieldError(error, 'video', problem.fields.video) };
 			message = problem.message;
 			if (hasErrors(problem.fields)) focusFirstError();
 		}

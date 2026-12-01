@@ -7,6 +7,7 @@ import { fireEvent, render } from '@testing-library/svelte';
 import { tick } from 'svelte';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import type { VideoRecord } from '#lib/pb/types.ts';
+import { VIDEO_DELETED } from './editor.ts';
 
 vi.mock('$app/env/public', () => ({ PUBLIC_POCKETBASE_URL: 'http://pocketbase.invalid' }));
 vi.mock('#lib/pb/live.ts', () => ({ watchCollection: vi.fn(async () => async () => {}) }));
@@ -420,6 +421,27 @@ describe("VideoPicker: the form's own Save with a New video typed", () => {
 });
 
 describe("VideoPicker: the form's errors", () => {
+	it('a save refused because the video was deleted says so once', async () => {
+		const { q } = setup('gone00000000001', { error: VIDEO_DELETED });
+		await settle();
+		expect(document.querySelectorAll('[data-video-missing]')).toHaveLength(1);
+		expect(q('[data-video-missing]')?.textContent?.trim()).toBe(VIDEO_DELETED);
+		expect(q('[data-error]')).toBeNull();
+		const described = q('[data-video-change]')!.getAttribute('aria-describedby')!;
+		expect(document.getElementById(described)).toBe(q('[data-video-missing]'));
+	});
+
+	it("shows that error when the list doesn't know the video is gone, and any other error", async () => {
+		const { q, view } = setup(bluey.id, { error: VIDEO_DELETED });
+		await settle();
+		expect(q('[data-error]')?.textContent?.trim()).toBe(VIDEO_DELETED);
+		view.rerender({ error: 'Something else.' });
+		await settle();
+		expect(q('[data-error]')?.textContent?.trim()).toBe('Something else.');
+		const described = q('[data-video-change]')!.getAttribute('aria-describedby')!;
+		expect(document.getElementById(described)).toBe(q('[data-error]'));
+	});
+
 	it('showProblem() focuses where to fix it: New video, the lookup, or Choose', async () => {
 		const { click, picker, q, view } = setup('', { error: 'Choose a video.' });
 		await settle();

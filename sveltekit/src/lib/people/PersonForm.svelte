@@ -10,7 +10,7 @@
 	import type { FileChange } from '#lib/pb/requests.ts';
 	import { MONTH_NAMES } from '#lib/birthdays.ts';
 	import { clipName } from '#lib/videos.ts';
-	import { NEW_VIDEO_NOT_SAVED } from '#lib/videos/editor.ts';
+	import { NEW_VIDEO_NOT_SAVED, videoFieldError } from '#lib/videos/editor.ts';
 	import VideoPicker from '#lib/videos/VideoPicker.svelte';
 	import {
 		birthdayDayChoices,
@@ -199,7 +199,7 @@
 				original ? `save ${displayName(original)}` : `add ${values.name.trim()}`,
 				{ ...PERSON_ERRORS, fieldOf: FORM_FIELD_OF }
 			);
-			errors = problem.fields;
+			errors = { ...problem.fields, video: videoFieldError(error, 'video', problem.fields.video) };
 			message = problem.message;
 			if (Object.keys(problem.fields).length > 0) focusFirstError();
 		}

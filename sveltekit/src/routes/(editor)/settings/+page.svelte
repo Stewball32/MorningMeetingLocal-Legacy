@@ -44,7 +44,7 @@
 	import SoundRow from '#lib/settings/SoundRow.svelte';
 	import { playFile, soundMap, stopSound } from '#lib/sounds.ts';
 	import { WELCOME_SONG_NAME } from '#lib/videos.ts';
-	import { NEW_VIDEO_NOT_SAVED } from '#lib/videos/editor.ts';
+	import { NEW_VIDEO_NOT_SAVED, videoFieldError } from '#lib/videos/editor.ts';
 	import VideoPicker from '#lib/videos/VideoPicker.svelte';
 
 	// --- Loading and live updates ------------------------------------------------------------
@@ -272,7 +272,7 @@
 	/** The first error on the page (from the top): its control gets the focus, both in view. */
 	async function focusFirstError() {
 		await tick();
-		// the welcome song comes first: its picker shows its problem
+		// the welcome song comes first: its picker shows its problem (a deleted video, say)
 		if (errors.welcomeVideo && picker) {
 			picker.showProblem();
 			return;
@@ -353,7 +353,10 @@
 				focusFirstError();
 			} else {
 				const problem = describeError(error, 'save the settings', { fieldOf: SETTINGS_FIELD_OF });
-				errors = problem.fields;
+				errors = {
+					...problem.fields,
+					welcomeVideo: videoFieldError(error, 'welcome_video', problem.fields.welcomeVideo)
+				};
 				tell(problem.message, 'error');
 				if (hasErrors(problem.fields)) focusFirstError();
 			}

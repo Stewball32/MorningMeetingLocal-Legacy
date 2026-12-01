@@ -37,7 +37,7 @@
 	import { listVideos } from '#lib/pb/videos.ts';
 	import { youtubeEmbedUrl } from '#lib/slides/attendance/video.ts';
 	import { VIDEOS, clipOf, isYouTubeVideo, searchVideos } from '#lib/videos.ts';
-	import { clipLine, newVideoName, sortVideos, suggestedName } from './editor.ts';
+	import { clipLine, newVideoName, sortVideos, suggestedName, VIDEO_DELETED } from './editor.ts';
 	import VideoForm from './VideoForm.svelte';
 	import VideoThumb from './VideoThumb.svelte';
 
@@ -93,8 +93,13 @@
 	const items = $derived(sortVideos(list.items));
 	const chosen = $derived(value ? items.find((video) => video.id === value) : undefined);
 	const chosenClip = $derived(clipOf(chosen));
+	/** The chosen video isn't in the (loaded) list: it was deleted. */
+	const missing = $derived(!!value && !chosen && list.status === 'ready');
+	/** A save refused because the video was deleted: the "deleted" line already says so. */
+	const saidMissing = $derived(missing && error === VIDEO_DELETED);
+	const shownError = $derived(saidMissing ? '' : error);
 	/** What the Choose / Change buttons are described by: the problem with the value. */
-	const problemId = $derived(error ? 'error' : '');
+	const problemId = $derived(saidMissing ? 'missing' : shownError ? 'error' : '');
 
 	// --- The lookup and "New video" ----------------------------------------------------------
 
@@ -205,7 +210,7 @@
 	}
 
 	/**
-	 * For the form's checks: the picker's error in view, and the focus where
+	 * For the form's checks: the picker's error (or "deleted" line) in view, and the focus where
 	 * to fix it (the open "New video" or lookup, else Choose / Change).
 	 */
 	export async function showProblem() {
@@ -280,8 +285,8 @@
 				{:else if list.status === 'error'}
 					<p class="text-sm" data-video-load-error>{list.loadError}</p>
 				{:else}
-					<p class="text-error-700-300 font-semibold" data-video-missing>
-						This video was deleted (on the Videos page). Choose another one, or remove it.
+					<p id={id('missing')} class="text-error-700-300 font-semibold" data-video-missing>
+						{VIDEO_DELETED}
 					</p>
 				{/if}
 			</div>
@@ -336,9 +341,9 @@
 		></iframe>
 	{/if}
 
-	{#if error}
+	{#if shownError}
 		<p id={id('error')} class="text-error-700-300 text-sm font-semibold" data-error>
-			{error}
+			{shownError}
 		</p>
 	{/if}
 

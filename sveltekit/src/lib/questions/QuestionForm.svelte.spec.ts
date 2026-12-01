@@ -7,7 +7,7 @@ import { fireEvent, render } from '@testing-library/svelte';
 import { tick } from 'svelte';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import type { IconRecord, QuestionRecord, VideoRecord } from '#lib/pb/types.ts';
-import { NEW_VIDEO_NOT_SAVED } from '#lib/videos/editor.ts';
+import { NEW_VIDEO_NOT_SAVED, VIDEO_DELETED } from '#lib/videos/editor.ts';
 
 vi.mock('$app/env/public', () => ({ PUBLIC_POCKETBASE_URL: 'http://pocketbase.invalid' }));
 vi.mock('#lib/pb/live.ts', () => ({ watchCollection: vi.fn(async () => async () => {}) }));
@@ -405,5 +405,28 @@ describe('QuestionForm: Save with a "New video" typed and not saved', () => {
 		await submit();
 		expect(document.activeElement).toBe(q('[data-video-form] [data-field="video"]'));
 		expect(pb.createQuestion).not.toHaveBeenCalled();
+	});
+
+	it("a video deleted after it was chosen: PocketBase's refusal in plain words", async () => {
+		pb.updateQuestion.mockRejectedValue({
+			status: 400,
+			response: {
+				message: 'Failed to update record.',
+				data: {
+					video: {
+						code: 'validation_missing_rel_records',
+						message: 'Failed to find all relation records with the provided ids.'
+					}
+				}
+			}
+		});
+		const { typeText, choose, submit, text } = await setup(snow);
+		await choose('video');
+		await clickIn('[data-video-choose]');
+		await clickIn(`[data-video-option="${song.id}"]`);
+		await typeText('Do you like to dance?');
+		await submit();
+		expect(text()).toContain(VIDEO_DELETED);
+		expect(text()).not.toContain('Failed to find all relation records');
 	});
 });

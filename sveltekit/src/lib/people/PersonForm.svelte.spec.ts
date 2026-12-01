@@ -1,12 +1,13 @@
 // The Add / Edit person dialog's welcome video (jsdom): the dialog's own Save (or Add person)
 // with a "New video" pasted in the VideoPicker and not saved yet saves that video first and gives
 // it to the person, never quietly dropping it; a new video that can't be saved stops the save
-// and says so. PocketBase is mocked; the browsers check the real thing.
+// and says so; a video deleted after it was picked is refused in plain words. PocketBase is
+// mocked; the browsers check the real thing.
 import { fireEvent, render } from '@testing-library/svelte';
 import { tick } from 'svelte';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import type { Person, VideoRecord } from '#lib/pb/types.ts';
-import { NEW_VIDEO_NOT_SAVED } from '#lib/videos/editor.ts';
+import { NEW_VIDEO_NOT_SAVED, VIDEO_DELETED } from '#lib/videos/editor.ts';
 
 vi.mock('$app/env/public', () => ({ PUBLIC_POCKETBASE_URL: 'http://pocketbase.invalid' }));
 vi.mock('#lib/pb/live.ts', () => ({ watchCollection: vi.fn(async () => async () => {}) }));
@@ -183,5 +184,30 @@ describe('PersonForm: Save with a "New video" pasted and not saved', () => {
 		await submit();
 		expect(pb.createVideo).not.toHaveBeenCalled();
 		expect(saved).toEqual([[bluey, 'unchanged']]);
+	});
+});
+
+describe('PersonForm: a video deleted after it was picked', () => {
+	it("PocketBase's refusal says so in plain words, once, and the focus goes to Change", async () => {
+		pb.updatePerson.mockRejectedValue({
+			status: 400,
+			response: {
+				message: 'Failed to update record.',
+				data: {
+					video: {
+						code: 'validation_missing_rel_records',
+						message: 'Failed to find all relation records with the provided ids.'
+					}
+				}
+			}
+		});
+		const { click, submit, text, q } = await setup(bluey);
+		await click('[data-video-change]');
+		await click(`[data-video-option="${moana.id}"]`);
+		await submit();
+		expect(text()).toContain("Couldn't save Bluey. Please fix the highlighted fields.");
+		expect(text()).toContain(VIDEO_DELETED);
+		expect(text()).not.toContain('Failed to find all relation records');
+		expect(document.activeElement).toBe(q('[data-video-change]'));
 	});
 });
