@@ -598,6 +598,24 @@ describe('Question of the Day: → and ←, and the follow-up (page 1)', () => {
 		expect(t.props.slideLeft).not.toHaveBeenCalled();
 	});
 
+	it('today\'s question deleted: "Pick a question first!" too, nothing written for it, → goes on', async () => {
+		const gone = 'gone00000000001';
+		const t = setup({
+			day: { id: gone, asked: [gone], page: 1 },
+			rows: [answerRow('p:ann', `qotd:${gone}`, 'yes')]
+		});
+		await settle();
+		expect(text('[data-follow-up-none]')).toContain('Pick a question first!');
+		expect(q('[data-follow-up]')).toBeNull();
+		expect(t.writes).toEqual([]);
+		await fireEvent.keyDown(window, { key: 'ArrowRight' });
+		await settle();
+		expect(t.props.slideRight).toHaveBeenCalledTimes(1);
+		await fireEvent.keyDown(window, { key: 'ArrowLeft' });
+		await settle();
+		expect(text('[data-question-start] p')).toBe("Today's question was deleted. Pick another one.");
+	});
+
 	it('opening it shows the answers (Show, once), the Yes people left and the No people right', async () => {
 		const t = setup({
 			day: { ...snowDay, page: 1 },

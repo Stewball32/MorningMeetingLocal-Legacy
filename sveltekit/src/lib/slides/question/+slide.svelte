@@ -8,7 +8,8 @@
 	  (QuestionBoard). The pick is saved in class_dailies.question, so every presenter shows it
 	  live, and the question's last_asked becomes today.
 	- Page 1, the follow-up: "Do more people say Yes or No?" (FollowUp). Opening it shows the
-	  answers (the eye's Show). With no question picked it says "Pick a question first!".
+	  answers (the eye's Show). With no question picked (or today's deleted) it says "Pick a
+	  question first!".
 
 	→ and ← are never held. The pads show the question while page 0 shows it, and "Look at the
 	board!" otherwise. Each screen keeps its own page; it starts on the saved one.
@@ -123,6 +124,8 @@
 
 	const day = $derived(questionDayOf(classDaily.question));
 	const question = $derived(day.id ? questions.items.find((q) => q.id === day.id) : undefined);
+	/** no question today: none picked, or today's was deleted (once the questions are in) */
+	const noQuestion = $derived(!day.id || (ready && !question));
 	const reduced = $derived(prefersReducedMotion.current);
 
 	// each screen keeps its own page; it starts on the saved one
@@ -241,14 +244,14 @@
 
 	// Opening the follow-up shows the answers (the eye's Show, for every presenter), once per visit
 	// and question (a Hide tapped on another presenter meanwhile stays), once today's answers are
-	// in (nothing is written without the answers collection).
+	// in (nothing is written without the answers collection, nor for a deleted question).
 	let shownOnVisit: string | undefined;
 	$effect(() => {
 		if (page !== 1) {
 			shownOnVisit = undefined;
 			return;
 		}
-		if (!key || !answers.ready || shownOnVisit === key) return;
+		if (noQuestion || !answers.ready || shownOnVisit === key) return;
 		shownOnVisit = key;
 		const pads = untrack(() => classDaily.pads);
 		if (isRevealed(pads, key)) return;
@@ -262,7 +265,7 @@
 	const isTextEntry = (target: EventTarget | null) =>
 		target instanceof HTMLElement &&
 		(target.isContentEditable || ['INPUT', 'TEXTAREA', 'SELECT'].includes(target.tagName));
-	const keysHere = $derived(missing || (page === 0 && !question) || (page === 1 && !day.id));
+	const keysHere = $derived(missing || (page === 0 && !question) || (page === 1 && noQuestion));
 	const onKeydown = (event: KeyboardEvent) => {
 		if (!keysHere || isTextEntry(event.target)) return;
 		if (event.key === 'ArrowLeft') pageLeft();
@@ -345,7 +348,7 @@
 			{reduced}
 		/>
 	{/if}
-{:else if !day.id}
+{:else if noQuestion}
 	<div
 		class="flex h-full w-full flex-col items-center justify-center gap-[0.5em]"
 		data-follow-up-none

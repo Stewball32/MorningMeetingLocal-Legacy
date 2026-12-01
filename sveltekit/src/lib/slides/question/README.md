@@ -39,7 +39,8 @@ in `#lib/slides/order.ts`: indexes 0 and 1 don't move). The spec is `/var/tmp/mm
   arriving by an arrow) or adopts (a load). On page 1, or with no question, nothing is published:
   the pads say "Look at the board!".
 - **Show**: the rail's eye, per question (`pads.revealed['qotd:<id>']`). Opening page 1 turns it on,
-  once per visit.
+  once per visit. With no question picked, or today's deleted, page 1 says "Pick a question first!"
+  and writes nothing.
 - **Page 1** counts the invited answerers who said Yes and No (`yesNoOf`), live. Its boxes are the
   math screens' (`numberOptions`, `optDist`, guesses, hints, the right / wrong sounds); the middle
   one offers `COMPARE_SIGNS`. The keys are the math screens' (→ fills in Yes, No, then the sign;
