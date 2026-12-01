@@ -35,9 +35,10 @@ in `#lib/slides/order.ts`: indexes 0 and 1 don't move). The spec is `/var/tmp/mm
   for (changed on another presenter, or deleted).
 - **The pads**: `QuestionBoard` publishes `qotdQuestion(question, smallPicture)` with `padQuestion`
   while it is shown. The slide draws one board per question (`{#key question.id}`), so a new question
-  is a new publisher: the old one releases its own question, the new one claims (a pick here, or
-  arriving by an arrow) or adopts (a load). On page 1, or with no question, nothing is published:
-  the pads say "Look at the board!".
+  is a new publisher: the old one releases its own question, the new one claims (a pick on this
+  screen, or arriving here by an arrow: onto the slide, or back to page 0) or adopts (a load, or
+  a question picked on another presenter: that one keeps the pads). On page 1, or with no
+  question, nothing is published: the pads say "Look at the board!".
 - **Sizes**: after Show the Yes and No columns draw their avatars big (`YES_NO_AVATAR`: 108 px on
   the TV, about twice Feelings'; names as big as the picture row's, kept while the avatars can be
   52 px), and the picture row keeps its size, so the children find themselves from the carpet.

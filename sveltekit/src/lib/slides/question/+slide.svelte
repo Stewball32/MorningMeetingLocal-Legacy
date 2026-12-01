@@ -131,10 +131,14 @@
 	// each screen keeps its own page; it starts on the saved one
 	// svelte-ignore state_referenced_locally
 	let page = $state(questionDayOf(classDaily.question).page === 1 ? 1 : 0);
-	// a person moved onto this question (an arrow, or a pick here): the board takes the pads for
-	// it, where a load only adopts (see #lib/pads/padQuestion.svelte.ts)
+	// The question a person moved onto here (an arrow onto the slide or its page 0, or a pick on
+	// this screen): its board takes the pads, where a board shown otherwise only adopts (see
+	// #lib/pads/padQuestion.svelte.ts). A question picked on another presenter is shown here
+	// too, but doesn't take the pads from that presenter.
 	// svelte-ignore state_referenced_locally
-	let arrivedHere = $state(arrived);
+	let claimFor: string | undefined = $state(
+		arrived ? questionDayOf(classDaily.question).id : undefined
+	);
 
 	// who is invited (the board's order), and who said Yes or No to today's question
 	const invited = $derived(
@@ -171,7 +175,7 @@
 			return;
 		}
 		note = undefined;
-		arrivedHere = true;
+		claimFor = id;
 		updateClassDailySlide('question', pickQuestion(day, id));
 		saveAsked(id, today).then(
 			() => clearSaveError('question:asked'),
@@ -236,7 +240,7 @@
 		finding = false;
 		confirming = undefined;
 		note = undefined;
-		arrivedHere = true;
+		claimFor = day.id;
 		if (!missing) updateClassDailySlide('question', { page: next });
 	};
 	const pageLeft = () => (page > 0 ? goTo(page - 1) : slideLeft());
@@ -306,7 +310,7 @@
 				{guestDailies}
 				{guestAvatarMap}
 				{classDaily}
-				arrived={arrivedHere}
+				arrived={claimFor === question.id}
 				{answers}
 				{updateClassDailySlide}
 				{pageLeft}

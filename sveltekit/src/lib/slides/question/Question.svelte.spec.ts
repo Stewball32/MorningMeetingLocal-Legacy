@@ -17,6 +17,7 @@ import type {
 } from '#lib/pb/types.ts';
 import { AnswerQueue, type SaveAnswer } from '#lib/pads/answers.ts';
 import { LiveAnswers } from '#lib/pads/liveAnswers.svelte.ts';
+import { FEELINGS_QUESTION } from '#lib/pads/feelings.ts';
 import type { AnswerRecord, PadQuestion, PadsColumn } from '#lib/pads/protocol.ts';
 import type { QuestionDay } from '#lib/questions.ts';
 import type { QuestionsSource } from './liveQuestions.svelte.ts';
@@ -472,6 +473,35 @@ describe('Question of the Day: the question on the board', () => {
 		expect(now.picture).toContain('snow_x.png?thumb=100x100');
 		t.view.unmount();
 		expect(t.writes.at(-1)).toEqual({ column: 'pads', partial: { now: null } });
+	});
+
+	it('a question picked on another presenter is shown, but only a pick or an arrow here takes the pads', async () => {
+		// this presenter arrived by an arrow on the snow: it takes the pads
+		const feelings = {
+			...FEELINGS_QUESTION,
+			round: 0,
+			screen: 'otherscreen01',
+			at: `${DAY}T09:00:00.000Z`
+		} as PadQuestion;
+		const t = setup({ day: snowDay, pads: { now: null }, arrived: true });
+		await settle();
+		const nowWrites = () =>
+			t.writes
+				.filter((w) => w.column === 'pads' && 'now' in w.partial)
+				.map((w) => (w.partial.now as PadQuestion | null)?.key ?? null);
+		expect(nowWrites()).toEqual([key]);
+		// another presenter puts Feelings back on the pads, then picks the pet: shown here, and
+		// the pads are left alone
+		await t.setDay({ pads: { now: feelings } });
+		await t.setDay({ question: { id: ID.pet, asked: [ID.snow, ID.pet] } });
+		expect(text('[data-question-text]')).toBe('Do you have a pet?');
+		expect(nowWrites()).toEqual([key]);
+		// a pick here takes them
+		await click('[data-change-question-button]');
+		await click('[data-change="find"]');
+		await click(`[data-find-question-id="${ID.turkey}"]`);
+		await settle();
+		expect(nowWrites()).toEqual([key, `qotd:${ID.turkey}`]);
 	});
 
 	it('Change question with answers asks first ("Ann and 1 other…"); Keep it changes nothing', async () => {
