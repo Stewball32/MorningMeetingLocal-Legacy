@@ -299,6 +299,8 @@ It adds the **Question of the Day** (a third slide, after the Calendar: a yes-or
 
 It also teaches the answer check (`pb_hooks/answers.pb.js`) the Question of the Day's answers (Yes or No, for a question that exists), and adds `pb_hooks/questions.pb.js` (a question added in the dashboard is in random picks unless switched off).
 
+**The new code and these two migrations go together.** Change both in the same stop (steps 3 to 6 below, with both servers stopped the whole time), and go back with both (C1, or C2 which puts the old code back too). The new code on a database without the two migrations is safe (see Afterwards); the old code on the migrated database is not (C0 below): never start the old version against a database these migrations have changed.
+
 Use the same `REPO`, `PB_URL` and `BRANCH` as at the top, and a backup folder of its own:
 
 ```bash
@@ -356,7 +358,13 @@ QK=~/mm-backups/qotd; mkdir -p "$QK"
 
 ### Going back, cheapest first
 
-0. **C0, code only, is not enough here:** the old version reads the welcome videos and the welcome song from the fields this update removed, so on the old version nobody's welcome video plays and the guests hear the original song (nothing crashes, and the videos stay in the database). Go back with C2 then C0, or with C1.
+0. **C0, code only: don't.** The old version reads the welcome videos and the welcome song from the fields this update removed. On the migrated database it opens and nothing crashes, but:
+   - nobody's welcome video plays (their picture shows instead), and the guests hear the original song, whatever the Settings page chose;
+   - `/people` says "no video" for everyone, and a link typed into a person's video box is "saved" without a word and kept nowhere;
+   - `/settings` shows the original song in its link box, and a song typed there is dropped the same way (the rest of the page saves; the videos chosen before stay in the database);
+   - there is no Question of the Day: a day the presenter left on it opens on the first slide (Attendance), and the Calendar is the end again.
+
+   Go back with C2 (it then puts the old code back) or with C1.
 1. **C1, restore the backup** (always works; loses whatever was done since the update, attendance and answers too):
    1. Stop both servers (B1).
    2. Move new migration files aside: run `git -C "$REPO" status --short pocketbase/pb_migrations | grep -vxFf "$QK/git-status-before.txt"` and move every file it prints into `$QK`.
