@@ -11,6 +11,7 @@ slide is `#lib/slides/question/README.md`.
 | `pocketbase/pb_migrations/1795344913_questions.js` | migration 9: `questions`, `class_dailies.question`, `qotd:` keys in `answers.question`  |
 | `pocketbase/pb_hooks/answers_check.js`             | the server check: a `qotd:<id>` answer names a question that exists; null, yes or no    |
 | `pocketbase/pb_hooks/questions.pb.js`              | a question created without `random` gets it on                                          |
+| `pocketbase/pb_hooks/videos.pb.js`                 | a video's name is saved without spaces around it (the dashboard, the API)               |
 | `#lib/videos.ts`                                   | the Videos list, pure: what plays, names, search, usage, the "New video" form           |
 | `#lib/pb/videos.ts`                                | PocketBase: list, map, create, update, delete, usage                                    |
 | `#lib/questions.ts`                                | the questions, pure: `pickRandom`, search, media, the day's state, the follow-up's sign |
@@ -25,7 +26,8 @@ is in `#lib/pb/*` and the pure helpers, tested without PocketBase, are beside th
 
 - **`videos`** `{ name, youtube_id, start, end }`: one clip each. `name` is required, at most 100
   characters, unique not counting case (the index `name COLLATE NOCASE`) and never saved with
-  spaces around it (the app trims; `nameKey` compares as the index does, and trims). `youtube_id`
+  spaces around it (the app trims, and `pb_hooks/videos.pb.js` trims a name saved in the
+  dashboard or through the API; `nameKey` compares as the index does, and trims). `youtube_id`
   is what the app saves from a pasted link (`videoFieldsFromForm`); a row the migration moved keeps
   the old value even when it isn't a YouTube id (`isYouTubeVideo` is false: "Not a YouTube
   video", and the slides play nothing for it). `start`/`end` whole seconds, 0 = from the start /
