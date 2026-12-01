@@ -114,6 +114,14 @@ describe('validateQuestionForm', () => {
 		expect(validateQuestionForm(values({ media: 'video' }), none).video).toBe(VIDEO_NEEDED);
 		expect(validateQuestionForm(values({ media: 'video', video: 'v1' }), none)).toEqual({});
 	});
+
+	it('takes Video with a "New video" typed and not saved yet (Save adds it first)', () => {
+		const typed = { hasPicture: false, newVideo: true };
+		expect(validateQuestionForm(values({ media: 'video' }), typed)).toEqual({});
+		// it doesn't stand in for a picture, or for the text
+		expect(validateQuestionForm(values({ media: 'picture' }), typed).image).toBe(PICTURE_NEEDED);
+		expect(validateQuestionForm(values({ media: 'video', text: '' }), typed).text).toBeTruthy();
+	});
 });
 
 describe('questionFieldsFromForm', () => {

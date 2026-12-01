@@ -37,6 +37,13 @@ export function newVideoName(
 	return typed && found === 0 ? suggestedName(typed, videos) : suggestion;
 }
 
+/**
+ * The form's Save with a "New video" typed in the picker and not saved: the form saves it first
+ * and uses it. Said when it couldn't be (the new video's own message says why).
+ */
+export const NEW_VIDEO_NOT_SAVED =
+	"The new video isn't saved yet: see what it says, then save again (or Cancel the new video).";
+
 /** Whether a video has exactly this name (any case, spaces around it don't count). */
 export const hasName = (video: Pick<VideoRecord, 'name'>, name: string) =>
 	nameKey(video.name) === nameKey(name);

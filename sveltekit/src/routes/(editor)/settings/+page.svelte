@@ -44,6 +44,7 @@
 	import SoundRow from '#lib/settings/SoundRow.svelte';
 	import { playFile, soundMap, stopSound } from '#lib/sounds.ts';
 	import { WELCOME_SONG_NAME } from '#lib/videos.ts';
+	import { NEW_VIDEO_NOT_SAVED } from '#lib/videos/editor.ts';
 	import VideoPicker from '#lib/videos/VideoPicker.svelte';
 
 	// --- Loading and live updates ------------------------------------------------------------
@@ -80,6 +81,14 @@
 	}
 
 	const dirty = $derived(!!values && !!saved && !sameForm(values, saved));
+	/** The welcome song's VideoPicker. */
+	let picker: ReturnType<typeof VideoPicker> | undefined = $state();
+	/** Save is adding the picker's typed "New video" first. */
+	let addingVideo = $state(false);
+	/** A "New video" typed in the welcome song's picker and not saved yet (Save adds it first). */
+	const newVideo = $derived(!!picker?.hasUnsavedNew());
+	/** Something here isn't saved: Save and Discard work, and leaving the page asks first. */
+	const unsaved = $derived(dirty || newVideo);
 
 	// The saved record, whenever it changes (loaded, saved here, or changed in another window).
 	$effect(() => {
@@ -263,6 +272,11 @@
 	/** The first error on the page (from the top): its control gets the focus, both in view. */
 	async function focusFirstError() {
 		await tick();
+		// the welcome song comes first: its picker shows its problem
+		if (errors.welcomeVideo && picker) {
+			picker.showProblem();
+			return;
+		}
 		const line = document.querySelector<HTMLElement>('[data-settings] [data-error]');
 		if (!line) return;
 		const control = errorControl(line);
@@ -273,13 +287,26 @@
 
 	async function save(event?: SubmitEvent) {
 		event?.preventDefault();
-		if (!values || !saved || saving) return;
+		if (!values || !saved || saving || addingVideo) return;
 		const problems = validateSettings(values);
 		errors = problems;
 		if (hasErrors(problems)) {
 			tell('Please fix the highlighted settings first.', 'error');
 			focusFirstError();
 			return;
+		}
+		// A new video pasted in the picker and not saved yet: added first, and used as the
+		// welcome song (Save must never quietly drop it).
+		if (picker?.hasUnsavedNew()) {
+			addingVideo = true;
+			message = null;
+			const added = await picker.saveNew();
+			addingVideo = false;
+			if (!added) {
+				tell(NEW_VIDEO_NOT_SAVED, 'error');
+				return;
+			}
+			if (!values || !saved) return;
 		}
 		const all = fieldsFromForm(values);
 		const changes = record ? changedFields(fieldsFromForm(saved), all) : all;
@@ -336,8 +363,9 @@
 	}
 
 	function discard() {
-		if (!saved || !dirty || saving) return;
+		if (!saved || !unsaved || saving || addingVideo) return;
 		if (!confirm('Discard your changes?')) return;
+		picker?.close();
 		values = copyForm(saved);
 		forgetUploads();
 		errors = {};
@@ -347,7 +375,7 @@
 	// Leaving with changes not saved: ask first (the browser asks when the tab is closed or
 	// reloaded).
 	beforeNavigate((navigation) => {
-		if (!dirty) return;
+		if (!unsaved) return;
 		if (navigation.type === 'leave') {
 			navigation.cancel();
 			return;
@@ -450,6 +478,7 @@
 						</p>
 					</div>
 					<VideoPicker
+						bind:this={picker}
 						value={values.welcomeVideo}
 						onChange={setWelcomeVideo}
 						label="Welcome song"
@@ -561,8 +590,10 @@
 				>
 					{#if message}
 						{message.text}
-					{:else if saving}
+					{:else if saving || addingVideo}
 						Saving…
+					{:else if newVideo}
+						The new video isn't saved yet: Save adds it and makes it the welcome song.
 					{:else if dirty}
 						You have changes that aren't saved yet.
 					{:else}
@@ -572,7 +603,7 @@
 				<button
 					type="button"
 					class="btn preset-tonal px-4 py-2"
-					disabled={!dirty || saving}
+					disabled={!unsaved || saving || addingVideo}
 					data-discard
 					onclick={discard}
 				>
@@ -582,11 +613,11 @@
 				<button
 					type="submit"
 					class="btn preset-filled-primary-500 px-5 py-2"
-					disabled={saving || (!dirty && !!record)}
+					disabled={saving || addingVideo || (!unsaved && !!record)}
 					data-save
 				>
 					<Save class="size-5" aria-hidden="true" />
-					{saving ? 'Saving…' : 'Save'}
+					{saving || addingVideo ? 'Saving…' : 'Save'}
 				</button>
 			</div>
 		</form>

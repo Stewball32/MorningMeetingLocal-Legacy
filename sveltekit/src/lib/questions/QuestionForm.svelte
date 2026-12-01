@@ -32,6 +32,7 @@
 	import type { IconRecord, QuestionRecord, VideoRecord } from '#lib/pb/types.ts';
 	import { MAX_QUESTION_TEXT, type QuestionMedia } from '#lib/questions.ts';
 	import { questionVideoName } from '#lib/videos.ts';
+	import { NEW_VIDEO_NOT_SAVED } from '#lib/videos/editor.ts';
 	import VideoPicker from '#lib/videos/VideoPicker.svelte';
 	import {
 		emptyQuestionForm,
@@ -157,8 +158,10 @@
 		document.querySelector<HTMLElement>('[data-question-form] [data-from-icons]')?.focus();
 	}
 
-	// The video.
+	// The video. A "New video" typed in the picker and not saved is saved first by Save.
 	let videoPicker: ReturnType<typeof VideoPicker> | undefined = $state();
+	/** Save is saving the picker's typed "New video" first. */
+	let addingVideo = $state(false);
 
 	// --- Save --------------------------------------------------------------------------------
 
@@ -172,22 +175,34 @@
 		const field =
 			form?.querySelector<HTMLElement>('[aria-invalid="true"]') ??
 			(errors.media ? form?.querySelector<HTMLElement>('[data-media] input') : null) ??
-			(errors.image ? form?.querySelector<HTMLElement>('[data-picture] button') : null) ??
-			(errors.video
-				? form?.querySelector<HTMLElement>('[data-video-choose], [data-video-change]')
-				: null);
-		field?.focus();
+			(errors.image ? form?.querySelector<HTMLElement>('[data-picture] button') : null);
+		if (field) field.focus();
+		// (the video's error in view, and the focus where to fix it: an open lookup or "New video")
+		else if (errors.video) videoPicker?.showProblem();
 	}
 
 	async function save(event: SubmitEvent) {
 		event.preventDefault();
-		if (saving || preparingPicture || copying) return;
-		const problems = validateQuestionForm(values, { hasPicture });
+		if (saving || preparingPicture || copying || addingVideo) return;
+		const newVideo = values.media === 'video' && !!videoPicker?.hasUnsavedNew();
+		const problems = validateQuestionForm(values, { hasPicture, newVideo });
 		errors = problems;
 		if (hasErrors(problems)) {
 			message = 'Please fix the highlighted parts.';
 			focusFirstError();
 			return;
+		}
+		// A new video pasted in the picker and not saved yet: saved first, and used (Save must
+		// never quietly drop it).
+		if (newVideo && videoPicker) {
+			addingVideo = true;
+			message = '';
+			const added = await videoPicker.saveNew();
+			addingVideo = false;
+			if (!added) {
+				message = NEW_VIDEO_NOT_SAVED;
+				return;
+			}
 		}
 		const fields = questionFieldsFromForm(values);
 		const image = pictureToSend(values.media, picture, !!original?.image);
@@ -223,7 +238,7 @@
 	 * closes first; it asks before changes are thrown away.
 	 */
 	export function canClose(): boolean {
-		if (saving) return false;
+		if (saving || addingVideo) return false;
 		if (iconsOpen) {
 			iconsOpen = false;
 			return false;
@@ -442,16 +457,21 @@
 		{/if}
 		<div class="flex flex-wrap justify-end gap-3">
 			<!-- Not while saving: the dialog would close with the save still on its way. -->
-			<button type="button" class="btn preset-tonal px-5 py-2" disabled={saving} onclick={onCancel}>
+			<button
+				type="button"
+				class="btn preset-tonal px-5 py-2"
+				disabled={saving || addingVideo}
+				onclick={onCancel}
+			>
 				Cancel
 			</button>
 			<button
 				type="submit"
 				class="btn preset-filled-primary-500 px-5 py-2"
-				disabled={saving || preparingPicture || !!copying}
+				disabled={saving || preparingPicture || !!copying || addingVideo}
 				data-question-save
 			>
-				{#if sending}
+				{#if sending || addingVideo}
 					Saving…
 				{:else}
 					{original ? 'Save changes' : 'Add question'}

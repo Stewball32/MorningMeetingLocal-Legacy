@@ -44,7 +44,10 @@ const settle = async () => {
 	await tick();
 };
 
-function setup(value: string, options: { suggest?: string; removeLabel?: string } = {}) {
+function setup(
+	value: string,
+	options: { suggest?: string; removeLabel?: string; error?: string } = {}
+) {
 	const changes: string[] = [];
 	const view = render(VideoPicker, {
 		value,
@@ -55,7 +58,8 @@ function setup(value: string, options: { suggest?: string; removeLabel?: string 
 		label: 'Welcome video',
 		noneText: 'No welcome video: their picture shows instead.',
 		removeLabel: options.removeLabel,
-		suggestName: () => options.suggest ?? "Bluey's video"
+		suggestName: () => options.suggest ?? "Bluey's video",
+		error: options.error
 	});
 	const q = <T extends Element = HTMLElement>(selector: string) =>
 		document.querySelector<T & HTMLElement>(selector);
@@ -65,7 +69,16 @@ function setup(value: string, options: { suggest?: string; removeLabel?: string 
 		await fireEvent.click(element);
 		await settle();
 	};
-	return { view, changes, q, click };
+	/** The picker's exports, as the form it sits in calls them. */
+	const picker = () =>
+		view.component as unknown as {
+			canClose: () => boolean;
+			hasUnsavedNew: () => boolean;
+			saveNew: () => Promise<boolean>;
+			close: () => void;
+			showProblem: () => Promise<void>;
+		};
+	return { view, changes, q, click, picker };
 }
 
 beforeEach(() => {
@@ -293,5 +306,138 @@ describe('VideoPicker: New video', () => {
 		await settle();
 		expect(q('[data-video-form]')).toBeNull();
 		confirm.mockRestore();
+	});
+});
+
+describe("VideoPicker: the form's own Save with a New video typed", () => {
+	const typeLink = async (value: string) => {
+		await fireEvent.input(document.querySelector('[data-video-form] [data-field="video"]')!, {
+			target: { value }
+		});
+		await settle();
+	};
+
+	it('has nothing unsaved until something is typed in New video', async () => {
+		const { click, picker } = setup('');
+		await settle();
+		expect(picker().hasUnsavedNew()).toBe(false);
+		await click('[data-video-choose]');
+		expect(picker().hasUnsavedNew()).toBe(false);
+		await click('[data-video-new]');
+		// the suggested name alone isn't something typed
+		expect(picker().hasUnsavedNew()).toBe(false);
+		expect(await picker().saveNew()).toBe(true);
+		expect(pb.createVideo).not.toHaveBeenCalled();
+		await typeLink('https://youtu.be/dQw4w9WgXcQ');
+		expect(picker().hasUnsavedNew()).toBe(true);
+	});
+
+	it('saveNew() saves the typed video and picks it, as "Save and use it" does', async () => {
+		const made = video('vid000000000009', "Bluey's video 2", 'LLYKlQ2nwqQ');
+		pb.createVideo.mockResolvedValue(made);
+		const { click, picker, changes, q } = setup(bluey.id);
+		await settle();
+		await click('[data-video-change]');
+		await click('[data-video-new]');
+		await typeLink('https://www.youtube.com/watch?v=LLYKlQ2nwqQ');
+		expect(await picker().saveNew()).toBe(true);
+		await settle();
+		expect(pb.createVideo).toHaveBeenCalledTimes(1);
+		expect(pb.createVideo).toHaveBeenCalledWith({
+			name: "Bluey's video 2",
+			youtube_id: 'LLYKlQ2nwqQ',
+			start: 0,
+			end: 0
+		});
+		expect(changes).toEqual([made.id]);
+		expect(q('[data-video-form]')).toBeNull();
+		expect(picker().hasUnsavedNew()).toBe(false);
+	});
+
+	it('saveNew() while its own Save is on its way waits for it (one video, not two)', async () => {
+		const made = video('vid000000000009', "Bluey's video 2", 'LLYKlQ2nwqQ');
+		let resolve: (video: VideoRecord) => void = () => {};
+		pb.createVideo.mockReturnValue(new Promise<VideoRecord>((done) => (resolve = done)));
+		const { click, picker, changes } = setup('');
+		await settle();
+		await click('[data-video-choose]');
+		await click('[data-video-new]');
+		await typeLink('LLYKlQ2nwqQ');
+		await click('[data-video-save]');
+		const second = picker().saveNew();
+		resolve(made);
+		expect(await second).toBe(true);
+		await settle();
+		expect(pb.createVideo).toHaveBeenCalledTimes(1);
+		expect(changes).toEqual([made.id]);
+	});
+
+	it("saveNew() says false and leaves it open, the focus on what to fix, when it can't be saved", async () => {
+		const { click, picker, q, changes } = setup('');
+		await settle();
+		await click('[data-video-choose]');
+		await click('[data-video-new]');
+		await typeLink('not a link');
+		expect(await picker().saveNew()).toBe(false);
+		await settle();
+		expect(pb.createVideo).not.toHaveBeenCalled();
+		expect(changes).toEqual([]);
+		const form = q('[data-video-form]')!;
+		expect(form.textContent).toContain("That doesn't look like a YouTube link or video ID.");
+		expect(document.activeElement).toBe(form.querySelector('[data-field="video"]'));
+		expect(picker().hasUnsavedNew()).toBe(true);
+	});
+
+	it('saveNew() puts the focus on its Save when PocketBase refused it (its message is by it)', async () => {
+		pb.createVideo.mockRejectedValue(new Error('Network down'));
+		const { click, picker, q } = setup('');
+		await settle();
+		await click('[data-video-choose]');
+		await click('[data-video-new]');
+		await typeLink('LLYKlQ2nwqQ');
+		expect(await picker().saveNew()).toBe(false);
+		await settle();
+		const form = q('[data-video-form]')!;
+		expect(form.querySelector('[role="alert"]')?.textContent).toContain("Couldn't add");
+		expect(document.activeElement).toBe(form.querySelector('[data-video-save]'));
+	});
+
+	it('close() closes New video without asking (the form asked already)', async () => {
+		const confirm = vi.spyOn(window, 'confirm').mockReturnValue(false);
+		const { click, picker, q } = setup('');
+		await settle();
+		await click('[data-video-choose]');
+		await click('[data-video-new]');
+		await typeLink('LLYKlQ2nwqQ');
+		picker().close();
+		await settle();
+		expect(q('[data-video-form]')).toBeNull();
+		expect(q('[data-video-lookup]')).toBeNull();
+		expect(confirm).not.toHaveBeenCalled();
+		expect(picker().hasUnsavedNew()).toBe(false);
+		confirm.mockRestore();
+	});
+});
+
+describe("VideoPicker: the form's errors", () => {
+	it('showProblem() focuses where to fix it: New video, the lookup, or Choose', async () => {
+		const { click, picker, q, view } = setup('', { error: 'Choose a video.' });
+		await settle();
+		const scrolled = vi.spyOn(Element.prototype, 'scrollIntoView');
+		await picker().showProblem();
+		expect(document.activeElement).toBe(q('[data-video-choose]'));
+		expect(scrolled.mock.contexts).toContain(q('[data-error]'));
+
+		await click('[data-video-choose]');
+		q<HTMLElement>('[data-video-close]')!.focus();
+		await picker().showProblem();
+		expect(document.activeElement).toBe(q('[data-video-search]'));
+
+		await click('[data-video-new]');
+		q<HTMLElement>('[data-video-cancel]')!.focus();
+		await picker().showProblem();
+		expect(document.activeElement).toBe(q('[data-video-form] [data-field="video"]'));
+		scrolled.mockRestore();
+		view.unmount();
 	});
 });

@@ -10,6 +10,12 @@
 	Give the form's canClose() a say first (`picker.canClose()`): Escape then closes the lookup or
 	the "New video" form, not the dialog. Outside a dialog, Escape closes them by itself.
 
+	The form's own Save must not lose a "New video" that was typed and not saved: before saving,
+	`if (picker.hasUnsavedNew() && !(await picker.saveNew()))` stop (with NEW_VIDEO_NOT_SAVED).
+	saveNew() saves it and picks it (onChange) as "Save and use it" does, or leaves it open with
+	its problem in view. `showProblem()` brings the picker's error into view and focuses where to
+	fix it; `close()` closes the lookup or "New video" without asking (the form's Discard asked).
+
 	```svelte
 	<VideoPicker bind:this={picker} value={values.video} onChange={(id) => (values.video = id)}
 		label="Welcome video" noneText="No welcome video: their picture shows."
@@ -87,6 +93,8 @@
 	const items = $derived(sortVideos(list.items));
 	const chosen = $derived(value ? items.find((video) => video.id === value) : undefined);
 	const chosenClip = $derived(clipOf(chosen));
+	/** What the Choose / Change buttons are described by: the problem with the value. */
+	const problemId = $derived(error ? 'error' : '');
 
 	// --- The lookup and "New video" ----------------------------------------------------------
 
@@ -167,6 +175,54 @@
 		return false;
 	}
 
+	/** Whether "New video" is open with something typed in it: the form's Save must not lose it. */
+	export function hasUnsavedNew(): boolean {
+		return panel === 'new' && !!form?.changed();
+	}
+
+	/**
+	 * For the form's Save: saves the "New video" typed here and picks it (onChange), as its "Save
+	 * and use it" does. True when it is saved (or there is none); false when it couldn't be: it
+	 * stays open with its message, and the focus goes to what to fix (else to its Save button).
+	 */
+	export async function saveNew(): Promise<boolean> {
+		if (!form || !hasUnsavedNew()) return true;
+		const saved = await form.submit();
+		if (!saved) {
+			await tick();
+			const inline = root?.querySelector<HTMLElement>('[data-video-form]');
+			(
+				inline?.querySelector<HTMLElement>('[aria-invalid="true"]') ??
+				inline?.querySelector<HTMLElement>('[data-video-save]')
+			)?.focus();
+		}
+		return saved;
+	}
+
+	/** Closes the lookup or "New video" without asking (e.g. the form's Discard, which asked). */
+	export function close() {
+		panel = 'closed';
+	}
+
+	/**
+	 * For the form's checks: the picker's error in view, and the focus where
+	 * to fix it (the open "New video" or lookup, else Choose / Change).
+	 */
+	export async function showProblem() {
+		await tick();
+		if (!root) return;
+		const inline = root.querySelector<HTMLElement>('[data-video-form]');
+		const target =
+			panel === 'new'
+				? (inline?.querySelector<HTMLElement>('[aria-invalid="true"]') ??
+					inline?.querySelector<HTMLElement>('[data-initial-focus]'))
+				: panel === 'lookup'
+					? root.querySelector<HTMLElement>('[data-video-search]')
+					: root.querySelector<HTMLElement>('[data-video-choose], [data-video-change]');
+		target?.focus();
+		if (problemId) document.getElementById(id(problemId))?.scrollIntoView({ block: 'nearest' });
+	}
+
 	/** Outside a dialog: Escape closes what is open (in a dialog, canClose did, and said so). */
 	const escapeCloses: Attachment<HTMLElement> = (element) => {
 		const onKeydown = (event: KeyboardEvent) => {
@@ -203,7 +259,7 @@
 				type="button"
 				class="btn preset-tonal-primary px-4 py-2"
 				disabled={disabled || panel !== 'closed'}
-				aria-describedby={error ? id('error') : undefined}
+				aria-describedby={problemId ? id(problemId) : undefined}
 				onclick={openLookup}
 				data-video-choose
 			>
@@ -247,7 +303,7 @@
 					type="button"
 					class="btn preset-tonal-primary px-3 py-2"
 					disabled={disabled || panel !== 'closed'}
-					aria-describedby={error ? id('error') : undefined}
+					aria-describedby={problemId ? id(problemId) : undefined}
 					onclick={openLookup}
 					data-video-change
 				>
@@ -281,7 +337,9 @@
 	{/if}
 
 	{#if error}
-		<p id={id('error')} class="text-error-700-300 text-sm font-semibold" data-error>{error}</p>
+		<p id={id('error')} class="text-error-700-300 text-sm font-semibold" data-error>
+			{error}
+		</p>
 	{/if}
 
 	{#if panel === 'lookup'}

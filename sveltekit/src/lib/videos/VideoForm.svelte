@@ -185,15 +185,23 @@
 
 	const takenMessage = (name: string) => `There is already a video called “${name}”.`;
 
-	async function save(event?: Event) {
+	/** The save on its way (a second Save while it is waits for it, rather than saving again). */
+	let pending: Promise<boolean> = Promise.resolve(false);
+
+	/** Saves the video; true once it is saved (onSaved has had it), false when it couldn't be. */
+	function save(event?: Event): Promise<boolean> {
 		event?.preventDefault();
-		if (saving) return;
+		if (!saving) pending = trySave();
+		return pending;
+	}
+
+	async function trySave(): Promise<boolean> {
 		const problems = validateVideoForm(values, videos, original);
 		errors = problems;
 		if (hasErrors(problems)) {
 			message = 'Please fix the highlighted boxes.';
 			focusFirstError();
-			return;
+			return false;
 		}
 		const fields = videoFieldsFromForm(values);
 		const changes = original ? changedFields(videoFieldsFromForm(initial), fields) : fields;
@@ -201,7 +209,7 @@
 		message = '';
 		if (original && Object.keys(changes).length === 0) {
 			onSaved(original, 'unchanged');
-			return;
+			return true;
 		}
 		const doing = original ? `save ${original.name}` : `add ${fields.name}`;
 		sending = true;
@@ -209,6 +217,7 @@
 			const saved = original ? await updateVideo(original.id, changes) : await createVideo(fields);
 			sending = false;
 			onSaved(saved, original ? 'saved' : 'created');
+			return true;
 		} catch (error) {
 			sending = false;
 			saving = false;
@@ -218,7 +227,7 @@
 				errors = { ...errors, name: takenMessage(other?.name ?? fields.name) };
 				message = `Couldn't ${doing}. Please fix the highlighted boxes.`;
 				focusFirstError();
-				return;
+				return false;
 			}
 			const problem = describeError(error, doing, {
 				noun: 'video',
@@ -227,7 +236,16 @@
 			errors = problem.fields;
 			message = problem.message;
 			if (hasErrors(problem.fields)) focusFirstError();
+			return false;
 		}
+	}
+
+	/**
+	 * Saves it as its own Save button does (the VideoPicker's host form saves a typed "New video"
+	 * this way): true once it is saved, false when it couldn't be (the form says why).
+	 */
+	export function submit(): Promise<boolean> {
+		return save();
 	}
 
 	/** Whether anything was typed (Cancel and Escape then ask first). */

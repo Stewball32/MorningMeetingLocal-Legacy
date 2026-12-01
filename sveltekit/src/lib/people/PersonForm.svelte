@@ -10,6 +10,7 @@
 	import type { FileChange } from '#lib/pb/requests.ts';
 	import { MONTH_NAMES } from '#lib/birthdays.ts';
 	import { clipName } from '#lib/videos.ts';
+	import { NEW_VIDEO_NOT_SAVED } from '#lib/videos/editor.ts';
 	import VideoPicker from '#lib/videos/VideoPicker.svelte';
 	import {
 		birthdayDayChoices,
@@ -71,8 +72,10 @@
 	// --- Welcome video -----------------------------------------------------------------------
 
 	// values.video: a video of the Videos list (its id), chosen with the VideoPicker; sent only
-	// when it changes.
+	// when it changes. A "New video" typed in the picker and not saved is saved first by Save.
 	let picker: ReturnType<typeof VideoPicker> | undefined = $state();
+	/** Save is saving the picker's typed "New video" first. */
+	let addingVideo = $state(false);
 
 	function setVideo(video: string) {
 		values.video = video;
@@ -141,18 +144,32 @@
 
 	async function focusFirstError() {
 		await tick();
-		document.querySelector<HTMLElement>(`[data-person-form] [aria-invalid="true"]`)?.focus();
+		const field = document.querySelector<HTMLElement>(`[data-person-form] [aria-invalid="true"]`);
+		if (field) field.focus();
+		else if (errors.video) picker?.showProblem();
 	}
 
 	async function save(event: SubmitEvent) {
 		event.preventDefault();
-		if (saving || preparingPicture) return;
+		if (saving || preparingPicture || addingVideo) return;
 		const problems = validateForm(values);
 		errors = { ...problems, avatar: errors.avatar };
 		if (Object.values(problems).some(Boolean)) {
 			message = 'Please fix the highlighted fields.';
 			focusFirstError();
 			return;
+		}
+		// A new video pasted in the picker and not saved yet: saved first, and used (Save must
+		// never quietly drop it).
+		if (picker?.hasUnsavedNew()) {
+			addingVideo = true;
+			message = '';
+			const added = await picker.saveNew();
+			addingVideo = false;
+			if (!added) {
+				message = NEW_VIDEO_NOT_SAVED;
+				return;
+			}
 		}
 
 		const fields = fieldsFromForm(values);
@@ -193,7 +210,7 @@
 	 * open video lookup (or "New video") is closed first.
 	 */
 	export function canClose(): boolean {
-		if (saving) return false;
+		if (saving || addingVideo) return false;
 		if (picker && !picker.canClose()) return false;
 		if (picture === undefined && !preparingPicture && sameForm(values, initial)) return true;
 		return confirm('Discard your changes?');
@@ -456,15 +473,20 @@
 		{/if}
 		<div class="flex flex-wrap justify-end gap-3">
 			<!-- Not while saving: the dialog would close with the save still on its way. -->
-			<button type="button" class="btn preset-tonal px-5 py-2" disabled={saving} onclick={onCancel}>
+			<button
+				type="button"
+				class="btn preset-tonal px-5 py-2"
+				disabled={saving || addingVideo}
+				onclick={onCancel}
+			>
 				Cancel
 			</button>
 			<button
 				type="submit"
 				class="btn preset-filled-primary-500 px-5 py-2"
-				disabled={saving || preparingPicture}
+				disabled={saving || preparingPicture || addingVideo}
 			>
-				{#if sending}
+				{#if sending || addingVideo}
 					Saving…
 				{:else}
 					{original ? 'Save changes' : 'Add person'}

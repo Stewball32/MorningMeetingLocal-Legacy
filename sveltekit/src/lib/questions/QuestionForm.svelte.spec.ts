@@ -7,6 +7,7 @@ import { fireEvent, render } from '@testing-library/svelte';
 import { tick } from 'svelte';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import type { IconRecord, QuestionRecord, VideoRecord } from '#lib/pb/types.ts';
+import { NEW_VIDEO_NOT_SAVED } from '#lib/videos/editor.ts';
 
 vi.mock('$app/env/public', () => ({ PUBLIC_POCKETBASE_URL: 'http://pocketbase.invalid' }));
 vi.mock('#lib/pb/live.ts', () => ({ watchCollection: vi.fn(async () => async () => {}) }));
@@ -313,5 +314,96 @@ describe('QuestionForm: editing', () => {
 		expect(confirm).toHaveBeenCalledWith('Discard your changes?');
 		expect(document.querySelector('[data-question-form]')).not.toBeNull();
 		confirm.mockRestore();
+	});
+});
+
+describe('QuestionForm: Save with a "New video" typed and not saved', () => {
+	const made = {
+		...song,
+		id: 'vid000000000009',
+		name: 'Have you seen this video?',
+		youtube_id: 'fn2AL39CdrE',
+		start: 0,
+		end: 0
+	} as VideoRecord;
+	const clickIn = async (selector: string) => {
+		await fireEvent.click(document.querySelector<HTMLElement>(selector)!);
+		await settle();
+	};
+	const typeLink = async (value: string) => {
+		await fireEvent.input(document.querySelector('[data-video-form] [data-field="video"]')!, {
+			target: { value }
+		});
+		await settle();
+	};
+	beforeEach(() => {
+		pb.createVideo.mockReset();
+		pb.createVideo.mockResolvedValue(made);
+	});
+
+	it('Add question saves the new video first, then the question with it', async () => {
+		const { typeText, choose, submit, saved } = await setup(null);
+		await typeText('Have you seen this video?');
+		await choose('video');
+		await clickIn('[data-video-choose]');
+		await clickIn('[data-video-new]');
+		await typeLink('https://youtu.be/fn2AL39CdrE');
+		await submit();
+		expect(pb.createVideo).toHaveBeenCalledTimes(1);
+		expect(pb.createVideo).toHaveBeenCalledWith({
+			name: 'Have you seen this video?',
+			youtube_id: 'fn2AL39CdrE',
+			start: 0,
+			end: 0
+		});
+		expect(pb.createQuestion).toHaveBeenCalledWith(
+			{ text: 'Have you seen this video?', random: true, media: 'video', video: made.id },
+			undefined
+		);
+		expect(saved[0][1]).toBe('created');
+	});
+
+	it('an edit with another video typed uses the new one', async () => {
+		const dance = { ...snow, media: 'video', image: '', video: song.id } as QuestionRecord;
+		const { submit } = await setup(dance);
+		await clickIn('[data-video-change]');
+		await clickIn('[data-video-new]');
+		await typeLink('fn2AL39CdrE');
+		await submit();
+		expect(pb.updateQuestion).toHaveBeenCalledWith(dance.id, { video: made.id }, undefined);
+	});
+
+	it("a new video that can't be saved stops the save, says so, and the focus goes to it", async () => {
+		const { typeText, choose, submit, text, q } = await setup(null);
+		await typeText('Have you seen this video?');
+		await choose('video');
+		await clickIn('[data-video-choose]');
+		await clickIn('[data-video-new]');
+		await typeLink('not a link');
+		await submit();
+		expect(pb.createVideo).not.toHaveBeenCalled();
+		expect(pb.createQuestion).not.toHaveBeenCalled();
+		expect(q('footer [role="alert"]')?.textContent?.trim()).toBe(NEW_VIDEO_NOT_SAVED);
+		expect(q('[data-video-form] [role="alert"]')?.textContent).toBe(
+			'Please fix the highlighted boxes.'
+		);
+		expect(text()).toContain("That doesn't look like a YouTube link or video ID.");
+		expect(document.activeElement).toBe(q('[data-video-form] [data-field="video"]'));
+		expect(q('[data-question-save]')?.hasAttribute('disabled')).toBe(false);
+	});
+
+	it('with nothing typed in New video, "Choose a video" is asked for, and the focus goes there', async () => {
+		const { typeText, choose, submit, text, q } = await setup(null);
+		await typeText('Have you seen this video?');
+		await choose('video');
+		await clickIn('[data-video-choose]');
+		await submit();
+		expect(text()).toContain('Choose a video, or choose Neither');
+		// Choose / Change are off while the lookup is open: the search gets the focus
+		expect(document.activeElement).toBe(q('[data-video-search]'));
+		await clickIn('[data-video-new]');
+		await submit();
+		expect(document.activeElement).toBe(q('[data-video-form] [data-field="video"]'));
+		expect(pb.createQuestion).not.toHaveBeenCalled();
 	});
 });

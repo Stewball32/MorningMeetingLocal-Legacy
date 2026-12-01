@@ -59,17 +59,20 @@ export const PICTURE_NEEDED =
 	'Upload a picture or choose one from Icons, or choose Neither (no picture).';
 export const VIDEO_NEEDED = 'Choose a video, or choose Neither (no video).';
 
-/** Checks the form. `hasPicture`: a picture is chosen or saved (and not removed). */
+/**
+ * Checks the form. `hasPicture`: a picture is chosen or saved (and not removed). `newVideo`: a
+ * "New video" is typed in the VideoPicker, not saved yet (Save saves it first and uses it).
+ */
 export function validateQuestionForm(
 	values: QuestionFormValues,
-	{ hasPicture }: { hasPicture: boolean }
+	{ hasPicture, newVideo = false }: { hasPicture: boolean; newVideo?: boolean }
 ): QuestionFormErrors {
 	const errors: QuestionFormErrors = {};
 	const text = questionTextProblem(cleanQuestionText(values.text));
 	if (text) errors.text = text;
 	if (values.media === '') errors.media = CHOOSE_MEDIA;
 	else if (values.media === 'picture' && !hasPicture) errors.image = PICTURE_NEEDED;
-	else if (values.media === 'video' && !values.video) errors.video = VIDEO_NEEDED;
+	else if (values.media === 'video' && !values.video && !newVideo) errors.video = VIDEO_NEEDED;
 	return errors;
 }
 
