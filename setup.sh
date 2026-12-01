@@ -91,24 +91,31 @@ if [[ "$COPY" =~ ^[Yy]$ ]]; then
 	fi
 fi
 
-# Ask to install npm packages
-read -p $'\nDo you want to run \e[1mnpm install\e[0m in \e[1m$SVELTEKIT_DIR\e[0m? [y/N]: ' INSTALL_NPM
-if [[ "$INSTALL_NPM" =~ ^[Yy]$ ]]; then
-	if [[ -f "$SVELTEKIT_DIR/package.json" ]]; then
-		log "Installing npm packages in $SVELTEKIT_DIR (output suppressed)..."
-		INSTALL_OUTPUT=$(cd "$SVELTEKIT_DIR" && npm install --loglevel=error 2>&1)
-		AUDIT_OUTPUT=$(cd "$SVELTEKIT_DIR" && npm audit --loglevel=error || true)
-		success "npm packages installed."
-
-		if echo "$AUDIT_OUTPUT" | grep -q "vulnerabilit"; then
-			warn "npm reported vulnerabilities:"
-			echo "$AUDIT_OUTPUT" | grep -E "(vulnerabilit|Run .*npm audit)"
-		fi
+# Ask to install the packages (pnpm, with the committed pnpm-lock.yaml: the tested versions)
+read -p $'\nDo you want to run \e[1mpnpm install\e[0m in \e[1m$SVELTEKIT_DIR\e[0m? [y/N]: ' INSTALL_PNPM
+if [[ "$INSTALL_PNPM" =~ ^[Yy]$ ]]; then
+	if ! command -v pnpm >/dev/null 2>&1; then
+		error "pnpm isn't installed. Install it (CachyOS/Arch: sudo pacman -S pnpm; elsewhere: corepack enable pnpm), then run this script again."
+		exit 1
+	elif [[ ! -f "$SVELTEKIT_DIR/package.json" ]]; then
+		warn "$SVELTEKIT_DIR/package.json not found. Skipping pnpm install."
 	else
-		warn "$SVELTEKIT_DIR/package.json not found. Skipping npm install."
+		if [[ ! -f "$SVELTEKIT_DIR/pnpm-lock.yaml" ]]; then
+			log "No pnpm-lock.yaml: making one from package-lock.json (pnpm import), so the versions match..."
+			(cd "$SVELTEKIT_DIR" && pnpm import)
+		fi
+		log "Installing packages with pnpm in $SVELTEKIT_DIR..."
+		(cd "$SVELTEKIT_DIR" && pnpm install --frozen-lockfile)
+		success "Packages installed."
+
+		AUDIT_OUTPUT=$(cd "$SVELTEKIT_DIR" && pnpm audit 2>&1 || true)
+		if echo "$AUDIT_OUTPUT" | grep -qi "vulnerabilit"; then
+			warn "pnpm reported vulnerabilities (details: cd $SVELTEKIT_DIR && pnpm audit):"
+			echo "$AUDIT_OUTPUT" | grep -i "vulnerabilit"
+		fi
 	fi
 else
-	warn "Skipped npm install."
+	warn "Skipped pnpm install."
 fi
 
 success "Dev setup complete."

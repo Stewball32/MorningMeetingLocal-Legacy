@@ -7,7 +7,7 @@
 - **Frontend:** [SvelteKit 3](https://svelte.dev/docs/kit) (Svelte 5) + [Skeleton UI v5](https://www.skeleton.dev/) + Tailwind CSS 4
 - **Backend:** [PocketBase](https://pocketbase.io/)
 - **Local Dev:** Runs on Raspberry Pi or other local hardware
-- **Node:** 22.22.2+ (22.x) or 24.15.0+ to install and build (`.npmrc` has engine-strict); the built app (`node build`) runs on 22.17+
+- **Node:** 22.22.2+ (22.x), 24.15.0+ or 26+ to install and build (`.npmrc` has engine-strict); the built app (`node build`) runs on 22.17+
 
 ## 📦 Project Structure
 
@@ -19,8 +19,8 @@
 ### 1. Clone the Repo
 
 ```bash
-git clone https://github.com/Stewball32/MorningMeetingLocal.git
-cd MorningMeetingLocal
+git clone https://github.com/Stewball32/MorningMeetingLocal-Legacy.git
+cd MorningMeetingLocal-Legacy
 ```
 
 ### 2. Run Setup Script
@@ -33,9 +33,11 @@ This script will:
 - Download the correct PocketBase binary based on your OS/architecture
 - Optionally restore sample data to `pb_data/`
 - Create `.env` file in `sveltekit/` if it doesn't exist
-- Run `npm install` in `sveltekit/`
+- Run `pnpm install --frozen-lockfile` in `sveltekit/` (the committed `pnpm-lock.yaml` has the tested versions)
 
 Config options can be modified in `setup.env` before running the script.
+
+Packages are installed with **pnpm** (`sudo pacman -S pnpm` on CachyOS/Arch, or `corepack enable pnpm`). `package-lock.json` stays for the classroom Pi, whose update steps in `DEPLOY.md` use `npm ci`; after changing packages with npm, run `pnpm import` to bring `pnpm-lock.yaml` in step. For the classroom server on CachyOS (`meet.local`), see `CLASSROOM-SERVER.md`.
 
 ### 3. Dev Scripts
 
@@ -43,18 +45,18 @@ After setup:
 - Start the frontend in dev mode:
   ```bash
   cd sveltekit
-  npm run dev
+  pnpm dev
   ```
 
 - Start the frontend in production preview mode:
   ```bash
-  npm run build
-  npm run preview
+  pnpm build
+  pnpm preview
   ```
 	- Test/Run on network by adding `host` at the end:
 	  ```bash
-	  npm run devhost
-	  npm run previewhost
+	  pnpm devhost
+	  pnpm previewhost
 	  ```
 
 - Start PocketBase manually:

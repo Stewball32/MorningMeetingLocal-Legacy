@@ -39,7 +39,7 @@ echo 'PUBLIC_POCKETBASE_URL=http://meet.local:8090' > sveltekit/.env
 **`setup.sh`:**
 - it downloads PocketBase **0.26.6** into `pocketbase/`. Keep that exact version: the migrations and hooks are written for it.
 - Answer **N** to the sample data, unless you want the made-up class.
-- Answer **N** to npm install (pnpm comes next).
+- Answer **Y** to pnpm install. It installs exactly the tested versions (`pnpm-lock.yaml`).
 
 **The `.env` line** is baked into the app when it's built. If you ever change the name or port, run `pnpm build` again.
 
@@ -64,12 +64,10 @@ cd ~/MorningMeeting/pocketbase
 
 ```
 cd ~/MorningMeeting/sveltekit
-pnpm import
-pnpm install --frozen-lockfile
 pnpm build
 ```
 
-`pnpm import` installs exactly the versions that were tested (from `package-lock.json`).
+If you answered N to pnpm install in `setup.sh`, run `pnpm install --frozen-lockfile` first.
 
 ## 5. `meet.local` (mDNS)
 
