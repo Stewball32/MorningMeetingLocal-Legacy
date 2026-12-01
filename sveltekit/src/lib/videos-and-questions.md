@@ -70,8 +70,7 @@ is in `#lib/pb/*` and the pure helpers, tested without PocketBase, are beside th
 
 The link box's "times from a pasted link" logic is in `#lib/settings/settings.ts` (`withVideoText`,
 `withTypedTime`, `timesState`, `TimesNote`): `VideoFormValues` has the same `video`/`start`/`end`, so
-those work on it. `#lib/settings/WelcomeSong.svelte` (no longer used by the Settings page) is the
-link box, times and preview player the Settings page had: reuse or delete it.
+those work on it (`#lib/videos/VideoForm.svelte`, the "New video" and Edit video form, uses them).
 
 ## `#lib/pb/videos.ts`
 

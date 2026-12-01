@@ -1,7 +1,9 @@
 <script lang="ts">
 	import { resolve } from '$app/paths';
 	import CalendarDays from '@lucide/svelte/icons/calendar-days';
+	import Clapperboard from '@lucide/svelte/icons/clapperboard';
 	import Images from '@lucide/svelte/icons/images';
+	import MessageCircleQuestion from '@lucide/svelte/icons/message-circle-question-mark';
 	import Presentation from '@lucide/svelte/icons/presentation';
 	import RefreshCw from '@lucide/svelte/icons/refresh-cw';
 	import SettingsIcon from '@lucide/svelte/icons/settings';
@@ -16,17 +18,20 @@
 		iconsSummary,
 		monthsFrom,
 		nextBirthdaySummary,
+		NOT_SET_UP,
 		peopleSummary,
+		questionsSummary,
 		schoolBadge,
 		upcomingDays,
+		videosSummary,
 		type ObservedDay,
 		type UpcomingDay
 	} from '#lib/home/summary.ts';
 	import { getActiveObservances, observancesForMonth } from '#lib/pb/calendar.ts';
-	import { pb } from '#lib/pb/index.ts';
+	import { isNotFound, pb } from '#lib/pb/index.ts';
 	import { POCKETBASE_URL } from '#lib/pb/requests.ts';
 	import { findSettings, soundFileUrl } from '#lib/pb/settings.ts';
-	import type { IconRecord, Person } from '#lib/pb/types.ts';
+	import type { IconRecord, Person, QuestionRecord, VideoRecord } from '#lib/pb/types.ts';
 	import { settingsFromRecord, settingsSummary } from '#lib/settings/settings.ts';
 
 	// --- Live summaries ----------------------------------------------------------------------
@@ -55,6 +60,32 @@
 			.collection('icons')
 			.getFullList<IconRecord>({ fields: 'id,for_guests,for_calendar', ...readOptions() });
 		return iconsSummary(icons);
+	}
+
+	/** The Videos list; "Not set up yet" on a PocketBase without its migration. */
+	async function countVideos(): Promise<string> {
+		try {
+			const videos = await pb
+				.collection('videos')
+				.getFullList<VideoRecord>({ fields: 'id,youtube_id', ...readOptions() });
+			return videosSummary(videos);
+		} catch (error) {
+			if (isNotFound(error)) return NOT_SET_UP;
+			throw error;
+		}
+	}
+
+	/** The Question of the Day's questions; "Not set up yet" without their migration. */
+	async function countQuestions(): Promise<string> {
+		try {
+			const questions = await pb
+				.collection('questions')
+				.getFullList<QuestionRecord>({ fields: 'id,random', ...readOptions() });
+			return questionsSummary(questions);
+		} catch (error) {
+			if (isNotFound(error)) return NOT_SET_UP;
+			throw error;
+		}
 	}
 
 	/** What the slides use: the saved settings, or the defaults when there is no record. */
@@ -97,10 +128,12 @@
 
 	let people = $state<Summary<string>>({ state: 'loading' });
 	let icons = $state<Summary<string>>({ state: 'loading' });
+	let videos = $state<Summary<string>>({ state: 'loading' });
+	let questions = $state<Summary<string>>({ state: 'loading' });
 	let calendar = $state<Summary<CalendarSummary>>({ state: 'loading' });
 	let settings = $state<Summary<string>>({ state: 'loading' });
 	const offline = $derived(
-		[people, icons, calendar, settings].some(
+		[people, icons, videos, questions, calendar, settings].some(
 			(summary) => summary.state === 'failed' && summary.offline
 		)
 	);
@@ -125,6 +158,8 @@
 		await Promise.all([
 			summarize('people', countPeople, (s) => (people = s)),
 			summarize('icons', countIcons, (s) => (icons = s)),
+			summarize('videos', countVideos, (s) => (videos = s)),
+			summarize('questions', countQuestions, (s) => (questions = s)),
 			summarize('calendar', nextObservances, (s) => (calendar = s)),
 			summarize('settings', describeSettings, (s) => (settings = s))
 		]);
@@ -147,10 +182,12 @@
 
 	// --- Tiles -------------------------------------------------------------------------------
 
-	type EditorPath = 'people' | 'icons' | 'calendar' | 'settings';
+	type EditorPath = 'people' | 'icons' | 'videos' | 'questions' | 'calendar' | 'settings';
 	const EDITOR_ROUTES = {
 		people: '/(editor)/people',
 		icons: '/(editor)/icons',
+		videos: '/(editor)/videos',
+		questions: '/(editor)/questions',
 		calendar: '/(editor)/calendar',
 		settings: '/(editor)/settings'
 	} as const;
@@ -165,15 +202,18 @@
 	const tiles: Tile[] = $derived([
 		{ key: 'people', title: 'People', icon: Users, summary: people },
 		{ key: 'icons', title: 'Icons', icon: Images, summary: icons },
+		{ key: 'videos', title: 'Videos', icon: Clapperboard, summary: videos },
+		{ key: 'questions', title: 'Questions', icon: MessageCircleQuestion, summary: questions },
 		{ key: 'calendar', title: 'Calendar Observances', icon: CalendarDays, summary: calendar },
 		{ key: 'settings', title: 'Settings', icon: SettingsIcon, summary: settings }
 	]);
 	/**
-	 * The calendar tile lists days: on two columns it gets a row of its own, and on three it takes
-	 * the right column next to the other three (Settings under People and Icons).
+	 * The calendar tile lists days: on two columns it gets a row of its own (after the four small
+	 * tiles), and on three it takes the right column next to the others (People and Icons, Videos
+	 * and Questions, then Settings).
 	 */
 	const TILE_CLASS: Partial<Record<EditorPath, string>> = {
-		calendar: 'md:max-lg:col-span-2 lg:row-span-2',
+		calendar: 'md:max-lg:col-span-2 lg:col-start-3 lg:row-span-3 lg:row-start-1',
 		settings: 'md:col-span-2'
 	};
 	const BADGE_CLASS = {

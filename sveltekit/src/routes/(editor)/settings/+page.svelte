@@ -43,7 +43,9 @@
 	} from '#lib/settings/settings.ts';
 	import SoundRow from '#lib/settings/SoundRow.svelte';
 	import { playFile, soundMap, stopSound } from '#lib/sounds.ts';
-	import { clipTimes, isYouTubeVideo } from '#lib/videos.ts';
+	import { WELCOME_SONG_NAME } from '#lib/videos.ts';
+	import { NEW_VIDEO_NOT_SAVED, videoFieldError } from '#lib/videos/editor.ts';
+	import VideoPicker from '#lib/videos/VideoPicker.svelte';
 
 	// --- Loading and live updates ------------------------------------------------------------
 
@@ -79,6 +81,14 @@
 	}
 
 	const dirty = $derived(!!values && !!saved && !sameForm(values, saved));
+	/** The welcome song's VideoPicker. */
+	let picker: ReturnType<typeof VideoPicker> | undefined = $state();
+	/** Save is adding the picker's typed "New video" first. */
+	let addingVideo = $state(false);
+	/** A "New video" typed in the welcome song's picker and not saved yet (Save adds it first). */
+	const newVideo = $derived(!!picker?.hasUnsavedNew());
+	/** Something here isn't saved: Save and Discard work, and leaving the page asks first. */
+	const unsaved = $derived(dirty || newVideo);
 
 	// The saved record, whenever it changes (loaded, saved here, or changed in another window).
 	$effect(() => {
@@ -117,19 +127,13 @@
 
 	// --- The welcome song --------------------------------------------------------------------
 
-	// The welcome song is a video of the Videos list (values.welcomeVideo). This page shows which
-	// one; choosing another one comes with the Videos list's picker.
-	const welcomeVideo = $derived(
-		record?.welcome_video ? (record.expand?.welcome_video ?? null) : null
-	);
-	const welcomeSong = $derived.by(() => {
-		if (!record?.welcome_video) return 'The original song the guests always had.';
-		if (!welcomeVideo) return 'A video of the Videos list.';
-		const times = clipTimes(welcomeVideo);
-		return isYouTubeVideo(welcomeVideo)
-			? `“${welcomeVideo.name}”, ${times}.`
-			: `“${welcomeVideo.name}”, which isn't a YouTube video: the slides play the original song.`;
-	});
+	// The welcome song is a video of the Videos list (values.welcomeVideo, '' for the original
+	// song), chosen with the VideoPicker.
+	function setWelcomeVideo(video: string) {
+		if (!values) return;
+		values.welcomeVideo = video;
+		clearErrors('welcomeVideo');
+	}
 
 	function clearErrors(...fields: (keyof SettingsErrors)[]) {
 		if (fields.some((field) => errors[field])) {
@@ -268,6 +272,11 @@
 	/** The first error on the page (from the top): its control gets the focus, both in view. */
 	async function focusFirstError() {
 		await tick();
+		// the welcome song comes first: its picker shows its problem (a deleted video, say)
+		if (errors.welcomeVideo && picker) {
+			picker.showProblem();
+			return;
+		}
 		const line = document.querySelector<HTMLElement>('[data-settings] [data-error]');
 		if (!line) return;
 		const control = errorControl(line);
@@ -278,13 +287,26 @@
 
 	async function save(event?: SubmitEvent) {
 		event?.preventDefault();
-		if (!values || !saved || saving) return;
+		if (!values || !saved || saving || addingVideo) return;
 		const problems = validateSettings(values);
 		errors = problems;
 		if (hasErrors(problems)) {
 			tell('Please fix the highlighted settings first.', 'error');
 			focusFirstError();
 			return;
+		}
+		// A new video pasted in the picker and not saved yet: added first, and used as the
+		// welcome song (Save must never quietly drop it).
+		if (picker?.hasUnsavedNew()) {
+			addingVideo = true;
+			message = null;
+			const added = await picker.saveNew();
+			addingVideo = false;
+			if (!added) {
+				tell(NEW_VIDEO_NOT_SAVED, 'error');
+				return;
+			}
+			if (!values || !saved) return;
 		}
 		const all = fieldsFromForm(values);
 		const changes = record ? changedFields(fieldsFromForm(saved), all) : all;
@@ -331,7 +353,10 @@
 				focusFirstError();
 			} else {
 				const problem = describeError(error, 'save the settings', { fieldOf: SETTINGS_FIELD_OF });
-				errors = problem.fields;
+				errors = {
+					...problem.fields,
+					welcomeVideo: videoFieldError(error, 'welcome_video', problem.fields.welcomeVideo)
+				};
 				tell(problem.message, 'error');
 				if (hasErrors(problem.fields)) focusFirstError();
 			}
@@ -341,8 +366,9 @@
 	}
 
 	function discard() {
-		if (!saved || !dirty || saving) return;
+		if (!saved || !unsaved || saving || addingVideo) return;
 		if (!confirm('Discard your changes?')) return;
+		picker?.close();
 		values = copyForm(saved);
 		forgetUploads();
 		errors = {};
@@ -352,7 +378,7 @@
 	// Leaving with changes not saved: ask first (the browser asks when the tab is closed or
 	// reloaded).
 	beforeNavigate((navigation) => {
-		if (!dirty) return;
+		if (!unsaved) return;
 		if (navigation.type === 'leave') {
 			navigation.cancel();
 			return;
@@ -443,16 +469,28 @@
 
 			<fieldset class="m-0 min-w-0 space-y-4 border-0 p-0" disabled={saving}>
 				<section
-					class="card bg-surface-50-950 space-y-2 p-6 shadow-lg"
+					class="card bg-surface-50-950 space-y-4 p-6 shadow-lg"
 					aria-labelledby="welcome-title"
 					data-welcome-song
 				>
-					<h2 id="welcome-title" class="h4">Welcome song for guests</h2>
-					<p class="text-sm opacity-80">
-						Plays on the Welcome screen, which comes after the guests when someone is checked in. It
-						doesn't start by itself: press play on the board.
-					</p>
-					<p class="font-semibold" data-welcome-current>{welcomeSong}</p>
+					<div>
+						<h2 id="welcome-title" class="h4">Welcome song for guests</h2>
+						<p class="text-sm opacity-80">
+							Plays on the Welcome screen, which comes after the guests when someone is checked in.
+							It doesn't start by itself: press play on the board.
+						</p>
+					</div>
+					<VideoPicker
+						bind:this={picker}
+						value={values.welcomeVideo}
+						onChange={setWelcomeVideo}
+						label="Welcome song"
+						noneText="The original song the guests always had."
+						removeLabel="Use the original song"
+						suggestName={() => WELCOME_SONG_NAME}
+						error={errors.welcomeVideo}
+						disabled={saving}
+					/>
 				</section>
 
 				<section
@@ -555,8 +593,10 @@
 				>
 					{#if message}
 						{message.text}
-					{:else if saving}
+					{:else if saving || addingVideo}
 						Saving…
+					{:else if newVideo}
+						The new video isn't saved yet: Save adds it and makes it the welcome song.
 					{:else if dirty}
 						You have changes that aren't saved yet.
 					{:else}
@@ -566,7 +606,7 @@
 				<button
 					type="button"
 					class="btn preset-tonal px-4 py-2"
-					disabled={!dirty || saving}
+					disabled={!unsaved || saving || addingVideo}
 					data-discard
 					onclick={discard}
 				>
@@ -576,11 +616,11 @@
 				<button
 					type="submit"
 					class="btn preset-filled-primary-500 px-5 py-2"
-					disabled={saving || (!dirty && !!record)}
+					disabled={saving || addingVideo || (!unsaved && !!record)}
 					data-save
 				>
 					<Save class="size-5" aria-hidden="true" />
-					{saving ? 'Saving…' : 'Save'}
+					{saving || addingVideo ? 'Saving…' : 'Save'}
 				</button>
 			</div>
 		</form>

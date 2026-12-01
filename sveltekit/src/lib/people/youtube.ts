@@ -1,5 +1,5 @@
-// Welcome videos: turning whatever the teacher pastes (a YouTube link or a bare video ID) into
-// the video_id / video_start / video_end fields, and building the URL the slides play.
+// YouTube videos: turning whatever the teacher pastes (a YouTube link or a bare video ID) into a
+// video ID and start / end times (the Videos list's youtube_id, start and end), and reading times.
 
 /** A YouTube video ID is 11 characters of A-Z, a-z, 0-9, _ and -. */
 const VIDEO_ID = /^[A-Za-z0-9_-]{11}$/;

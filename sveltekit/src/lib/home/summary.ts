@@ -2,8 +2,9 @@
 import { daysUntilText, upcomingBirthdays, type BirthdayPerson } from '#lib/birthdays.ts';
 import { plural } from '#lib/editor/list.ts';
 import { builtInNameOf, OBSERVED_SUFFIX } from '#lib/pb/calendar.ts';
-import type { IconRecord, Person } from '#lib/pb/types.ts';
+import type { IconRecord, Person, QuestionRecord, VideoRecord } from '#lib/pb/types.ts';
 import { displayName, groupOf } from '#lib/people/people.ts';
+import { isYouTubeVideo } from '#lib/videos.ts';
 
 /** "14 students · 3 teachers · 2 regular guests · 1 inactive" (guests/inactive only if any). */
 export function peopleSummary(people: readonly Pick<Person, 'role' | 'is_guest' | 'active'>[]) {
@@ -23,6 +24,25 @@ export function iconsSummary(icons: readonly Pick<IconRecord, 'for_guests' | 'fo
 	const calendar = icons.filter((icon) => icon.for_calendar).length;
 	return `${guests} for guests · ${calendar} for the calendar`;
 }
+
+/** "12 videos" (and "· 1 not a YouTube video" when the Videos page marks any). */
+export function videosSummary(videos: readonly Pick<VideoRecord, 'youtube_id'>[]) {
+	if (videos.length === 0) return 'No videos yet';
+	const odd = videos.filter((video) => !isYouTubeVideo(video)).length;
+	const parts = [plural(videos.length, 'video')];
+	if (odd > 0) parts.push(`${odd} not a YouTube video`);
+	return parts.join(' · ');
+}
+
+/** "8 questions · 6 in random picks". */
+export function questionsSummary(questions: readonly Pick<QuestionRecord, 'random'>[]) {
+	if (questions.length === 0) return 'No questions yet';
+	const random = questions.filter((question) => question.random === true).length;
+	return `${plural(questions.length, 'question')} · ${random} in random picks`;
+}
+
+/** A tile whose collection PocketBase doesn't have yet (this update's migrations aren't run). */
+export const NOT_SET_UP = 'Not set up yet: PocketBase needs this update (see DEPLOY.md).';
 
 /** What the calendar slide needs of an observance (the Holiday of #lib/pb/calendar.ts). */
 export interface ObservedDay {
