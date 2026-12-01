@@ -1,13 +1,14 @@
 # Morning Meeting's web app (the built SvelteKit app on Node), as a systemd *user* service.
-# Install: see CLASSROOM-SERVER.md. Assumes the checkout is ~/MorningMeeting; change the path if not.
-# Build first (pnpm build); the PocketBase address is baked in at build time from sveltekit/.env.
+# Don't copy this by hand: `bash deploy/cachyos/install-services.sh` fills in @REPO@ (the checkout
+# folder) and installs it. Build first (pnpm build): the PocketBase address is baked in at build
+# time from sveltekit/.env. It listens on this machine only; Caddy passes http://meet.local to it.
 [Unit]
 Description=Morning Meeting: web app
 After=morning-meeting-pocketbase.service
 
 [Service]
-WorkingDirectory=%h/MorningMeeting/sveltekit
-Environment=HOST=0.0.0.0 PORT=3000 ORIGIN=http://meet.local:3000
+WorkingDirectory=@REPO@/sveltekit
+Environment=HOST=127.0.0.1 PORT=3000 ORIGIN=http://meet.local
 ExecStart=/usr/bin/env node build
 Restart=on-failure
 RestartSec=3

@@ -1,13 +1,14 @@
 # Morning Meeting's database (PocketBase), as a systemd *user* service.
-# Install: see CLASSROOM-SERVER.md. Assumes the checkout is ~/MorningMeeting; change the two paths if not.
-# PocketBase finds pb_data, pb_migrations and pb_hooks next to the binary, and applies any new
-# migrations when it starts.
+# Don't copy this by hand: `bash deploy/cachyos/install-services.sh` fills in @REPO@ (the checkout
+# folder) and installs it. PocketBase finds pb_data, pb_migrations and pb_hooks next to the binary
+# and applies any new migrations when it starts. It listens on this machine only; Caddy passes
+# http://meet.local/api/ and /_/ to it.
 [Unit]
 Description=Morning Meeting: PocketBase (database)
 
 [Service]
-WorkingDirectory=%h/MorningMeeting/pocketbase
-ExecStart=%h/MorningMeeting/pocketbase/pocketbase serve --http 0.0.0.0:8090 --automigrate=false
+WorkingDirectory=@REPO@/pocketbase
+ExecStart=@REPO@/pocketbase/pocketbase serve --http 127.0.0.1:8090 --automigrate=false
 Restart=on-failure
 RestartSec=3
 

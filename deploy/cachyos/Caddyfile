@@ -1,0 +1,30 @@
+# Caddy on port 80 for the classroom server. Copy it to /etc/caddy/Caddyfile (CLASSROOM-SERVER.md).
+#
+# Morning Meeting at http://meet.local (no port):
+#   /api/* and /_/*  ->  PocketBase (127.0.0.1:8090)
+#   everything else  ->  the app (127.0.0.1:3000)
+# If you use another name than meet.local, change it here, in sveltekit/.env and in
+# deploy/cachyos/morning-meeting-web.service (ORIGIN).
+http://meet.local {
+	handle /api/* {
+		# PocketBase's live updates hold a connection open; give them time.
+		reverse_proxy 127.0.0.1:8090 {
+			transport http {
+				read_timeout 360s
+			}
+		}
+	}
+	handle /_/* {
+		reverse_proxy 127.0.0.1:8090
+	}
+	handle {
+		reverse_proxy 127.0.0.1:3000
+	}
+}
+
+# Optional: BlueMap at http://<this PC's IP address> with no port. BlueMap must be on its usual
+# port 8100 (sudo ss -ltnp 'sport = :8100' shows java). To turn it on, remove the # in front of
+# the next three lines, then: sudo systemctl reload caddy
+#:80 {
+#	reverse_proxy 127.0.0.1:8100
+#}
