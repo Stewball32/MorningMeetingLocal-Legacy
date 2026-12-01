@@ -16,8 +16,9 @@
 //    recent check-in:
 //    - name: its name without the extra spaces. A title at the start that Add New Guest offers
 //      ("Mr. Lopez", "mrs smith", "Dr Kay": Mr., Mrs., Ms., Miss or Dr., with or without the dot,
-//      any case) goes to `title`, written as Add New Guest writes it ("Mr."). A name longer than
-//      Add New Guest's 60 letters is cut to 60.
+//      any case) goes to `title`, written as Add New Guest writes it ("Mr."), when a name follows
+//      it ("Dr." alone and "Mr. & Mrs. Garcia" stay as they are). A name longer than Add New
+//      Guest's 60 letters is cut to 60.
 //    - pronoun: the most recent he or she among the name's check-ins, else none.
 //    - avatar: a copy of the picture of the most recent check-in's icon (or, when that icon is
 //      gone or has no picture, of the next most recent one's); the person gets a file of their
@@ -26,8 +27,10 @@
 //    - Two names that only differ in how the title is written ("Mr Lopez", "Mr. Lopez") are one
 //      person: they would have the same name on the People page.
 // 3. A name that an active regular guest already has (with their title, compared the same way):
-//    no new person, the check-ins go to that guest. A name a student or teacher has still makes a
-//    guest (Add New Guest allows it too).
+//    no new person, the check-ins go to that guest (to the first one added, if several have it).
+//    An inactive guest's name doesn't count (the guest board showed the visitor beside them), and
+//    a name a student or teacher has still makes a guest (Add New Guest allows it too); the
+//    person's line says so.
 // 4. Every check-in of the name links to its person. A person checks in at most once a day (the
 //    unique index on guest_dailies), so of two check-ins on one day the earliest stays and the
 //    others are deleted. Their answers (Feelings, Question of the Day) move to the one that stays,
@@ -48,7 +51,7 @@
 // (`pocketbase migrate down` reverts the newest migrations first, so this one goes first). Down
 // unlinks the check-ins it linked, puts back the check-ins it deleted (with their answers) and the
 // answers it moved or dropped, deletes the people it added (with their pictures) and the
-// `legacy_guest_conversion` record. It refuses once those people were used: edited (a new name,
+// `legacy_guest_conversion` collection. It refuses once those people were used: edited (a new name,
 // title, picture, birthday, video ...), checked in again, given answers, attendance or deleted,
 // or once a check-in it linked was changed, unless MM_GUESTS_FORCE_DOWN=1 is set: then it rolls
 // back anyway, and their later check-ins stay as one-off visitors (with the person's name).
