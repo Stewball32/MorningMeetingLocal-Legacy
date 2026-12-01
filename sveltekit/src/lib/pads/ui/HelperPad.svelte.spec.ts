@@ -274,6 +274,10 @@ describe('Helper mode', () => {
 			'check'
 		]);
 		expect(pad.root.querySelector('[data-picks]')).toBeNull();
+		// (Feelings' checks are green, as before)
+		expect(
+			[...pad.root.querySelectorAll<HTMLElement>('.check')].map((c) => c.style.backgroundColor)
+		).toEqual(['', '', '']);
 		await pad.view.rerender({ revealed: true });
 		expect(pad.bar().map((b) => b.mark)).toEqual([
 			'picks',
@@ -401,7 +405,7 @@ describe('Helper mode: a Question of the Day (Yes or No)', () => {
 		expect(pad.prompt()).toBe('Bo: Do you like snow?');
 	});
 
-	it('the bar: checks before Show; after it, a Yes or No mark in its colour', async () => {
+	it('the bar: blue checks before Show; after it, a Yes or No mark in its colour', async () => {
 		const pad = setup({
 			question: YES_NO,
 			rows: [
@@ -419,7 +423,14 @@ describe('Helper mode: a Question of the Day (Yes or No)', () => {
 			'none',
 			'check'
 		]);
+		// blue, not the green of Yes: a No before Show doesn't look like a Yes
+		expect(
+			[...pad.root.querySelectorAll<HTMLElement>('[data-check="answered"]')].map(
+				(c) => c.style.backgroundColor
+			)
+		).toEqual(['rgb(59, 127, 212)', 'rgb(59, 127, 212)']);
 		await pad.view.rerender({ revealed: true });
+		expect(pad.root.querySelector('[data-check]')).toBeNull();
 		expect(
 			[...pad.root.querySelectorAll('[data-pick-mark]')].map((m) =>
 				m.getAttribute('data-pick-mark')

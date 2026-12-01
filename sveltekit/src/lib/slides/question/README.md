@@ -16,7 +16,7 @@ in `#lib/slides/order.ts`: indexes 0 and 1 don't move). The spec is `/var/tmp/mm
 | `ChangeQuestion.svelte`   | the small "Change question" control (Random again / Find), bottom left                                           |
 | `ConfirmChange.svelte`    | "Bluey and 5 others answered this one. Change it?"                                                               |
 | `FollowUp.svelte`         | page 1: "Do more people say Yes or No?" with the counting screens' boxes                                         |
-| `questionSlide.ts`        | pure: `randomFor`, `changeLine`, `questionTextSize`, `followUpSolved`                                            |
+| `questionSlide.ts`        | pure: `randomFor`, `changeLine`, `questionTextSize`, `followUpSolved`; the board's `YES_NO_*` sizes              |
 | `liveQuestions.svelte.ts` | the questions, live (a LiveList), and `missing` (no migration 9)                                                 |
 | `#lib/slides/math/*`      | the counting screens' shared parts (`MathBox`, `MathLabel`, `MathGroup`, `math.ts`), also How Many People?'s     |
 
@@ -38,6 +38,11 @@ in `#lib/slides/order.ts`: indexes 0 and 1 don't move). The spec is `/var/tmp/mm
   is a new publisher: the old one releases its own question, the new one claims (a pick here, or
   arriving by an arrow) or adopts (a load). On page 1, or with no question, nothing is published:
   the pads say "Look at the board!".
+- **Sizes**: after Show the Yes and No columns draw their avatars big (`YES_NO_AVATAR`: 108 px on
+  the TV, about twice Feelings'; names as big as the picture row's, kept while the avatars can be
+  52 px), and the picture row keeps its size, so the children find themselves from the carpet.
+  Before Show each answered picture gets a blue check (the Helper bar's too): a green one would
+  look like Yes.
 - **Show**: the rail's eye, per question (`pads.revealed['qotd:<id>']`). Opening page 1 turns it on,
   once per visit. With no question picked, or today's deleted, page 1 says "Pick a question first!"
   and writes nothing.

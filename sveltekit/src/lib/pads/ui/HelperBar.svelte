@@ -6,7 +6,8 @@
 
 	Before the board shows the answers, someone who answered only gets a check; after Show, the tiny
 	faces of their picks, or one "A lot of Feelings!" badge for 4 or more. So the bar doesn't give
-	answers away early.
+	answers away early. On a yes-or-no question (`yesNo`) that check is blue: after Show, Yes is a
+	green check and No a red cross, and a green check before it would read as "they all said Yes".
 -->
 <script lang="ts">
 	import Check from '@lucide/svelte/icons/check';
@@ -23,10 +24,12 @@
 		current: AnswererKey | undefined;
 		/** the question's choices (the tiny faces' pictures) */
 		choices: readonly PadChoice[];
+		/** a yes-or-no question (the Question of the Day): the check before Show is blue */
+		yesNo?: boolean;
 		onPick: (key: AnswererKey) => void;
 	}
 
-	let { items, current, choices, onPick }: Props = $props();
+	let { items, current, choices, yesNo = false, onPick }: Props = $props();
 
 	const pictures = $derived(new Map(choices.map((choice) => [choice.id, choice])));
 	let scroller: HTMLElement | undefined = $state();
@@ -59,7 +62,14 @@
 			<span class="picture">
 				<Picture src={item.picture} class="bar-face" />
 				{#if item.mark.kind === 'check'}
-					<span class="check" aria-hidden="true"><Check strokeWidth={4} /></span>
+					<span
+						class="check"
+						style:background-color={yesNo ? COLOR_CSS.blue : undefined}
+						aria-hidden="true"
+						data-check={yesNo ? 'answered' : undefined}
+					>
+						<Check strokeWidth={4} />
+					</span>
 				{:else if item.mark.kind === 'lots'}
 					<span class="lots" title={item.mark.label} data-lots-badge>
 						<img src={LOTS_OF_FEELINGS_PICTURE} alt={item.mark.label} draggable={false} />

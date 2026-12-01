@@ -198,15 +198,17 @@ const fitAvatars = (
 /**
  * A pocket's avatars: as big as they fit in `width` x `height` (px), at most `max` px, in rows
  * filled from the top. With `nameLine` (px: the height of a line of names), each avatar has its
- * name under it while the avatars can still be POCKET_NAMED_LEAST of `max`; a more crowded
- * pocket leaves the names out and shrinks its avatars to fit, as the guest board fits its tiles.
+ * name under it while the avatars can still be `namedLeast` px (POCKET_NAMED_LEAST of `max`, the
+ * Feelings screen's); a more crowded pocket leaves the names out and shrinks its avatars to fit,
+ * as the guest board fits its tiles.
  */
 export const pocketLayout = (
 	count: number,
 	width: number,
 	height: number,
 	max: number,
-	nameLine = 0
+	nameLine = 0,
+	namedLeast = max * POCKET_NAMED_LEAST
 ): PocketLayout => {
 	const named = nameLine > 0;
 	const empty = { size: max, rows: 0, named, pitch: max * (named ? POCKET_NAMED_WIDTH : 1) };
@@ -214,7 +216,7 @@ export const pocketLayout = (
 	if (!(width > 0) || !(height > 0)) return { ...empty, columns: count, rows: 1 };
 	if (named) {
 		const size = fitAvatars(count, width, height, max, POCKET_NAMED_WIDTH, nameLine);
-		if (size > 0 && size >= max * POCKET_NAMED_LEAST) {
+		if (size > 0 && size >= namedLeast) {
 			// rows filled across first: as many columns as fit at that size
 			const columns = Math.max(
 				1,

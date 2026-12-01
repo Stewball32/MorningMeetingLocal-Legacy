@@ -67,7 +67,7 @@
 	const taps = new TapGuard();
 
 	// The bar's checks follow the question on the pads, or the last one shown (Feelings at first).
-	let lastQuestion: Pick<PadQuestion, 'key' | 'round' | 'choices' | 'lots'> = {
+	let lastQuestion: Pick<PadQuestion, 'key' | 'round' | 'choices' | 'lots' | 'layout'> = {
 		...FEELINGS_QUESTION,
 		round: 0
 	};
@@ -153,7 +153,13 @@
 		<HoldButton label="Stop helping" onHold={onLeave} />
 	</header>
 
-	<HelperBar {items} current={chosen} choices={barQuestion.choices} {onPick} />
+	<HelperBar
+		{items}
+		current={chosen}
+		choices={barQuestion.choices}
+		yesNo={drawnLayout(barQuestion) === 'yesno'}
+		{onPick}
+	/>
 
 	<main>
 		{#if answers.status === 'noCollection'}

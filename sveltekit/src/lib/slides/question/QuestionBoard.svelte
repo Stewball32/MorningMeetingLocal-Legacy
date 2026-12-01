@@ -6,9 +6,12 @@
 	- The question in big text, with its picture or its YouTube clip (QuestionMedia), or nothing.
 	- The picture row: everyone invited, as on Feelings (present students, present teachers, then
 	  every guest checked in today, in check-in order). A small, soft check on each picture that
-	  has answered; nothing else changes when someone answers.
+	  has answered, in blue (a green one would look like Yes); nothing else changes when someone
+	  answers, and the row keeps its size after Show.
 	- Two big columns, Yes (green, a check) and No (red, a cross). They stay empty until the eye in
-	  the rail (Show); then each person's little picture sits in their column, with how many on top.
+	  the rail (Show); then each person's picture sits in their column, with how many on top. The
+	  pictures there are big (about twice Feelings'), so the children find themselves from the
+	  carpet.
 	- Answering on the board: tap a picture (or, after Show, an avatar), then a big Yes or No, then
 	  Done (AnswerSheet). One pick: the other one switches, the same again takes it off. The pads
 	  answer too: this screen publishes the question for them while it is shown (padQuestion,
@@ -42,6 +45,7 @@
 		answererKey,
 		answererLook,
 		askFor,
+		COLOR_CSS,
 		findAnswerer,
 		invitedAnswerers,
 		picksOf,
@@ -56,19 +60,18 @@
 	import AnswerSheet from '#lib/pads/board/AnswerSheet.svelte';
 	import type { PocketAvatar } from '#lib/pads/board/AvatarPocket.svelte';
 	import type { Box } from '#lib/pads/board/flight.ts';
-	import {
-		nameLeast,
-		POCKET_AVATAR,
-		ROW_PICTURE,
-		ROW_PICTURE_SHOWN,
-		showDelay
-	} from '#lib/pads/board/layout.ts';
+	import { nameLeast, ROW_PICTURE, showDelay } from '#lib/pads/board/layout.ts';
 	import PadsRail from '#lib/pads/board/PadsRail.svelte';
 	import PictureRow, { type RowPicture } from '#lib/pads/board/PictureRow.svelte';
 	import YesNoColumn from '#lib/pads/board/YesNoColumn.svelte';
 	import ChangeQuestion from './ChangeQuestion.svelte';
 	import QuestionMedia from './QuestionMedia.svelte';
-	import { questionTextSize } from './questionSlide.ts';
+	import {
+		questionTextSize,
+		YES_NO_AVATAR,
+		YES_NO_NAME,
+		YES_NO_NAMED_LEAST
+	} from './questionSlide.ts';
 
 	interface Props {
 		/** today's question */
@@ -194,9 +197,13 @@
 	let slideHeight = $state(0);
 	// (jsdom lays nothing out: the TV's size then)
 	const height = $derived(slideHeight > 0 ? slideHeight : 987);
-	const rowMax = $derived(height * (revealed ? ROW_PICTURE_SHOWN : ROW_PICTURE));
-	const avatarMax = $derived(height * POCKET_AVATAR);
+	// (the picture row keeps its size after Show: the two columns have the room ten Feelings tiles
+	// don't, and the columns' avatars are drawn big, with names as big as the row's)
+	const rowMax = $derived(height * ROW_PICTURE);
 	const names = $derived(nameLeast(height));
+	const avatarMax = $derived(height * YES_NO_AVATAR);
+	const avatarNames = $derived(Math.max(names, height * YES_NO_NAME));
+	const namedLeast = $derived(height * YES_NO_NAMED_LEAST);
 	const reduced = $derived(prefersReducedMotion.current);
 
 	// --- Taps -------------------------------------------------------------------------------------
@@ -378,8 +385,15 @@
 		</p>
 	</header>
 
-	<div class="w-[95%] shrink-0" style:height={revealed ? '14%' : '20%'}>
-		<PictureRow pictures={rowPictures} max={rowMax} least={names} onpick={openSheet} />
+	<div class="h-[20%] w-[95%] shrink-0">
+		<!-- (an answer's check is blue: a green one would look like the Yes column's) -->
+		<PictureRow
+			pictures={rowPictures}
+			max={rowMax}
+			least={names}
+			onpick={openSheet}
+			checkColor={COLOR_CSS.blue}
+		/>
 	</div>
 
 	<div
@@ -398,7 +412,8 @@
 			source={flightSource}
 			{delayOf}
 			{reduced}
-			nameFont={names}
+			nameFont={avatarNames}
+			{namedLeast}
 		/>
 		{#if showsMedia}
 			<QuestionMedia {question} {videoMap} />
@@ -413,7 +428,8 @@
 			source={flightSource}
 			{delayOf}
 			{reduced}
-			nameFont={names}
+			nameFont={avatarNames}
+			{namedLeast}
 		/>
 	</div>
 	<!-- Change question in the bottom left corner (the slide's arrows are in the bottom right) -->

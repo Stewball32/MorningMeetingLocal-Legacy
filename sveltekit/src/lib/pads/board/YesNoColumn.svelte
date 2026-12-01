@@ -31,6 +31,8 @@
 		reduced?: boolean;
 		/** the names' size under the avatars (px) */
 		nameFont?: number;
+		/** the names stay while the avatars can be at least this big with them (px) */
+		namedLeast?: number;
 	}
 
 	let {
@@ -43,7 +45,8 @@
 		source,
 		delayOf,
 		reduced = false,
-		nameFont
+		nameFont,
+		namedLeast
 	}: Props = $props();
 
 	const color = $derived(choice.color ? COLOR_CSS[choice.color] : COLOR_CSS.gray);
@@ -107,6 +110,7 @@
 			{delayOf}
 			{reduced}
 			{nameFont}
+			{namedLeast}
 			label={`${choice.label}: ${avatars.length}`}
 		/>
 	</div>

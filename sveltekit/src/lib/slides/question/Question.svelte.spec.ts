@@ -407,6 +407,12 @@ describe('Question of the Day: the question on the board', () => {
 		});
 		await settle();
 		expect(checked()).toEqual(['p:ann', 'p:kay', 'g:g-nana']);
+		// the checks are blue: a green one would look like Yes's
+		expect(all('[data-row-key] [data-check]').map((e) => e.style.backgroundColor)).toEqual([
+			'rgb(59, 127, 212)',
+			'rgb(59, 127, 212)',
+			'rgb(59, 127, 212)'
+		]);
 		expect(pocket('yes')).toEqual([]);
 		await afterHold();
 		await click('[data-eye]');

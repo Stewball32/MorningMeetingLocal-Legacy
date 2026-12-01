@@ -4,6 +4,7 @@
 // #lib/pads/qotd.ts.
 import type { QuestionRecord } from '#lib/pb/types.ts';
 import { pickRandom, type CompareSign, type QuestionDay } from '#lib/questions.ts';
+import { POCKET_AVATAR, ROW_NAME, ROW_PICTURE } from '#lib/pads/board/layout.ts';
 
 /** What "Random question" (or "Random again") does. */
 export type RandomResult =
@@ -61,6 +62,21 @@ export function questionTextSize(text: string): string {
 	if (length <= 150) return 'text-size-3';
 	return 'text-size-2';
 }
+
+// --- Sizes on the board (fractions of the slide's height, as in #lib/pads/board/layout.ts) ------
+// A Yes or No column is about four of the Feelings screen's tiles, so its avatars are drawn much
+// bigger than Feelings' (and the picture row keeps its size after Show): the children look for
+// themselves there from the carpet.
+
+/** After Show, an avatar in a Yes or No column, at most: 108 px on the TV (Feelings: 52). */
+export const YES_NO_AVATAR = 0.11;
+/** Their names: as big as the picture row's (16.8 px on the TV). */
+export const YES_NO_NAME = ROW_PICTURE * ROW_NAME;
+/**
+ * A crowded column keeps the names while its avatars can be at least as big as Feelings' biggest
+ * (52 px on the TV); a fuller one leaves them out and draws the avatars bigger.
+ */
+export const YES_NO_NAMED_LEAST = POCKET_AVATAR;
 
 /** The follow-up's boxes, left to right: Yes's count, the sign, No's count. */
 export interface FollowUpAnswers {

@@ -154,15 +154,17 @@ never wait for each other or for their save.
 A question with `layout: 'yesno'` (`qotdQuestion` in `qotd.ts`) is drawn by these parts; Feelings
 draws exactly as before (each new prop has Feelings' value as its default).
 
-| Part                       | What                                                                                                                                                                        |
-| -------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `ui/ChoiceMark.svelte`     | a check for `yes`, a cross for `no` (a dot for any other choice without a picture), in the text colour: the same marks on the board, the sheet, the pads and the Helper bar |
-| `ui/YesNoButtons.svelte`   | the pad's two huge buttons (Me and Helper): side by side, or one above the other on a phone held upright; a pick ringed, with "Mine!" or the person's picture and a check   |
-| `ui/PromptPicture.svelte`  | `PadQuestion.picture`, small at the start of the prompt (nothing without one, or when it doesn't load)                                                                      |
-| `ui/HelperBar.svelte`      | after Show, a pick without a picture shows its mark in its colour                                                                                                           |
-| `board/YesNoColumn.svelte` | a Yes or No column on the board: its heading and the pocket (AvatarPocket), with the count after Show                                                                       |
-| `board/AnswerSheet.svelte` | `layout="yesno"`: a big Yes and No in one row, with their marks; `label` names the choices for screen readers                                                               |
-| `board/PadsRail.svelte`    | `what`: what the eye shows ("Show the answers"; Feelings: "Show the feelings")                                                                                              |
+| Part                        | What                                                                                                                                                                        |
+| --------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `ui/ChoiceMark.svelte`      | a check for `yes`, a cross for `no` (a dot for any other choice without a picture), in the text colour: the same marks on the board, the sheet, the pads and the Helper bar |
+| `ui/YesNoButtons.svelte`    | the pad's two huge buttons (Me and Helper): side by side, or one above the other on a phone held upright; a pick ringed, with "Mine!" or the person's picture and a check   |
+| `ui/PromptPicture.svelte`   | `PadQuestion.picture`, small at the start of the prompt (nothing without one, or when it doesn't load)                                                                      |
+| `ui/HelperBar.svelte`       | after Show, a pick without a picture shows its mark in its colour; `yesNo`: the check before Show is blue (a green one would read as Yes)                                   |
+| `board/PictureRow.svelte`   | `checkColor`: the answered check's colour (the Question of the Day's is blue)                                                                                               |
+| `board/AvatarPocket.svelte` | `namedLeast` (px): the names stay while the avatars can be this big (by default `POCKET_NAMED_LEAST` of `max`, as on Feelings); also `pocketLayout`'s last argument         |
+| `board/YesNoColumn.svelte`  | a Yes or No column on the board: its heading and the pocket (AvatarPocket), with the count after Show                                                                       |
+| `board/AnswerSheet.svelte`  | `layout="yesno"`: a big Yes and No in one row, with their marks; `label` names the choices for screen readers                                                               |
+| `board/PadsRail.svelte`     | `what`: what the eye shows ("Show the answers"; Feelings: "Show the feelings")                                                                                              |
 
 ## Notes for the builders
 

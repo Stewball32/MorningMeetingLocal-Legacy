@@ -3,7 +3,8 @@
 	The Feelings screen's picture row: everyone invited, in the board's order (students, teachers,
 	then today's guests in check-in order), always in the same place: nobody leaves it when they
 	answer. A picture with an answer gets a small, soft check (for the teacher: no sound, no
-	animation, no count). One or two rows; with more people the pictures get smaller. Every
+	animation, no count): green, or `checkColor` (the Question of the Day's is blue, so it doesn't
+	look like its green Yes). One or two rows; with more people the pictures get smaller. Every
 	picture has its name under it, never smaller than the stage's least name size (a long name gets
 	a little smaller to fit, and the names use the row's spare width after Show). A tap on a
 	picture opens that person's sheet.
@@ -33,9 +34,11 @@
 		least?: number;
 		/** a tap on a picture (none: the pictures can't be tapped) */
 		onpick?: (key: string) => void;
+		/** the check's colour (a CSS colour; none: the Feelings screen's soft green) */
+		checkColor?: string;
 	}
 
-	let { pictures, max, least = 10, onpick }: Props = $props();
+	let { pictures, max, least = 10, onpick, checkColor }: Props = $props();
 
 	let width = $state(0);
 	let height = $state(0);
@@ -96,7 +99,11 @@
 					{#if picture.answered}
 						<!-- the small, soft check: answered (the teacher's only sign before Show) -->
 						<span
-							class="bg-success-500/85 absolute -right-[6%] -bottom-[4%] flex aspect-square w-[34%] items-center justify-center rounded-full border-2 border-white text-white"
+							class={[
+								'absolute -right-[6%] -bottom-[4%] flex aspect-square w-[34%] items-center justify-center rounded-full border-2 border-white text-white',
+								{ 'bg-success-500/85': !checkColor }
+							]}
+							style:background-color={checkColor}
 							aria-hidden="true"
 							data-check
 						>

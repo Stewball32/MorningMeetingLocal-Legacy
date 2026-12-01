@@ -57,6 +57,11 @@
 		label: string;
 		/** the names' size under the avatars (px; none: no names) */
 		nameFont?: number;
+		/**
+		 * the names stay while the avatars can be at least this big with them (px; by default
+		 * POCKET_NAMED_LEAST of `max`, as on Feelings)
+		 */
+		namedLeast?: number;
 	}
 
 	let {
@@ -68,7 +73,8 @@
 		delayOf = () => 0,
 		reduced = false,
 		label,
-		nameFont = 0
+		nameFont = 0,
+		namedLeast
 	}: Props = $props();
 
 	let width = $state(0);
@@ -86,14 +92,14 @@
 	 */
 	const fit = $derived.by(() => {
 		const count = avatars.length;
-		const oneLine = pocketLayout(count, width, height, max, nameLine);
+		const oneLine = pocketLayout(count, width, height, max, nameLine, namedLeast);
 		const plain = { layout: oneLine, lines: 1, lastRowWraps: false };
 		if (!oneLine.named || !anyLong(avatars, oneLine)) return plain;
-		const twoLines = pocketLayout(count, width, height, max, nameLine * 2);
+		const twoLines = pocketLayout(count, width, height, max, nameLine * 2, namedLeast);
 		if (twoLines.named) return { layout: twoLines, lines: 2, lastRowWraps: false };
 		// (laid out only: before that, two lines always fit)
 		if (!(width > 0) || !(height > nameLine)) return plain;
-		const roomUnder = pocketLayout(count, width, height - nameLine, max, nameLine);
+		const roomUnder = pocketLayout(count, width, height - nameLine, max, nameLine, namedLeast);
 		const lastRow = avatars.slice((roomUnder.rows - 1) * roomUnder.columns);
 		if (roomUnder.named && roomUnder.rows > 0 && anyLong(lastRow, roomUnder))
 			return { layout: roomUnder, lines: 1, lastRowWraps: true };

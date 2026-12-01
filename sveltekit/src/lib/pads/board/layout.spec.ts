@@ -282,6 +282,25 @@ describe('pocketLayout with names', () => {
 		expect(pocketLayout(3, laptop.W, laptop.H, laptop.max, laptop.line).named).toBe(true);
 		expect(pocketLayout(8, laptop.W, laptop.H, laptop.max, laptop.line).named).toBe(false);
 	});
+
+	it('keeps the names down to `namedLeast` px when given (the Question of the Day: big avatars)', () => {
+		// a Yes column on the TV: 108 px at most, names kept while the avatars are 52 px or more
+		const W = 420;
+		const H = 340;
+		const line = 21;
+		const crowded = pocketLayout(13, W, H, 108, line);
+		expect(crowded.named).toBe(false);
+		const named = pocketLayout(13, W, H, 108, line, 52);
+		expect(named.named).toBe(true);
+		expect(named.size).toBeGreaterThanOrEqual(52);
+		const down = named.rows * (named.size + line) + (named.rows - 1) * named.size * POCKET_GAP;
+		expect(down).toBeLessThanOrEqual(H);
+		expect(named.columns * named.pitch).toBeLessThanOrEqual(W);
+		// a few: as big as allowed, with names
+		expect(pocketLayout(3, W, H, 108, line, 52)).toMatchObject({ size: 108, named: true });
+		// without it, as before (POCKET_NAMED_LEAST of max)
+		expect(pocketLayout(13, W, H, 108, line, 108 * POCKET_NAMED_LEAST)).toEqual(crowded);
+	});
 });
 
 describe('showDelay', () => {
