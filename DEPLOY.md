@@ -385,3 +385,100 @@ QK=~/mm-backups/qotd; mkdir -p "$QK"
 - **The new code without the two migrations** (or after C2 with the new code still in place): the presenter works as before (welcome videos and the welcome song from the old fields), and the Question of the Day says it isn't set up on this server yet; → goes on as everywhere.
 - **Deleting a video** (on the Videos page, or in the dashboard) takes it off whatever used it: that person has no welcome video, the guests hear the original song, a question shows no video. The Videos page says what uses a video before it is deleted.
 - **Don't change the fields of `videos` or `questions`** in the admin dashboard (like the collections listed above).
+
+## Earlier visitors become regular guests (one migration)
+
+Another later, separate update: **install it after the Question of the Day.** (If it ever ships together with it, the three migrations go up in one `migrate up`: expect three `Applied` lines in step 4, and `migrate down 3` in C2.)
+
+Before the guest screen's Add New Guest made People records, a guest was only a check-in: a name, an icon and He or She. Those older check-ins ("earlier visitors") show on the guest screen, but not on the People page, so they can't be edited. This update makes every one of them a **regular guest on the People page**, as if Add New Guest had added them. It changes the database with one migration, and no app code:
+
+- `1795344914_guests_to_people.js`:
+  - **One regular guest per name.** Names are compared the way the guest screen compared them: upper and lower case and extra spaces don't count, so "Mom", "mom" and " MOM " are one person. Accents do count ("José" and "Jose" are two). Names that only differ in the title's dot ("Mr Lopez", "Mr. Lopez") are one person too.
+  - **Made from their most recent check-in:**
+    - **the name.** A Mr., Mrs., Ms., Miss or Dr. at the start becomes the title, written as Add New Guest writes it ("mrs smith" becomes Mrs. smith). A name longer than Add New Guest's 60 letters is cut to 60.
+    - **Teacher**, with Guest and Active on;
+    - **the most recent He or She** (from an older check-in if the newest has none);
+    - **a copy of the icon's picture**, their own file, as Add New Guest copies it. If that icon was deleted or has no picture, the icon of the check-in before is used, and so on. Without any, no picture.
+  - **A name a regular guest already has** (with the title, e.g. "Grandma Rose"): nobody new is added, and the check-ins go to that guest. A name a student or teacher has still makes a guest, as Add New Guest allows.
+  - **Two check-ins of one person on one day** (possible for visitors, not for regular guests): the earliest stays, and the others are deleted. Their Feelings and Question of the Day answers move to the one that stays, unless it has its own answer to that question; then its own stays.
+  - **Each check-in keeps the name, icon and He or She it was saved with.** The slides show the person's name and picture, as for any regular guest.
+  - Check-ins with no name are left as they are.
+  - A new collection, `legacy_guest_conversion`, only visible in the admin dashboard, records exactly what was changed, so `migrate down` can undo it.
+
+Use the same `REPO`, `PB_URL` and `BRANCH` as at the top, and a backup folder of its own:
+
+```bash
+GK=~/mm-backups/guests; mkdir -p "$GK"
+```
+
+### A few days before
+
+1. **A1-A4 still hold:** the Node version, how the servers run (the user that owns `pb_data`, and any `--dir`/`--migrationsDir`/`--hooksDir` flags: add them to every `./pocketbase` command below), the frontend address in `.env`, and the branch.
+2. **Dry run** on a copy, exactly as in A5 (worth it: this update moves data). Expect one `Applied 1795344914_guests_to_people.js` line and these, each starting with `guests to people migration:`:
+   - `N earlier visitors (M check-ins) became regular guests: X added to the People page, Y linked to a regular guest already there`;
+   - `… check-ins linked; … same-day check-ins merged into the one kept (… answers moved, … answers dropped …)`;
+   - `pictures: … copied, … without (no icon with a picture), … not copied (see their lines)`;
+   - `names: … titles moved to the title, … cut to 60 letters, … names written two ways made one person`;
+   - **one line per person:** `added "Mrs. smith" (from "mrs smith"; 3 check-ins, the last on 2026-05-14; title Mrs. split off; she; picture copied from the icon "Owl")`, or `linked "grandma rose" to the regular guest Grandma Rose (…)`. Read them: a name you'd rather write differently, or a note like `a student on the People page is also called Bluey`, can be fixed on /people after the update.
+   - Worth noting, but they stop nothing: `no picture: the icon's picture file is missing` (that person gets no picture: give them one on /people), and `warning: … check-ins point at a person who is gone` (left as they are).
+   - `no earlier visitors: nothing to change`: there are none (the dry run copy may be from after the update).
+
+### The update (after school)
+
+1. **Stop both servers** (PocketBase and the Node server), as in B1.
+2. **Back up** `pb_data`, the old frontend, and which version this is (C1 relies on them):
+   ```bash
+   cd "$REPO/pocketbase"
+   [ -e "$GK/pb_data-before-guests" ] && mv "$GK" "$GK-$(date +%F-%H%M)" && mkdir -p "$GK"
+   cp -a pb_data "$GK/pb_data-before-guests" && du -sh pb_data "$GK/pb_data-before-guests"   # same size
+   cp -a "$REPO/sveltekit/build" "$REPO/sveltekit/node_modules" "$GK/"
+   git -C "$REPO" rev-parse HEAD > "$GK/commit-before-guests.txt"
+   git -C "$REPO" status --short > "$GK/git-status-before.txt"; cat "$GK/git-status-before.txt"
+   ```
+   Ask first about any ` M` line: the next step overwrites it.
+3. **Get the new code:**
+   ```bash
+   cd "$REPO" && git fetch origin && git checkout -f -B "$BRANCH" "origin/$BRANCH" && git log --oneline -1
+   ```
+4. **Migrate by hand** (as PocketBase's user, with the same flags PocketBase is started with) **and read the output.** Expect exactly one `Applied` line:
+   ```bash
+   cd "$REPO/pocketbase" && ./pocketbase migrate up 2>&1 | tee "$GK/guests-up.log"
+   [ "$(grep -c 'Applied ' "$GK/guests-up.log")" = 1 ] && grep -q 'Applied 1795344914_guests_to_people.js' "$GK/guests-up.log" && echo MIGRATED
+   grep 'guests to people migration:' "$GK/guests-up.log"
+   ```
+   - **Good:** `MIGRATED`, and the `guests to people migration:` lines (the same as the dry run's, if nothing was checked in since).
+   - `Error: Failed to apply migration ...`: nothing was changed, not even a picture. Go to C1.
+5. **Build the frontend:** `cd "$REPO/sveltekit" && npm ci && npm run build` (as B5).
+6. **Start PocketBase and the Node server** exactly as before (B6). PocketBase must print `Server started at ...` and no `Error:` line.
+7. **Check:**
+   ```bash
+   curl -s -G "$PB_URL/api/collections/guest_dailies/records" --data-urlencode "filter=person = ''" --data-urlencode perPage=1 | grep -o '"totalItems":[0-9]*'   # only check-ins without a name: usually 0
+   curl -s -G "$PB_URL/api/collections/people/records" --data-urlencode "filter=is_guest = true" --data-urlencode perPage=1 | grep -o '"totalItems":[0-9]*'   # the regular guests before, plus the "added" lines
+   ```
+   - Reload every open Morning Meeting tab (Ctrl+Shift+R).
+   - `/people` lists them under Guests, with their pictures. Open one and Cancel: don't change anything yet (see C2).
+   - On `/present`, the guest screen shows the same guests as before, the most recent first: they are regular guests now. The search finds them. Typing one of their names into Add New Guest offers "Check in …" instead of adding someone.
+   - Don't check anyone in for the test (a check-in counts as using them, see C2).
+8. **Reload the TV and any open pads.** Keep `$GK` for a few weeks.
+
+### Going back, cheapest first
+
+0. **C0, code only: not needed.** This update has no app changes, and the version before it shows regular guests the same way. To undo the conversion itself, use C2 or C1.
+1. **C1, restore the backup** (always works; loses whatever was done since the update, attendance and answers too):
+   1. Stop both servers (B1).
+   2. Move new migration files aside: run `git -C "$REPO" status --short pocketbase/pb_migrations | grep -vxFf "$GK/git-status-before.txt"` and move every file it prints into `$GK`.
+   3. `cd "$REPO/pocketbase" && mv pb_data "$GK/pb_data-guests-failed" && cp -a "$GK/pb_data-before-guests" pb_data`
+   4. Put the old code back: `cd "$REPO" && git checkout -f "$(cat "$GK/commit-before-guests.txt")" && cd sveltekit && npm ci && npm run build` (without internet: put the old `build` and `node_modules` folders from `$GK` back into `sveltekit/` instead). Without this, PocketBase would convert the guests again when it starts.
+   5. Start both servers; reload the browser tabs.
+2. **C2, `migrate down 1`**, only **while the new code is still checked out**, with both servers stopped:
+   ```bash
+   cd "$REPO/pocketbase" && ./pocketbase migrate down 1
+   ```
+   - Answer `y` only if it lists exactly `1795344914_guests_to_people.js`.
+   - **Good:** `Reverted 1795344914_guests_to_people.js`, after a `guests to people migration: undoing: …` line. The check-ins are earlier visitors again, exactly as before: the deleted same-day check-ins and their answers are back, and the people it added are deleted with their pictures. Then put the old code back (C1 step 4: without it, PocketBase converts them again when it starts), and start both servers.
+   - **A line containing `not rolling back: the guests it made were used since`**, e.g. `1 added guest was edited` or `1 added guest was checked in again`: nothing was changed. Someone edited one of the new guests (name, title, picture, birthday, video), checked one in, gave one answers or attendance, or deleted one. Use C1. To roll back anyway: `sudo -u <user> env MM_GUESTS_FORCE_DOWN=1 ./pocketbase migrate down 1`. Their later check-ins then stay as one-off visitors, with the person's name; whatever else was done with those people (a new name, a birthday) is lost.
+
+### Afterwards
+
+- **The People page's Guests group is longer now.** Switch Active off for guests who won't come back (they leave the guest screen, their history stays), or delete them (that deletes their check-ins and answers too).
+- **`legacy_guest_conversion`** stays in the database, only visible in the admin dashboard. Don't change it: C2 reads it. Once there's no going back, it can be deleted there; `migrate down` then refuses, and with `MM_GUESTS_FORCE_DOWN=1` it leaves the guests as they are.

@@ -6,6 +6,7 @@ This sets the app up on a CachyOS PC that other devices find by its own name plu
 - the guest changes;
 - Feelings and the iPad pads;
 - Question of the Day and the Videos list;
+- earlier visitors becoming regular guests on the People page (see "Updating later");
 - the emoji pictures tool.
 
 **When it's done:**
@@ -167,6 +168,39 @@ systemctl --user restart morning-meeting-pocketbase morning-meeting-web
 
 - **First, make a backup:** on the dashboard's Backups page, "Initialize new backup".
 - **New migrations** apply when PocketBase restarts.
+
+### Earlier visitors become regular guests
+
+The update with `1795344914_guests_to_people.js` changes data, so **make the backup first** and wait until it's listed.
+
+**What it does** when PocketBase restarts:
+- Every old guest check-in without a People record (an "earlier visitor") becomes a regular guest on the People page, one per name, so you can edit them.
+- Each is made from their latest check-in:
+  - the name, with a Mr., Mrs., Ms., Miss or Dr. at the start moved to the title;
+  - Teacher, Guest and Active on;
+  - the latest He or She;
+  - a copy of the latest icon's picture.
+- A name a regular guest already has joins that guest instead.
+- Two check-ins of one person on one day become one, and the answers move to it.
+- DEPLOY.md, "Earlier visitors become regular guests", has the details.
+
+**What it did:** `journalctl --user -u morning-meeting-pocketbase | grep 'guests to people'` shows a summary, then one line per person.
+
+**Going back:** PocketBase would convert them again whenever it starts, so the file has to go too:
+
+```
+systemctl --user stop morning-meeting-pocketbase
+cd pocketbase
+./pocketbase migrate down 1
+mv pb_migrations/1795344914_guests_to_people.js ~/
+cd ..
+systemctl --user start morning-meeting-pocketbase
+```
+
+- `migrate down 1` asks first. Answer `y` only if it lists exactly `1795344914_guests_to_people.js`.
+- **Good:** `Reverted 1795344914_guests_to_people.js`. Every check-in is back as it was, and the guests it added are deleted, with their pictures.
+- **`not rolling back`:** the new guests were used since (edited, checked in, given answers), and nothing was changed. Then do the same steps without `migrate down`, and restore the backup on the dashboard's Backups page; that loses everything since the backup. Or force it: `env MM_GUESTS_FORCE_DOWN=1 ./pocketbase migrate down 1`. Their later check-ins then stay as one-off visitors.
+- **To convert them again later:** `git checkout pocketbase/pb_migrations/1795344914_guests_to_people.js`, then restart PocketBase.
 
 ## The fallback
 
