@@ -33,7 +33,10 @@ vi.mock('#lib/pb/index.ts', async () => {
 			};
 		return {
 			getFullList: call('getFullList', () => lists[name] ?? []),
-			getList: call('getList', () => ({ totalItems: (lists[name] ?? []).length, items: [] })),
+			getList: call('getList', () => ({
+				totalItems: (lists[name] ?? []).length,
+				items: (lists[name] ?? []).slice(0, 1)
+			})),
 			getOne: call('getOne', (id) => ({ id })),
 			create: call('create', (body) => ({ id: 'new', ...(body as object) })),
 			update: call('update', (id, body) => ({ id, ...(body as object) })),
@@ -181,11 +184,47 @@ describe('the questions', () => {
 		expect(optionsOf(calls[0]).signal).toBeInstanceOf(AbortSignal);
 	});
 
-	it("counts the days that picked it, from the days' questions", async () => {
-		lists.class_dailies = [{}, {}, {}];
-		expect(await questions.askedDays('q1')).toBe(3);
-		expect(calls[0]).toMatchObject({ collection: 'class_dailies', method: 'getList' });
-		expect(optionsOf(calls[0])).toMatchObject({ filter: "question ~ 'q1'" });
+	it("counts the days it was asked: the day's question in the end, or answered", async () => {
+		const q1 = 'q10000000000001';
+		const q2 = 'q20000000000002';
+		lists.class_dailies = [
+			// the day's question
+			{ date: '2026-11-02', question: { id: q1, asked: [q1] } },
+			// changed for another after some answers
+			{ date: '2026-11-03', question: { id: q2, asked: [q1, q2] } },
+			// changed for another before anyone answered: not asked that day
+			{ date: '2026-11-04', question: { id: q2, asked: [q1, q2] } },
+			// changed, and only an answer taken off again: not asked either
+			{ date: '2026-11-05', question: { id: q2, asked: [q1, q2] } }
+		];
+		lists.answers = [
+			{ date: '2026-11-02', value: { choices: ['yes'] } },
+			{ date: '2026-11-03', value: { choices: ['no'] } },
+			{ date: '2026-11-05', value: null }
+		];
+		expect(await questions.askedDays(q1)).toBe(2);
+		expect(calls[0]).toMatchObject({ collection: 'class_dailies', method: 'getFullList' });
+		expect(optionsOf(calls[0])).toMatchObject({
+			filter: `question ~ '${q1}'`,
+			fields: 'date,question',
+			requestKey: null
+		});
+		expect(optionsOf(calls[0]).signal).toBeInstanceOf(AbortSignal);
+		expect(calls[1]).toMatchObject({ collection: 'answers', method: 'getFullList' });
+		expect(optionsOf(calls[1])).toMatchObject({ filter: `question = 'qotd:${q1}'` });
+	});
+
+	it("tells whether a question is on the slide today (today's class_dailies.question)", async () => {
+		const q1 = 'q10000000000001';
+		lists.class_dailies = [{ question: { id: q1, asked: ['q20000000000002', q1] } }];
+		expect(await questions.isTodaysQuestion(q1, '2026-11-30')).toBe(true);
+		expect(optionsOf(calls[0])).toMatchObject({
+			filter: "date = '2026-11-30'",
+			fields: 'question'
+		});
+		expect(await questions.isTodaysQuestion('q20000000000002', '2026-11-30')).toBe(false);
+		lists.class_dailies = [];
+		expect(await questions.isTodaysQuestion(q1, '2026-11-30')).toBe(false);
 	});
 
 	it("gives a question's picture URL, and copies an icon's picture", async () => {

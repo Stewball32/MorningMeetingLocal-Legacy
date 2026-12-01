@@ -14,7 +14,7 @@ slide is `#lib/slides/question/README.md`.
 | `#lib/videos.ts`                                   | the Videos list, pure: what plays, names, search, usage, the "New video" form           |
 | `#lib/pb/videos.ts`                                | PocketBase: list, map, create, update, delete, usage                                    |
 | `#lib/questions.ts`                                | the questions, pure: `pickRandom`, search, media, the day's state, the follow-up's sign |
-| `#lib/pb/questions.ts`                             | PocketBase: list, get, create, update, delete, `markAsked`, `askedDays`, pictures       |
+| `#lib/pb/questions.ts`                             | PocketBase: list, get, create, update, delete, `markAsked`, `askedDays`, pictures, …    |
 | `#lib/pads/qotd.ts`                                | the pads' side: Yes/No, the key `qotd:<id>`, the question spec                          |
 | `#lib/search.ts`                                   | `searchByText`: the guest search's matching for any list                                |
 
@@ -102,8 +102,11 @@ taken name: `validation_not_unique` on `name`), `deleteVideo(id)`, `videoUsage(i
 `listQuestions()` (by text, with `expand.video`; `QuestionsMissingError` without migration 9: the
 slide says it isn't set up), `QUESTIONS_WATCH` (`{ expand: 'video' }` for a LiveList's live events),
 `getQuestion(id)` (null when gone), `createQuestion(fields, image?)`, `updateQuestion(id, fields,
-image?)` (`null` removes the picture), `deleteQuestion(id)` (answers stay), `markAsked(id, today)`,
-`askedDays(id)` (days whose `class_dailies.question` lists it: the delete confirm),
+image?)` (`null` removes the picture), `deleteQuestion(id)` (answers stay), `markAsked(id, date)`
+(sets `last_asked`: today on a pick, or back to its date from before), `askedDays(id)` (the delete
+confirm: days whose `class_dailies.question` lists it and on which it was the day's question in
+the end or someone answered it), `isTodaysQuestion(id, today)` (today's `class_dailies.question`
+has it as the day's question: the delete confirm's warning),
 `questionPictureUrl(question, thumb?)`, `iconPicture(icon)` ("Choose from Icons": the icon's file,
 fetched with `fetchPicture` from `#lib/pb/people.ts`, to pass as `image`).
 

@@ -134,7 +134,10 @@ export function askedLine(days: number | null): string {
 	return `It was asked on ${plural(days, 'day')}.`;
 }
 
-/** Whether the question was picked today (its delete then warns that the slide loses it). */
+/**
+ * Whether the question was picked today (by its last_asked; its delete warns that the slide loses
+ * it when today's record can't be looked up: see isTodaysQuestion).
+ */
 export const askedToday = (question: Pick<QuestionRecord, 'last_asked'>, today: string) =>
 	daysSinceAsked(question.last_asked ?? '', today) === 0;
 

@@ -7,14 +7,16 @@ import type { WatchOptions } from './live.ts';
 import { iconPictureUrl } from './icons.ts';
 import { fetchPicture } from './people.ts';
 import {
-	countRecords,
+	COUNT_TIMEOUT_MS,
 	recordFileUrl,
 	withFile,
 	writeOptions,
 	type FileChange
 } from './requests.ts';
-import type { IconRecord, QuestionRecord } from './types.ts';
-import { QUESTIONS, type QuestionFields } from '#lib/questions.ts';
+import type { ClassDaily, IconRecord, QuestionRecord } from './types.ts';
+import { hasPicks, type AnswerRecord } from '#lib/pads/protocol.ts';
+import { qotdKey } from '#lib/pads/qotd.ts';
+import { QUESTIONS, questionDayOf, type QuestionFields } from '#lib/questions.ts';
 
 /** PocketBase has no questions collection: the migration 1795344913_questions.js isn't applied. */
 export class QuestionsMissingError extends Error {
@@ -116,14 +118,46 @@ export function markAsked(id: string, date: string): Promise<QuestionRecord> {
 }
 
 /**
- * On how many days the question was picked (its delete confirm: "It was asked on 3 days"): the
- * days whose class_dailies.question lists it (`id` or `asked`, see QuestionDay). A day that picked
- * it and then changed to another question counts too.
+ * On how many days the question was asked (its delete confirm: "It was asked on 3 days"): the
+ * days whose class_dailies.question lists it (`id` or `asked`, see QuestionDay) and on which it
+ * was the day's question in the end (today: the one on the slide) or someone answered it. A
+ * question changed for another before anyone answered it wasn't asked that day.
  */
-export function askedDays(id: string): Promise<number> {
-	// ~ is "contains" on the column's JSON text: a record id (15 letters and digits) can't be part
-	// of anything else in it
-	return countRecords('class_dailies', pb.filter('question ~ {:id}', { id }));
+export async function askedDays(id: string): Promise<number> {
+	const options = { requestKey: null, signal: AbortSignal.timeout(COUNT_TIMEOUT_MS) };
+	const [days, answers] = await Promise.all([
+		// ~ is "contains" on the column's JSON text: a record id (15 letters and digits) can't be
+		// part of anything else in it
+		pb.collection('class_dailies').getFullList<Pick<ClassDaily, 'date' | 'question'>>({
+			filter: pb.filter('question ~ {:id}', { id }),
+			fields: 'date,question',
+			...options
+		}),
+		pb.collection('answers').getFullList<Pick<AnswerRecord, 'date' | 'value'>>({
+			filter: pb.filter('question = {:key}', { key: qotdKey(id) }),
+			fields: 'date,value',
+			...options
+		})
+	]);
+	const answered = new Set(answers.filter((row) => hasPicks(row.value)).map((row) => row.date));
+	return days.filter((day) => questionDayOf(day.question).id === id || answered.has(day.date))
+		.length;
+}
+
+/**
+ * Whether the question is on the slide today (`today`: YYYY-MM-DD): today's
+ * class_dailies.question has it as the day's question. (Its delete confirm warns then. A question
+ * picked earlier today and changed for another isn't.)
+ */
+export async function isTodaysQuestion(id: string, today: string): Promise<boolean> {
+	const page = await pb.collection('class_dailies').getList<Pick<ClassDaily, 'question'>>(1, 1, {
+		filter: pb.filter('date = {:today}', { today }),
+		sort: 'created,id',
+		fields: 'question',
+		requestKey: null,
+		signal: AbortSignal.timeout(COUNT_TIMEOUT_MS)
+	});
+	return questionDayOf(page.items[0]?.question).id === id;
 }
 
 /**
