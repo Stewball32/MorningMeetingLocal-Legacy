@@ -91,6 +91,7 @@ const answers = liveAnswers({ date }); // the presenter's classDaily.date, or th
 | `toggle({ question, answerer, choiceId, by })` | a tap: picks or takes off, shows at once, saves through the queue; returns the new set. `question` is the PadQuestion (needs `key`, `kind`, `choices`, `round`). Run the tap guard first |
 | `isPending(key, answerer)`                     | a tap of this device not saved yet (the pad's small dot)                                                                                                                                 |
 | `unsentSince`                                  | since when (`Date.now()`) a set hasn't reached PocketBase, or null: show adults "Not connected…" once it is 10 s ago                                                                     |
+| `isGone(key)`                                  | a save to this question was refused because it doesn't exist any more (deleted): the pad says "Look at the board!"                                                                       |
 | `row(key, answerer)`                           | the live row                                                                                                                                                                             |
 | `refetch()`, `restart()`                       | a pad's `checkLive`: load again; stop and start the live updates and load                                                                                                                |
 
@@ -102,6 +103,11 @@ dropped; a tap on an unsent set is sent as a retry too, and a row the retry foun
 until the live rows have it; a row holding exactly what this device last sent is its own save
 that got through after all, and later taps go on top of it), drops a set the server refuses (400) without retrying, and lets queued saves finish
 after the screen is gone (the queue is module-level: → never waits).
+
+**A deleted question:** when the server refuses a save because its question doesn't exist (a
+Question of the Day deleted while the pads still showed it, with no presenter open to take it
+off), `isGone(key)` turns true, and the pad (`PadLive.drawn`, which the pad page draws instead of
+`shown`) says "Look at the board!" until the board publishes another question.
 
 **After midnight** `toggle` saves nothing and reloads the page (`onDayChanged`; the presenter's
 `watchDay` lets taps through while a dialog is open, so this is what keeps the board's sheet from

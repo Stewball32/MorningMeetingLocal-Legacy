@@ -3,7 +3,7 @@ import { ClientResponseError, type RecordModel, type RecordSubscription } from '
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import type { CollectionWatch } from '#lib/pb/live.ts';
 import type { GuestDaily, IconRecord, Person, PersonDaily } from '#lib/pb/types.ts';
-import { AnswerQueue } from './answers.ts';
+import { AnswerQueue, type SaveAnswer } from './answers.ts';
 import { FEELINGS_QUESTION } from './feelings.ts';
 import { LiveAnswers } from './liveAnswers.svelte.ts';
 import type { PadRequests, Pointer } from './padData.ts';
@@ -16,6 +16,7 @@ import {
 	PEOPLE_STALE_MS
 } from './padLive.svelte.ts';
 import type { AnswerRecord, PadQuestion } from './protocol.ts';
+import { qotdQuestion } from './qotd.ts';
 import {
 	ann,
 	bo,
@@ -54,7 +55,11 @@ const pointer = (pads: Pointer['pads'], fields: Partial<Pointer> = {}): Pointer 
 
 type Watched = { watch: CollectionWatch<RecordModel>; options: unknown; stop: () => Promise<void> };
 
-const setup = (initialPointer: Pointer | null = null) => {
+const setup = (
+	initialPointer: Pointer | null = null,
+	/** how the answer queue saves (by default: the row it was given) */
+	save: (save: SaveAnswer) => Promise<AnswerRecord> = async (s) => s.known!
+) => {
 	/** live updates by collection (the latest one set up) */
 	const watched = new Map<string, Watched>();
 	const watchCalls: string[] = [];
@@ -81,7 +86,7 @@ const setup = (initialPointer: Pointer | null = null) => {
 		listGuests: vi.fn(async () => server.guests),
 		loadIcons: vi.fn(async () => server.icons)
 	};
-	const queue = new AnswerQueue({ save: async (s) => s.known!, visible: () => true });
+	const queue = new AnswerQueue({ save, visible: () => true });
 	const watchAll = watch as unknown as typeof import('#lib/pb/live.ts').watchCollection;
 	const answers = new LiveAnswers({
 		date: TODAY,
@@ -175,6 +180,37 @@ describe('PadLive', () => {
 		// people and icons were just loaded with the page
 		expect(requests.listPeople).not.toHaveBeenCalled();
 		expect(live.status).toBe('live');
+		live.stop();
+	});
+
+	it('draws "Look at the board!" once an answer is refused because the question was deleted', async () => {
+		// the pads were left on a Question of the Day (no board open to take it off), then it was
+		// deleted on the Questions page
+		const snow = { ...qotdQuestion({ id: 'gone00000000001', text: 'Do you like snow?' }) };
+		const now = { ...snow, round: 0, screen: 'screen000001', at: '2026-11-30T09:00:00.000Z' };
+		const { live, answers, event } = setup(pointer({ now }), async () => {
+			throw new ClientResponseError({
+				status: 400,
+				response: { message: 'Answer pads: there is no question gone00000000001.' }
+			});
+		});
+		live.start();
+		await settle();
+		expect(live.drawn?.key).toBe(snow.key);
+		answers.toggle({
+			question: live.drawn!,
+			answerer: { person: ann },
+			choiceId: 'yes',
+			by: 'self'
+		});
+		await vi.advanceTimersByTimeAsync(0);
+		await settle();
+		// the board's record still names it; the pad draws "Look at the board!"
+		expect(live.shown?.key).toBe(snow.key);
+		expect(live.drawn).toBeNull();
+		// Feelings, published next, is drawn as usual
+		event('class_dailies', 'update', pointer({ now: question() }));
+		expect(live.drawn?.key).toBe('feelings');
 		live.stop();
 	});
 

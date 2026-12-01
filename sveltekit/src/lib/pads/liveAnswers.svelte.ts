@@ -356,6 +356,15 @@ export class LiveAnswers {
 		return this.#queue.isPending({ date: this.date, question, key });
 	}
 
+	/**
+	 * True once a save to `question` was refused because it doesn't exist any more (a Question of
+	 * the Day deleted while the pads showed it; see AnswerQueue.isGone).
+	 */
+	isGone(question: string): boolean {
+		void this.#queueVersion;
+		return this.#queue.isGone(this.date, question);
+	}
+
 	/** Since when (Date.now()) a set hasn't reached PocketBase, or null (see AnswerQueue). */
 	get unsentSince(): number | null {
 		void this.#queueVersion;

@@ -2,7 +2,9 @@
 // refuses. The same cases run against a real PocketBase in the core builder's server-check suite.
 import { createRequire } from 'node:module';
 import { fileURLToPath } from 'node:url';
+import { ClientResponseError } from 'pocketbase';
 import { describe, expect, it } from 'vitest';
+import { isNoQuestion } from './answers.ts';
 import { FEELING_IDS } from './feelings.ts';
 
 interface Answer {
@@ -149,6 +151,20 @@ describe('the server check on answers', () => {
 		expect(problem({ question: gone, value: { choices: ['yes'] } })).toMatch(
 			/no question zzzzzzzzzz00000/
 		);
+		// the pads know this refusal (a deleted question: "Look at the board!"), in PocketBase's
+		// words for the hook's error (answers.pb.js: `answer pads: ${problem}`), and no other one
+		const refused = (why: string) =>
+			new ClientResponseError({
+				status: 400,
+				response: { status: 400, message: `Answer pads: ${why}.`, data: {} }
+			});
+		expect(isNoQuestion(refused(problem({ question: gone, value: null })))).toBe(true);
+		expect(
+			isNoQuestion(refused(problem({ question: 'feelings', value: { choices: ['grumpy'] } })))
+		).toBe(false);
+		expect(
+			isNoQuestion(refused(problem({ question: gone, person: '', guest: 'nobody', value: null })))
+		).toBe(false);
 		expect(problem({ question: gone, value: null })).toMatch(/no question/);
 		// without a way to look questions up (no questions collection), none can be saved
 		expect(

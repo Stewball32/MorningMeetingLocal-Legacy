@@ -53,6 +53,15 @@ const refusal = (error: unknown) =>
 	(error as { response?: { message?: string } } | null)?.response?.message ?? String(error);
 
 /**
+ * PocketBase refused a save because its question doesn't exist: a Question of the Day deleted
+ * while a pad still showed it (the server check's words, pocketbase/pb_hooks/answers_check.js).
+ */
+export const isNoQuestion = (error: unknown) =>
+	error instanceof ClientResponseError &&
+	error.status === 400 &&
+	/\bthere is no question\b/i.test(refusal(error));
+
+/**
  * Today's answers (every question). Throws if PocketBase can't be reached; a 404 means there is
  * no answers collection (isNoCollection: the migration isn't applied).
  */
@@ -262,6 +271,8 @@ export class AnswerQueue {
 	readonly #lastSaved = new Map<string, Saved>();
 	readonly #listeners = new Set<() => void>();
 	readonly #sources = new Set<RowSource>();
+	/** The questions (`date|question`) a save was refused for because they don't exist. */
+	readonly #gone = new Set<string>();
 	readonly #save: (save: SaveAnswer) => Promise<AnswerRecord>;
 	readonly #find: (slot: AnswerSlot) => Promise<AnswerRecord | null>;
 	readonly #retryMs: number;
@@ -330,6 +341,14 @@ export class AnswerQueue {
 		for (const entry of this.#entries.values())
 			if (entry.date === date && entry.question === question) own.set(entry.key, entry.round);
 		return [...own].map(([key, round]) => ({ key, round }));
+	}
+
+	/**
+	 * True once a save to the day's question was refused because the question doesn't exist (a
+	 * Question of the Day deleted while the pads showed it): a pad then shows "Look at the board!".
+	 */
+	isGone(date: string, question: string): boolean {
+		return this.#gone.has(`${date}|${question}`);
 	}
 
 	/**
@@ -520,6 +539,7 @@ export class AnswerQueue {
 				console.error(
 					`answer pads: ${entry.key}'s ${entry.question} answer wasn't saved, and won't be tried again: ${refusal(error)}`
 				);
+				if (isNoQuestion(error)) this.#gone.add(`${entry.date}|${entry.question}`);
 				this.#entries.delete(id);
 			} else {
 				console.error(
@@ -569,6 +589,7 @@ export class AnswerQueue {
 	clear() {
 		this.#entries.clear();
 		this.#lastSaved.clear();
+		this.#gone.clear();
 		clearTimeout(this.#retryTimer);
 		this.#retryTimer = undefined;
 		this.#listenForVisible(false);

@@ -108,7 +108,7 @@
 
 	// --- Today's lists ----------------------------------------------------------------------------
 
-	const question = $derived(live.shown);
+	const question = $derived(live.drawn);
 	const invited = $derived(
 		invitedAnswerers(question?.who ?? 'present', live.people, live.dailyMap, live.guestDailies)
 	);
