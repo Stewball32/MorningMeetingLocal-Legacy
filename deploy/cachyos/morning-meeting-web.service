@@ -1,0 +1,16 @@
+# Morning Meeting's web app (the built SvelteKit app on Node), as a systemd *user* service.
+# Install: see CLASSROOM-SERVER.md. Assumes the checkout is ~/MorningMeeting; change the path if not.
+# Build first (pnpm build); the PocketBase address is baked in at build time from sveltekit/.env.
+[Unit]
+Description=Morning Meeting: web app
+After=morning-meeting-pocketbase.service
+
+[Service]
+WorkingDirectory=%h/MorningMeeting/sveltekit
+Environment=HOST=0.0.0.0 PORT=3000 ORIGIN=http://meet.local:3000
+ExecStart=/usr/bin/env node build
+Restart=on-failure
+RestartSec=3
+
+[Install]
+WantedBy=default.target

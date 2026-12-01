@@ -23,7 +23,10 @@ export default defineConfig({
 			...(testing && { outDir: '.svelte-kit-vitest' })
 		})
 	],
-	preview: { host: '0.0.0.0', allowedHosts: ['meet.lan'] },
+	// The classroom addresses: meet.lan (the Pi, through the router) and meet.local (the CachyOS
+	// server, through mDNS). Vite refuses any other name (IP addresses always work).
+	server: { allowedHosts: ['meet.lan', 'meet.local'] },
+	preview: { host: '0.0.0.0', allowedHosts: ['meet.lan', 'meet.local'] },
 	test: {
 		projects: [
 			{
