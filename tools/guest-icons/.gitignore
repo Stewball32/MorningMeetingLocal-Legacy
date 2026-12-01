@@ -1,0 +1,4 @@
+# The downloaded pictures (about 6 MB; `guest-icons.mjs download` gets them) and the contact sheet
+# `guest-icons.mjs preview` writes.
+png/
+preview.html
