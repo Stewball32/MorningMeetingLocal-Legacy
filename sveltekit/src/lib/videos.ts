@@ -15,7 +15,7 @@ import type { FieldErrors } from '#lib/editor/form.ts';
 import { joinWords } from '#lib/icons/icons.ts';
 import type { Person, QuestionRecord, SettingsRecord, VideoRecord } from '#lib/pb/types.ts';
 import { displayName } from '#lib/people/people.ts';
-import { MAX_SECONDS, formatTime, parseTime, parseYouTube } from '#lib/people/youtube.ts';
+import { MAX_SECONDS, formatTime, parseTypedTime, parseYouTube } from '#lib/people/youtube.ts';
 import { searchByText } from '#lib/search.ts';
 import type { VideoClip } from '#lib/slides/attendance/video.ts';
 
@@ -354,8 +354,8 @@ export function validateVideoForm(
 	else if (parsed.kind === 'invalid' && !keptOdd)
 		errors.video = "That doesn't look like a YouTube link or video ID.";
 
-	const from = parseTime(values.start);
-	const to = parseTime(values.end);
+	const from = parseTypedTime(values.start);
+	const to = parseTypedTime(values.end);
 	if (values.start.trim() && from === undefined) errors.start = TIME_HELP;
 	else if (from !== undefined && from > MAX_SECONDS) errors.start = TOO_LONG;
 	if (values.end.trim() && to === undefined) errors.end = TIME_HELP;
@@ -373,8 +373,8 @@ export function videoFieldsFromForm(values: VideoFormValues): VideoFields {
 		name: values.name.trim(),
 		// an odd saved id only gets past validateVideoForm unchanged: it is kept as it was
 		youtube_id: parsed.kind === 'video' ? parsed.id : values.video.trim(),
-		start: parseTime(values.start) ?? 0,
-		end: parseTime(values.end) ?? 0
+		start: parseTypedTime(values.start) ?? 0,
+		end: parseTypedTime(values.end) ?? 0
 	};
 }
 
@@ -382,8 +382,8 @@ export function videoFieldsFromForm(values: VideoFormValues): VideoFields {
 export function clipFromForm(values: VideoFormValues): VideoClip | null {
 	const parsed = parseYouTube(values.video);
 	if (parsed.kind !== 'video') return null;
-	const start = values.start.trim() ? parseTime(values.start) : 0;
-	const end = values.end.trim() ? parseTime(values.end) : 0;
+	const start = values.start.trim() ? parseTypedTime(values.start) : 0;
+	const end = values.end.trim() ? parseTypedTime(values.end) : 0;
 	if (start === undefined || end === undefined || start > MAX_SECONDS || end > MAX_SECONDS)
 		return null;
 	const clip: VideoClip = { id: parsed.id };

@@ -365,6 +365,14 @@ describe('the "New video" and edit form', () => {
 		expect(clipFromForm(emptyVideoForm({ video: ID, end: '0:00' }))).toEqual({ id: ID });
 	});
 
+	it('refuses a decimal ("1.30" would be a 1-second clip): it asks for m:ss', () => {
+		const values = emptyVideoForm({ name: 'X', video: ID, start: '0:05', end: '1.30' });
+		expect(validateVideoForm(values, videos).end).toMatch(/like 3:21/);
+		expect(clipFromForm(values)).toBeNull();
+		expect(validateVideoForm({ ...values, end: '1:30' }, videos)).toEqual({});
+		expect(videoFieldsFromForm({ ...values, end: '1:30' })).toMatchObject({ start: 5, end: 90 });
+	});
+
 	it("shows a saved video's times as m:ss, and maps PocketBase's errors to the fields", () => {
 		expect(videoFormFrom(video({ start: 201, end: 223, name: 'Welcome song' }))).toEqual({
 			video: ID,

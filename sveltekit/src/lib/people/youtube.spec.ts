@@ -4,6 +4,7 @@ import {
 	formatTime,
 	MAX_SECONDS,
 	parseTime,
+	parseTypedTime,
 	parseYouTube,
 	slideVideoUrl
 } from './youtube.ts';
@@ -44,6 +45,16 @@ describe('parseTime', () => {
 			expect(parseTime(text)).toBeUndefined();
 		}
 	);
+
+	it('typed in a time box, a decimal is refused ("1.30" is 1:30 with the wrong key)', () => {
+		expect(parseTypedTime('1.30')).toBeUndefined();
+		expect(parseTypedTime('90.7')).toBeUndefined();
+		expect(parseTypedTime('1:30')).toBe(90);
+		expect(parseTypedTime(' 201 ')).toBe(201);
+		expect(parseTypedTime('1m30s')).toBe(90);
+		expect(parseTypedTime('')).toBeUndefined();
+		expect(parseTypedTime(null)).toBeUndefined();
+	});
 
 	it('treats null and undefined as empty', () => {
 		expect(parseTime(null)).toBeUndefined();

@@ -55,6 +55,17 @@ export function parseTime(text: string | null | undefined): number | undefined {
 	return undefined;
 }
 
+/**
+ * Reads a time a person typed into a time box (the Videos list's form): as parseTime, but a
+ * decimal is refused (undefined) rather than read as seconds: "1.30" typed there is nearly always
+ * 1:30 with the wrong key, and would make a 1-second clip. (A link's `t=90.5` is still read by
+ * parseTime.)
+ */
+export function parseTypedTime(text: string | null | undefined): number | undefined {
+	if ((text ?? '').includes('.')) return undefined;
+	return parseTime(text);
+}
+
 /** 90 -> "1:30", 3723 -> "1:02:03". */
 export function formatTime(totalSeconds: number): string {
 	const s = Math.max(0, Math.floor(totalSeconds));

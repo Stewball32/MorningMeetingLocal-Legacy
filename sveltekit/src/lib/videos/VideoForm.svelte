@@ -21,7 +21,12 @@
 	import { changedFields, hasErrors, sameValues, type SaveOutcome } from '#lib/editor/form.ts';
 	import { createVideo, updateVideo } from '#lib/pb/videos.ts';
 	import type { VideoRecord } from '#lib/pb/types.ts';
-	import { describeTimeIssues, formatTime, parseTime, parseYouTube } from '#lib/people/youtube.ts';
+	import {
+		describeTimeIssues,
+		formatTime,
+		parseTypedTime,
+		parseYouTube
+	} from '#lib/people/youtube.ts';
 	import { sameClip, timesState, withTypedTime, withVideoText } from '#lib/settings/settings.ts';
 	import {
 		youtubeEmbedUrl,
@@ -149,7 +154,7 @@
 	function timeHint(text: string, empty: string): string {
 		const value = text.trim();
 		if (!value) return empty;
-		const seconds = parseTime(value);
+		const seconds = parseTypedTime(value);
 		if (seconds === undefined) return 'minutes:seconds, like 3:21';
 		if (seconds === 0) return `0:00: ${empty}`;
 		return formatTime(seconds) === value ? 'minutes:seconds' : `that is ${formatTime(seconds)}`;
