@@ -220,9 +220,10 @@ off rather than deleting it, or leave out its group with `--groups`.
 The names are Unicode's English names for the emoji, like "Red Apple" or "Woman's Hat". A few that
 a kindergarten wouldn't say are renamed: Ladybug, Sheep, Bee, Dinosaur, Germ, Tree, Orange, Corn,
 Fried Egg, Chicken Leg, Juice Box, Football, Golf, Dice, Hugging Face, Yummy Face, Silly Face,
-Flip-flop (Unicode's "Thong Sandal"), Capital Letters, Lowercase Letters, Numbers, ABC, and
-Number 0 to Number 10. If the Icons page already has the old name (for example "Lady Beetle"), the
-renamed picture is skipped too, so you don't get the same picture twice.
+Flip-flop (Unicode's "Thong Sandal"), Car and Oncoming Car ("Automobile"), SUV, Big Truck
+("Articulated Lorry"), Capital Letters, Lowercase Letters, Numbers, ABC, and Number 0 to Number 10.
+If the Icons page already has the old name (for example "Lady Beetle" or "Automobile"), the
+renamed picture is skipped too, so you don't get the same picture twice, and `tag` still tags it.
 
 ## License
 

@@ -629,6 +629,10 @@ export const RENAMES = {
 	'face savoring food': 'Yummy Face',
 	'zany face': 'Silly Face',
 	'thong sandal': 'Flip-flop', // like "T-shirt"; "thong" is also underwear in US English
+	automobile: 'Car',
+	'oncoming automobile': 'Oncoming Car',
+	'sport utility vehicle': 'SUV',
+	'articulated lorry': 'Big Truck', // a semi, beside the Delivery Truck and the Pickup Truck
 	'input latin uppercase': 'Capital Letters',
 	'input latin lowercase': 'Lowercase Letters',
 	'input latin letters': 'ABC',

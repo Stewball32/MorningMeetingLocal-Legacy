@@ -603,7 +603,14 @@ test('names: Title Case, a plain apostrophe, the renames', () => {
 				keycap: [line('keycap: 10'), line('keycap: 0')],
 				science: [line('dna')],
 				'face-tongue': [line('face savoring food')],
-				clothing: [line('thong sandal')]
+				clothing: [line('thong sandal')],
+				'transport-ground': [
+					line('automobile'),
+					line('oncoming automobile'),
+					line('sport utility vehicle'),
+					line('articulated lorry'),
+					line('racing car')
+				]
 			})
 		)
 	);
@@ -614,6 +621,14 @@ test('names: Title Case, a plain apostrophe, the renames', () => {
 	const flipFlop = result.wanted.find((entry) => entry.name === 'Flip-flop');
 	assert.equal(flipFlop?.cldr, 'Thong Sandal');
 	assert.equal(flipFlop.group, 'clothing');
+	// a kindergarten's words for the vehicles; the Unicode name is kept to skip and tag by
+	const renamed = (cldr) => result.wanted.find((entry) => entry.cldr === cldr);
+	assert.equal(renamed('Automobile')?.name, 'Car');
+	assert.equal(renamed('Oncoming Automobile')?.name, 'Oncoming Car');
+	assert.equal(renamed('Sport Utility Vehicle')?.name, 'SUV');
+	assert.equal(renamed('Articulated Lorry')?.name, 'Big Truck');
+	assert.equal(renamed('Articulated Lorry').tag, 'vehicles/ground');
+	assert.ok(result.wanted.some((entry) => entry.name === 'Racing Car' && !entry.cldr));
 	assert.ok(result.wanted.some((entry) => entry.name === 'Number 10'));
 	assert.ok(result.wanted.some((entry) => entry.name === 'Number 0'));
 	assert.ok(result.wanted.some((entry) => entry.name === 'Yummy Face'));
@@ -842,6 +857,17 @@ test('manifest: what the spec leaves out is out; holiday decorations and the gue
 	const flipFlop = manifest.icons.find((icon) => icon.name === 'Flip-flop');
 	assert.equal(flipFlop.cldr, 'Thong Sandal'); // skipped too when "Thong Sandal" is there
 	assert.equal(flipFlop.file, '1fa74.png');
+	// the vehicles a kindergarten says, skipped and tagged by their Unicode names too ("Automobile"
+	// is how the vehicles group came in before)
+	for (const [name, cldr, file] of [
+		['Car', 'Automobile', '1f697.png'],
+		['Oncoming Car', 'Oncoming Automobile', '1f698.png'],
+		['SUV', 'Sport Utility Vehicle', '1f699.png'],
+		['Big Truck', 'Articulated Lorry', '1f69b.png']
+	]) {
+		const icon = manifest.icons.find((i) => i.name === name);
+		assert.deepEqual([icon?.cldr, icon?.file, icon?.tag], [cldr, file, 'vehicles/ground'], name);
+	}
 	const count = (key) => manifest.icons.filter((icon) => icon.group === key).length;
 	// the guest groups as the owner imported them (342 with the six), unchanged
 	assert.deepEqual(GUEST_GROUPS.map(count), [132, 29, 122, 33, 18, 7]);
