@@ -55,6 +55,8 @@
 // title, picture, birthday, video ...), checked in again, given answers, attendance or deleted,
 // or once a check-in it linked was changed, unless MM_GUESTS_FORCE_DOWN=1 is set: then it rolls
 // back anyway, and their later check-ins stay as one-off visitors (with the person's name).
+// Without legacy_guest_conversion (it found no visitors, or the record was deleted once there was
+// no going back) down changes nothing.
 // PocketBase exits with status 0 even when a migration fails, so check that it printed
 // "Applied 1795344914_guests_to_people.js" (or "Reverted 1795344914_guests_to_people.js").
 
@@ -523,14 +525,14 @@ migrate(
 		if (!icons) refuse(`the icons collection (${ICONS_ID}) is missing`);
 		const answersCollection = find(ANSWERS_ID);
 
-		// --- The log: made once, then added to ------------------------------------------------
+		// --- The log: made once there is something to change, then added to ------------------
 		let log = find(LOG_ID) || find(LOG);
-		if (log) {
+		if (log)
 			for (const name of ['kind', 'person', 'name', 'data'])
 				if (!log.fields.getByName(name))
 					refuse(`the collection "${log.name}" (${log.id}) has no "${name}" field`);
-		} else {
-			log = new Collection({
+		const makeLog = () => {
+			const made = new Collection({
 				id: LOG_ID,
 				name: LOG,
 				type: 'base',
@@ -634,8 +636,9 @@ migrate(
 					}
 				]
 			});
-			app.save(log);
-		}
+			app.save(made);
+			return made;
+		};
 
 		// --- What is there now ------------------------------------------------------------------
 		const visitors = all(
@@ -688,6 +691,7 @@ migrate(
 			);
 			return;
 		}
+		if (!log) log = makeLog();
 
 		// whole rows, to put back exactly (every column, as stored: text, numbers or null)
 		const SAFE_COLUMN = /^[A-Za-z0-9_]+$/;
@@ -964,16 +968,15 @@ migrate(
 				.bind(params || {})
 				.execute();
 
+		// Up makes its record only when it changes something; without one there is nothing to undo
+		// (or the record was deleted on purpose, once there was no going back: then the guests it
+		// made stay as they are).
 		const log = find(LOG_ID) || find(LOG);
 		if (!log) {
-			if (!forced)
-				throw new Error(
-					`guests to people migration: not rolling back: its record of what it did (${LOG}) is ` +
-						"missing, so it can't be undone. Restore the pb_data copy (or the dashboard backup) " +
-						'from before the update, or run again with MM_GUESTS_FORCE_DOWN=1 to leave the guests ' +
-						'as they are and only mark it undone.'
-				);
-			say(`MM_GUESTS_FORCE_DOWN=1: ${LOG} is missing, the guests stay as they are`);
+			say(
+				`nothing to undo: there is no ${LOG} (it found no earlier visitors, or that record ` +
+					'was deleted since: then the guests it made stay as they are)'
+			);
 			return;
 		}
 		const entries = all(`SELECT kind, person, data FROM \`${log.name}\` ORDER BY created, id`, {
