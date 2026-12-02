@@ -1,0 +1,614 @@
+// The rules that pick Google Noto emoji pictures for the Icons page: the groups, what is left out
+// (with why) and the names. build-manifest.mjs applies them to Unicode's emoji-test.txt and writes
+// manifest.json; rules.test.mjs checks them. Nothing here reads files or the network.
+//
+// - Only "fully-qualified" emoji are used, and only their default (yellow) form: no skin tones.
+// - Every Unicode subgroup belongs to one group. A subgroup Unicode adds later stops the build
+//   until it is given a group here, so nothing new slips in unreviewed.
+// - School-appropriate: EXCLUDE (by name), EXCLUDE_SUBGROUPS (a whole subgroup, with a few
+//   exceptions) and EXCLUDE_PATTERNS (variants, and newer emoji whose name says a weapon,
+//   alcohol or tobacco). Each one left out is recorded with its reason under "excluded".
+//   Judgement calls that stay are in KEPT, with theirs, under "kept".
+// - Names: Unicode's (CLDR) English name in Title Case, with a plain ' for its curly ’, except
+//   RENAMES and renameRule(). Names are unique ignoring case across every group: the build stops
+//   if not.
+
+/**
+ * In the Icons page's category order (sveltekit/src/lib/icons/categories.ts): the key is the
+ * icon's category, the label the page's name for it.
+ * - `default`: `import` with no --groups adds this group (the six guest groups).
+ * - `forGuests`: the icons `import` adds from this group are offered to guests (Guests on).
+ *   The others come in with Guests off; switch some on on the Icons page.
+ * - `optIn`: only when named with --groups (never with --all).
+ */
+export const GROUPS = [
+	{
+		key: 'animals',
+		label: 'Animals',
+		default: true,
+		forGuests: true,
+		subgroups: [
+			'animal-mammal',
+			'animal-bird',
+			'animal-amphibian',
+			'animal-reptile',
+			'animal-marine',
+			'animal-bug'
+		]
+	},
+	{
+		key: 'plants',
+		label: 'Plants',
+		default: true,
+		forGuests: true,
+		subgroups: ['plant-flower', 'plant-other']
+	},
+	{
+		key: 'food',
+		label: 'Food & drink',
+		default: true,
+		forGuests: true,
+		subgroups: [
+			'food-fruit',
+			'food-vegetable',
+			'food-prepared',
+			'food-asian',
+			'food-sweet',
+			'drink',
+			'dishware'
+		]
+	},
+	{
+		key: 'sports',
+		label: 'Sports',
+		default: true,
+		forGuests: true,
+		subgroups: ['sport', 'award-medal']
+	},
+	{ key: 'games', label: 'Games & toys', default: true, forGuests: true, subgroups: ['game'] },
+	{ key: 'art', label: 'Art', default: true, forGuests: true, subgroups: ['arts & crafts'] },
+	{
+		key: 'vehicles',
+		label: 'Vehicles',
+		default: false,
+		forGuests: false,
+		subgroups: ['transport-ground', 'transport-air', 'transport-water']
+	},
+	{
+		key: 'sky',
+		label: 'Sky & weather',
+		default: false,
+		forGuests: false,
+		subgroups: ['sky & weather']
+	},
+	{
+		key: 'smileys',
+		label: 'Faces',
+		default: false,
+		forGuests: false,
+		subgroups: [
+			'face-smiling',
+			'face-affection',
+			'face-tongue',
+			'face-hand',
+			'face-neutral-skeptical',
+			'face-sleepy',
+			'face-unwell',
+			'face-hat',
+			'face-glasses',
+			'face-concerned',
+			'face-negative',
+			'face-costume',
+			'cat-face',
+			'monkey-face',
+			'heart',
+			'emotion'
+		]
+	},
+	{
+		key: 'people',
+		label: 'People & hands',
+		default: false,
+		forGuests: false,
+		subgroups: [
+			'hand-fingers-open',
+			'hand-fingers-partial',
+			'hand-single-finger',
+			'hand-fingers-closed',
+			'hands',
+			'hand-prop',
+			'body-parts',
+			'person',
+			'person-gesture',
+			'person-role',
+			'person-fantasy',
+			'person-activity',
+			'person-sport',
+			'person-resting',
+			'family',
+			'person-symbol'
+		]
+	},
+	{
+		key: 'places',
+		label: 'Places',
+		default: false,
+		forGuests: false,
+		subgroups: [
+			'place-map',
+			'place-geographic',
+			'place-building',
+			'place-religious', // all left out: see EXCLUDE_SUBGROUPS
+			'place-other',
+			'hotel'
+		]
+	},
+	{
+		key: 'events',
+		label: 'Holidays & events',
+		default: false,
+		forGuests: false,
+		subgroups: ['event']
+	},
+	{ key: 'clothing', label: 'Clothes', default: false, forGuests: false, subgroups: ['clothing'] },
+	{
+		key: 'objects',
+		label: 'Things',
+		default: false,
+		forGuests: false,
+		subgroups: [
+			'time', // hourglasses, clocks and watches (Unicode has them under Travel & Places)
+			'sound',
+			'music',
+			'musical-instrument',
+			'phone',
+			'computer',
+			'light & video',
+			'book-paper',
+			'money',
+			'mail',
+			'writing',
+			'office',
+			'lock',
+			'tool',
+			'science',
+			'medical',
+			'household',
+			'other-object'
+		]
+	},
+	{
+		key: 'symbols',
+		label: 'Symbols',
+		default: false,
+		forGuests: false,
+		subgroups: [
+			'transport-sign',
+			'warning',
+			'arrow',
+			'religion',
+			'zodiac',
+			'av-symbol',
+			'gender',
+			'math',
+			'punctuation',
+			'currency',
+			'other-symbol',
+			'keycap',
+			'alphanum',
+			'geometric'
+		]
+	},
+	{
+		key: 'flags',
+		label: 'Flags',
+		default: false,
+		forGuests: false,
+		optIn: true,
+		subgroups: ['flag', 'country-flag', 'subdivision-flag']
+	}
+];
+
+/** Unicode name (lower case) -> the group it goes to instead of its subgroup's. */
+export const MOVES = {
+	menorah: 'events', // Unicode: Symbols, religion
+	'diya lamp': 'events' // Unicode: Objects, light & video
+};
+
+const ALCOHOL_REASON = 'alcohol';
+const DEVIL =
+	'a devil, a religious figure to some families (many schools ask for no devil costumes)';
+const COUPLE = 'a kissing couple, or a couple with a heart';
+const RELIGIOUS = 'a religious symbol (a public school stays neutral)';
+const DEATH = 'death (a funeral or a grave)';
+
+/** Unicode name (lower case) -> why it is left out. */
+export const EXCLUDE = {
+	// Food & drink, games (the guest groups, as before)
+	sake: ALCOHOL_REASON,
+	'bottle with popping cork': ALCOHOL_REASON,
+	'wine glass': ALCOHOL_REASON,
+	'cocktail glass': ALCOHOL_REASON,
+	'tropical drink': ALCOHOL_REASON,
+	'beer mug': ALCOHOL_REASON,
+	'clinking beer mugs': ALCOHOL_REASON,
+	'clinking glasses': ALCOHOL_REASON,
+	'tumbler glass': ALCOHOL_REASON,
+	'kitchen knife': 'a knife',
+	'water pistol': "a toy gun (many schools don't allow toy guns)",
+	'slot machine': 'gambling',
+	'spade suit': 'a card suit (a symbol, not a picture)',
+	'heart suit': 'a card suit (a symbol, not a picture)',
+	'diamond suit': 'a card suit (a symbol, not a picture)',
+	'club suit': 'a card suit (a symbol, not a picture)',
+	// Faces
+	'face with symbols on mouth': 'swearing',
+	'pile of poo': 'toilet humour',
+	'kiss mark': 'lips (a kiss mark)',
+	'face vomiting': 'gross-out (vomit), and Nauseated Face says "I feel sick"',
+	'woozy face': 'looks drunk, and Face With Spiral Eyes says "dizzy"',
+	'smiling face with horns': DEVIL,
+	'angry face with horns': DEVIL,
+	'fight cloud': 'a fight (violence)',
+	// People & hands
+	'middle finger': 'a rude gesture',
+	'sign of the horns': 'a rude gesture in some countries, and read as devil horns',
+	mouth: 'lips (Unicode calls them "mouth"), and Tongue is there for taste',
+	'biting lip': 'sexualised',
+	kiss: COUPLE,
+	'kiss: woman, man': COUPLE,
+	'kiss: man, man': COUPLE,
+	'kiss: woman, woman': COUPLE,
+	'couple with heart': COUPLE,
+	'couple with heart: woman, man': COUPLE,
+	'couple with heart: man, man': COUPLE,
+	'couple with heart: woman, woman': COUPLE,
+	'people with bunny ears': 'dancers in "bunny girl" costumes (a grown-up show)',
+	'men with bunny ears': 'dancers in "bunny girl" costumes (a grown-up show)',
+	'women with bunny ears': 'dancers in "bunny girl" costumes (a grown-up show)',
+	ninja: 'carries a sword (Noto shows it on the back)',
+	// Places
+	'love hotel': 'a hotel for couples (grown-up)',
+	// Clothes
+	'prayer beads': 'a religious item',
+	// Things
+	syringe: 'a medical sharp (a needle), and drugs',
+	pill: 'pills look like sweets to small children (medicine is for grown-ups to give)',
+	'drop of blood': 'blood',
+	cigarette: 'tobacco',
+	coffin: DEATH,
+	headstone: DEATH,
+	'funeral urn': DEATH,
+	dagger: 'a weapon (a knife)',
+	'crossed swords': 'a weapon (swords)',
+	bomb: 'a weapon (a bomb)',
+	'bow and arrow': 'a weapon (bow and arrow)',
+	'nazar amulet': 'a good-luck charm against the evil eye',
+	hamsa: 'a good-luck charm and a religious symbol',
+	// Symbols
+	'no one under eighteen': 'an adults-only sign',
+	'atm sign': 'letters (a sign), not a picture',
+	'water closet': 'letters (a sign), not a picture',
+	'back arrow': 'an English word with an arrow (a sign), not a picture',
+	'end arrow': 'an English word with an arrow (a sign), not a picture',
+	'on! arrow': 'an English word with an arrow (a sign), not a picture',
+	'soon arrow': 'an English word with an arrow (a sign), not a picture',
+	'top arrow': 'an English word with an arrow (a sign), not a picture',
+	'wavy dash': 'a line used in Japanese writing',
+	'part alternation mark': 'a mark used in Japanese songs',
+	'japanese symbol for beginner': 'a Japanese learner-driver sign',
+	copyright: 'a legal mark',
+	registered: 'a legal mark',
+	'trade mark': 'a legal mark',
+	'black medium square': 'a smaller copy of the black or white square',
+	'white medium square': 'a smaller copy of the black or white square',
+	'black medium-small square': 'a smaller copy of the black or white square',
+	'white medium-small square': 'a smaller copy of the black or white square',
+	'black small square': 'a smaller copy of the black or white square',
+	'white small square': 'a smaller copy of the black or white square',
+	'radio button': 'a button on a computer screen',
+	'white square button': 'a button on a computer screen',
+	'black square button': 'a button on a computer screen'
+};
+
+/** Subgroup -> why it is left out, except the names in `keep` (lower case). */
+export const EXCLUDE_SUBGROUPS = {
+	'place-religious': { reason: 'a place of worship (a public school stays neutral)', keep: [] },
+	religion: {
+		reason: RELIGIOUS,
+		// menorah: Hanukkah, a holiday decoration like the Christmas tree (MOVES puts it in events)
+		keep: ['menorah', 'peace symbol', 'atom symbol']
+	},
+	zodiac: { reason: 'a star sign (astrology)', keep: [] },
+	'av-symbol': { reason: 'a button of a music or video player, or a phone setting', keep: [] },
+	gender: {
+		reason: 'a gender sign, a symbol rather than a picture (the restroom signs show men and women)',
+		keep: []
+	},
+	keycap: {
+		reason: 'a key of a phone keypad',
+		keep: ['keycap: 0', ...Array.from({ length: 10 }, (_, n) => `keycap: ${n + 1}`)]
+	},
+	alphanum: {
+		reason: 'letters or Japanese writing in a box (a sign), not a picture',
+		keep: [
+			'input latin uppercase',
+			'input latin lowercase',
+			'input latin letters',
+			'input numbers',
+			'information',
+			'cool button',
+			'free button',
+			'new button',
+			'ok button',
+			'sos button',
+			'up! button'
+		]
+	}
+};
+
+/**
+ * Left out by what the name says, in any group: the variants (only the plain person, man and
+ * woman), and newer emoji that are weapons, alcohol or tobacco (Unicode adds some every year).
+ * [pattern on the Unicode name, why].
+ */
+export const EXCLUDE_PATTERNS = [
+	[
+		/: (red hair|curly hair|white hair|bald|blond hair|beard)$/,
+		'a hair variant (only the plain person, man and woman are in)'
+	],
+	[/ facing right$/, 'the same picture facing right'],
+	// not "knife": the fork and knife stay (the kitchen knife is in EXCLUDE)
+	[/\b(guns?|pistols?|rifles?|daggers?|swords?|bombs?|grenades?)\b/i, 'a weapon'],
+	[
+		/\b(alcohol\w*|beers?|bourbon|brandy|champagne|cocktails?|cork|clinking|gin|liquors?|rum|sake|spirits?|tequila|tumbler|vodka|whiske?y|wines?)\b/i,
+		ALCOHOL_REASON
+	],
+	[/\b(cigarettes?|cigars?|tobacco|vap(e|es|ing))\b/i, 'tobacco']
+];
+
+/** Unicode name (lower case) -> why this judgement call stays in. */
+export const KEPT = {
+	skull: 'Halloween (a skeleton costume)',
+	'skull and crossbones': 'pirates, and the poison warning',
+	ghost: 'Halloween',
+	ogre: 'a monster mask (Halloween, and the Japanese Setsubun festival)',
+	goblin: 'a monster mask (Halloween)',
+	vampire: 'Halloween',
+	zombie: 'Halloween',
+	'baby angel': 'a Christmas decoration (holiday decorations stay)',
+	'smiling face with halo': 'a feelings face ("being good")',
+	'face with crossed-out eyes': 'a cartoon "knocked out" or dizzy face',
+	'exploding head': 'a feelings face ("mind blown")',
+	'face blowing a kiss':
+		'a goodbye kiss from family (only kissing couples, lips and the kiss mark are out)',
+	'money bag': 'pretend shop, counting money',
+	'oncoming fist': 'a fist bump',
+	'folded hands': '"please" and "thank you" (also prayer)',
+	tongue: 'taste, one of the five senses',
+	'anatomical heart': 'the body (a science lesson)',
+	'breast-feeding': 'a mother feeding her baby (a new baby in the family), not sexualised',
+	'woman with headscarf': 'a person: classmates and families wear them (only symbols are out)',
+	'person wearing turban': 'a person: classmates and families wear them (only symbols are out)',
+	'person fencing': 'a sport, like the boxing glove in Sports',
+	'people wrestling': 'a sport',
+	supervillain: 'superhero play',
+	wedding: 'a wedding chapel with hearts (Noto shows no religious symbol)',
+	firecracker: 'Lunar New Year and the Fourth of July',
+	menorah: 'Hanukkah, a holiday decoration like the Christmas tree (in Holidays & events)',
+	'diya lamp': 'Diwali, a holiday decoration (in Holidays & events)',
+	axe: "a woodcutter's tool (firewood), not a weapon",
+	boomerang: 'a throwing toy',
+	shield: "a knight's shield: it protects, no weapon",
+	'trident emblem': 'an emblem, not a weapon',
+	razor: 'a safety razor for shaving, like the toothbrush and soap',
+	'military helmet': 'a helmet, not a weapon (Veterans Day)',
+	'no smoking': 'a no-smoking sign (health), not tobacco',
+	toilet: 'the bathroom routine',
+	briefs: 'getting dressed, swimming',
+	bikini: 'swimming',
+	radioactive: 'a safety sign (science)',
+	biohazard: 'a safety sign (science)'
+};
+
+/** Unicode name (lower case) -> the name a kindergarten would say. Keep this list short. */
+export const RENAMES = {
+	'lady beetle': 'Ladybug',
+	ewe: 'Sheep',
+	honeybee: 'Bee',
+	sauropod: 'Dinosaur',
+	microbe: 'Germ',
+	'deciduous tree': 'Tree',
+	tangerine: 'Orange',
+	'ear of corn': 'Corn',
+	cooking: 'Fried Egg',
+	'poultry leg': 'Chicken Leg',
+	'beverage box': 'Juice Box',
+	'american football': 'Football',
+	'flag in hole': 'Golf',
+	'game die': 'Dice',
+	'smiling face with open hands': 'Hugging Face',
+	'face savoring food': 'Yummy Face',
+	'zany face': 'Silly Face',
+	'input latin uppercase': 'Capital Letters',
+	'input latin lowercase': 'Lowercase Letters',
+	'input latin letters': 'ABC',
+	'input numbers': 'Numbers',
+	dna: 'DNA',
+	dvd: 'DVD'
+};
+
+/** Renames by rule: "keycap: 7" is "Number 7". */
+export function renameRule(cldr) {
+	const keycap = cldr.match(/^keycap: (\d+)$/);
+	if (keycap) return `Number ${keycap[1]}`;
+	return undefined;
+}
+
+/**
+ * "red apple" -> "Red Apple", the way the earlier Noto icons were named ("T-Rex", "Two-hump
+ * Camel"): each word's first letter, also after an opening bracket or quote ("(Blood Type)"), but
+ * not after a digit ("1st Place Medal"). A curly ’ becomes the plain ' people type ("Woman's Hat").
+ */
+export const titleCase = (name) =>
+	name
+		.replaceAll('’', "'")
+		.split(/\s+/)
+		.filter(Boolean)
+		.map((word) =>
+			word.replace(
+				/^([^\p{L}\p{N}]*)(\p{L})/u,
+				(_, before, letter) => before + letter.toUpperCase()
+			)
+		)
+		.join(' ');
+
+/**
+ * How icon names are compared: as migration 5 does, ignoring case and spaces around them; NFC,
+ * and a curly ’ counts as a plain '. (guest-icons.mjs compares the same way.)
+ */
+export const nameKey = (name) =>
+	String(name).normalize('NFC').replaceAll('’', "'").trim().toLowerCase();
+
+/** The skin-tone modifiers U+1F3FB to U+1F3FF. */
+const SKIN_TONE = /^1f3f[b-f]$/;
+
+/**
+ * Every fully-qualified emoji in emoji-test.txt, in the file's (CLDR) order: its Unicode name,
+ * version, subgroup, the emoji, the picture's file on Noto's CDN and its code points.
+ */
+export function parseEmojiTest(text) {
+	const all = [];
+	let subgroup = '';
+	for (const line of text.split('\n')) {
+		const heading = line.match(/^# subgroup: (.+?)\s*$/);
+		if (heading) subgroup = heading[1];
+		const m = line.match(
+			/^([0-9A-F ]+?)\s*;\s*fully-qualified\s*#\s*\S+\s+(E\d+\.\d+)\s+(.+?)\s*$/
+		);
+		if (!m) continue;
+		const codepoints = m[1].toLowerCase().split(/\s+/);
+		all.push({
+			cldr: m[3],
+			since: m[2],
+			subgroup,
+			codepoints,
+			emoji: String.fromCodePoint(...codepoints.map((cp) => parseInt(cp, 16))),
+			// Noto's CDN folders leave out the FE0F (emoji presentation) selector
+			file: `${codepoints.filter((cp) => cp !== 'fe0f').join('_')}.png`
+		});
+	}
+	return all;
+}
+
+/** Why an emoji is left out, or undefined. */
+export function exclusionReason(emoji) {
+	const lower = emoji.cldr.toLowerCase();
+	if (EXCLUDE[lower]) return EXCLUDE[lower];
+	const whole = EXCLUDE_SUBGROUPS[emoji.subgroup];
+	if (whole && !whole.keep.includes(lower)) return whole.reason;
+	if (KEPT[lower]) return undefined; // a judgement call already made
+	for (const [pattern, reason] of EXCLUDE_PATTERNS) if (pattern.test(emoji.cldr)) return reason;
+	return undefined;
+}
+
+/**
+ * Applies the rules to parseEmojiTest's list. Returns the icons wanted (before the CDN check),
+ * the ones left out, the renames made, the judgement calls kept and how many skin-tone forms were
+ * skipped. Throws when the rules don't fit the file: a subgroup in no group (or a group's
+ * subgroup missing from it), a rename onto another emoji's name, or two icons with one name.
+ * `warnings` gets rules that matched nothing (stale entries).
+ */
+export function selectIcons(all, warnings = []) {
+	const groupOf = new Map(GROUPS.flatMap((group) => group.subgroups.map((sub) => [sub, group])));
+	const groupByKey = new Map(GROUPS.map((group) => [group.key, group]));
+	const subgroups = new Set(all.map((emoji) => emoji.subgroup));
+	for (const sub of groupOf.keys())
+		if (!subgroups.has(sub)) throw new Error(`subgroup "${sub}" not found: update GROUPS`);
+	for (const sub of subgroups)
+		if (!groupOf.has(sub))
+			throw new Error(`subgroup "${sub}" is in no group: add it to GROUPS (or leave it out)`);
+	for (const [name, key] of Object.entries(MOVES))
+		if (!groupByKey.has(key)) throw new Error(`MOVES: no group "${key}" for "${name}"`);
+
+	const everyName = new Set(all.map((emoji) => nameKey(titleCase(emoji.cldr))));
+	const wanted = [];
+	const excluded = [];
+	const renames = [];
+	const kept = [];
+	const used = new Set();
+	let skinTones = 0;
+	for (const emoji of all) {
+		if (emoji.codepoints.some((cp) => SKIN_TONE.test(cp))) {
+			skinTones++;
+			continue;
+		}
+		const lower = emoji.cldr.toLowerCase();
+		const group = groupByKey.get(MOVES[lower]) ?? groupOf.get(emoji.subgroup);
+		if (MOVES[lower]) used.add(`move:${lower}`);
+		const cldrName = titleCase(emoji.cldr);
+		const entry = {
+			name: cldrName,
+			file: emoji.file,
+			group: group.key,
+			subgroup: emoji.subgroup,
+			emoji: emoji.emoji
+		};
+		const reason = exclusionReason(emoji);
+		if (EXCLUDE[lower]) used.add(`exclude:${lower}`);
+		if (reason) {
+			excluded.push({ ...entry, reason });
+			continue;
+		}
+		if (EXCLUDE_SUBGROUPS[emoji.subgroup]) used.add(`keep:${emoji.subgroup}:${lower}`);
+		if (KEPT[lower]) {
+			used.add(`kept:${lower}`);
+			kept.push({ ...entry, reason: KEPT[lower] });
+		}
+		const rename = RENAMES[lower] ?? renameRule(emoji.cldr);
+		if (rename) {
+			if (RENAMES[lower]) used.add(`rename:${lower}`);
+			// "Dna" -> "DNA" only changes the case: the same name, nothing to record
+			if (nameKey(rename) !== nameKey(cldrName)) {
+				if (everyName.has(nameKey(rename)))
+					throw new Error(`RENAMES: "${rename}" is already another emoji's name`);
+				renames.push({ from: cldrName, to: rename, emoji: emoji.emoji, group: group.key });
+				entry.cldr = cldrName; // guest-icons.mjs also skips it when an icon has this name
+			}
+			entry.name = rename;
+		}
+		wanted.push(entry);
+	}
+
+	const stale = (prefix, names) =>
+		names.filter((name) => !used.has(`${prefix}:${name}`)).map((name) => `${prefix} "${name}"`);
+	warnings.push(
+		...stale('exclude', Object.keys(EXCLUDE)),
+		...stale('kept', Object.keys(KEPT)),
+		...stale('rename', Object.keys(RENAMES)),
+		...stale('move', Object.keys(MOVES)),
+		...Object.entries(EXCLUDE_SUBGROUPS).flatMap(([sub, { keep }]) =>
+			keep.filter((name) => !used.has(`keep:${sub}:${name}`)).map((name) => `keep "${name}"`)
+		)
+	);
+
+	const seen = new Map();
+	for (const entry of wanted) {
+		const other = seen.get(nameKey(entry.name));
+		if (other)
+			throw new Error(
+				`two icons would be named "${entry.name}": ${other.emoji} and ${entry.emoji}`
+			);
+		seen.set(nameKey(entry.name), entry);
+	}
+	// Group order, then the file's: each group's icons together in the manifest.
+	const order = (list) =>
+		GROUPS.flatMap((group) => list.filter((entry) => entry.group === group.key));
+	return {
+		wanted: order(wanted),
+		excluded: order(excluded),
+		renames: order(renames).map(({ from, to, emoji }) => ({ from, to, emoji })),
+		kept: order(kept),
+		skinTones
+	};
+}
