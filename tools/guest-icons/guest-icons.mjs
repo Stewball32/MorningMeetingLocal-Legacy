@@ -1,11 +1,13 @@
 #!/usr/bin/env node
-// Guest icon pack: adds Google's Noto emoji pictures (animals, plants, food, sports, games, art;
-// vehicles and sky only when asked) as icons for guests, through PocketBase's API. See README.md.
+// Emoji icons: adds Google's Noto emoji pictures as icons, each with its category, through
+// PocketBase's API. The six guest groups (animals, plants, food, sports, games, art) come in for
+// guests; with --all every other school-appropriate one comes in too, not for guests. See README.md.
 //
 //   node tools/guest-icons/guest-icons.mjs list [--groups a,b] [--names]
 //   node tools/guest-icons/guest-icons.mjs download [--groups a,b]
 //   node tools/guest-icons/guest-icons.mjs preview
-//   node tools/guest-icons/guest-icons.mjs import <pocketbase-url> [--groups a,b] [--dry-run] [--calendar]
+//   node tools/guest-icons/guest-icons.mjs import <pocketbase-url> [--all | --groups a,b] [--dry-run] [--calendar]
+//   node tools/guest-icons/guest-icons.mjs categorize <pocketbase-url> [--dry-run]
 //
 // Node 22 or newer, nothing to install. The pictures (manifest.json) go to png/ next to this file,
 // so `import` works without internet once `download` has run.
@@ -13,10 +15,12 @@
 // `import` only ever adds icons. It skips every name that is already there, ignoring upper and
 // lower case and spaces around it the way migration 5 compares icon names (PocketBase's unique
 // name index ignores case too). So running it again adds nothing, and icons already there (the
-// class's own ones too) are never changed. It doesn't log in: the icons collection lets anyone
-// add icons (pocketbase/pb_migrations).
-import { mkdir, open, readFile, rename, writeFile } from 'node:fs/promises';
+// class's own ones too) are never changed. `categorize` only fills in the empty category of icons
+// named like a picture here, and changes nothing else. Neither logs in: the icons collection lets
+// anyone add and change icons (pocketbase/pb_migrations).
+import { mkdir, open, readFile, rename, stat, writeFile } from 'node:fs/promises';
 import { fileURLToPath } from 'node:url';
+import { nameKey } from './rules.mjs';
 
 const HERE = fileURLToPath(new URL('.', import.meta.url));
 const PNG_DIR = `${HERE}png/`;
@@ -27,13 +31,16 @@ const USAGE = `usage:
   node tools/guest-icons/guest-icons.mjs list [--groups a,b] [--names]
   node tools/guest-icons/guest-icons.mjs download [--groups a,b]
   node tools/guest-icons/guest-icons.mjs preview
-  node tools/guest-icons/guest-icons.mjs import <pocketbase-url> [--groups a,b] [--dry-run] [--calendar]
+  node tools/guest-icons/guest-icons.mjs import <pocketbase-url> [--all | --groups a,b] [--dry-run] [--calendar]
+  node tools/guest-icons/guest-icons.mjs categorize <pocketbase-url> [--dry-run]
 
-  <pocketbase-url>: http://meet.lan on the classroom network, http://127.0.0.1:8090 on a laptop
-  --groups: some of the groups \`list\` shows, e.g. --groups sports or --groups animals,vehicles
-            (import: animals, plants, food, sports, games and art when left out; download: all)
-  --dry-run: only print what import would add
-  --calendar: the icons import adds are offered for the calendar too, not only for guests`;
+  <pocketbase-url>: http://127.0.0.1:8090 on the classroom server or a laptop, http://meet.lan on
+                    the Pi's network
+  --all: import every group but flags (without it: animals, plants, food, sports, games and art)
+  --groups: some of the groups \`list\` shows, e.g. --groups sports or --groups smileys,flags;
+            "all" is every group but flags (download: every group when left out)
+  --dry-run: only print what import or categorize would change
+  --calendar: the icons import adds are offered for the calendar too`;
 
 if (Number(process.versions.node.split('.')[0]) < 22) {
 	console.error(`This needs Node 22 or newer; this is Node ${process.version}.`);
@@ -52,10 +59,27 @@ class Unreachable extends Stop {
 	}
 }
 
+/** Each command's options, and whether it takes the PocketBase address. */
+const COMMANDS = {
+	list: { options: ['--groups', '--names'] },
+	download: { options: ['--groups'] },
+	preview: { options: [] },
+	import: { options: ['--all', '--groups', '--dry-run', '--calendar'], address: true },
+	categorize: { options: ['--dry-run'], address: true }
+};
+
 const [command, ...rest] = process.argv.slice(2);
 const options = parseOptions(rest);
-if (command !== 'import' && options.positional.length)
-	usage(`unexpected "${options.positional[0]}" after ${command}`);
+if (COMMANDS[command]) {
+	const wrong = Object.keys(options).find(
+		(name) => name !== 'positional' && !COMMANDS[command].options.includes(name)
+	);
+	if (wrong) usage(`${wrong} doesn't go with ${command}`);
+	if (!COMMANDS[command].address && options.positional.length)
+		usage(`unexpected "${options.positional[0]}" after ${command}`);
+	if (options['--all'] && options['--groups'])
+		usage('use either --all (every group but flags) or --groups, not both');
+}
 
 function usage(problem) {
 	if (problem) console.error(`${problem}\n`);
@@ -65,6 +89,7 @@ function usage(problem) {
 
 function parseOptions(words) {
 	const known = {
+		'--all': 'flag',
 		'--groups': 'value',
 		'--names': 'flag',
 		'--dry-run': 'flag',
@@ -84,60 +109,70 @@ function parseOptions(words) {
 	return parsed;
 }
 
-/** The groups --groups names ("all" for every one), or `fallback`'s. */
+/**
+ * The groups --all or --groups names, or `fallback`'s. "all" (and --all) is every group but the
+ * opt-in ones (flags), which come only by name: --groups all,flags is every group.
+ */
 function chosenGroups(fallback) {
+	if (options['--all']) return GROUPS.filter((group) => !group.optIn);
 	const value = options['--groups'];
 	if (!value) return GROUPS.filter(fallback);
-	if (value === 'all') return GROUPS;
-	const keys = value.split(',').map((word) => word.trim().toLowerCase());
+	const keys = value
+		.split(',')
+		.map((word) => word.trim().toLowerCase())
+		.filter(Boolean);
+	if (!keys.length) usage('--groups needs a value');
 	for (const key of keys)
-		if (!GROUPS.some((group) => group.key === key))
+		if (key !== 'all' && !GROUPS.some((group) => group.key === key))
 			usage(`no group "${key}": the groups are ${GROUPS.map((group) => group.key).join(', ')}`);
-	return GROUPS.filter((group) => keys.includes(group.key));
+	return GROUPS.filter(
+		(group) => keys.includes(group.key) || (keys.includes('all') && !group.optIn)
+	);
 }
 
 const iconsOf = (groups) =>
 	manifest.icons.filter((icon) => groups.some((group) => group.key === icon.group));
 const iconsIn = (group) => manifest.icons.filter((icon) => icon.group === group.key);
+const groupOf = (icon) => GROUPS.find((group) => group.key === icon.group);
 const plural = (count, word) => `${count} ${word}${count === 1 ? '' : 's'}`;
-
-/**
- * How icon names are compared: ignoring upper and lower case and spaces around them. NFC: an "ñ"
- * typed as n + accent matches "ñ". (This can only find more names already there, never fewer.)
- */
-const nameKey = (name) => String(name).normalize('NFC').trim().toLowerCase();
+const megabytes = (bytes) => `${(bytes / 1e6).toFixed(1)} MB`;
+/** When import adds a group: "yes" (no options needed), "with --all" or "only with --groups x". */
+const whenAdded = (group) =>
+	group.default ? 'yes' : group.optIn ? `only with --groups ${group.key}` : 'with --all';
 
 // --- list ---------------------------------------------------------------------------------------
 
 async function list() {
 	const groups = chosenGroups(() => true);
-	console.log(`Google Noto emoji for guest icons, from ${manifest.emojiTest.split(',')[0]}`);
+	console.log(`Google Noto emoji for the Icons page, from ${manifest.emojiTest.split(',')[0]}`);
 	console.log(`${manifest.license}\n`);
-	console.log('group      icons  downloaded  import adds it');
+	console.log('group      icons  downloaded  for guests  import adds it');
 	for (const group of groups) {
 		const icons = iconsIn(group);
 		const downloaded = (await Promise.all(icons.map(hasPicture))).filter(Boolean).length;
 		console.log(
 			`${group.key.padEnd(9)}  ${String(icons.length).padStart(5)}  ${`${downloaded} of ${icons.length}`.padEnd(10)}  ` +
-				(group.default ? 'yes' : `only with --groups ...,${group.key}`)
+				`${(group.forGuests ? 'yes' : 'no').padEnd(10)}  ${whenAdded(group)}`
 		);
 	}
 	const defaults = iconsOf(GROUPS.filter((group) => group.default)).length;
+	const all = iconsOf(GROUPS.filter((group) => !group.optIn)).length;
 	console.log(
-		`\nimport with no --groups adds up to ${defaults} icons (fewer when some names are already there).`
+		`\nimport adds up to ${defaults} icons, or ${all} with --all (fewer when some names are already there).`
 	);
 	const left = (entries) =>
 		[...new Set(entries.map((entry) => entry.reason))]
 			.map(
 				(reason) =>
-					`${reason}: ${entries
+					`  - ${reason}: ${entries
 						.filter((e) => e.reason === reason)
 						.map((e) => e.name)
 						.join(', ')}`
 			)
-			.join('; ');
+			.join('\n');
+	console.log(`\n${manifest.skinTones}`);
 	if (manifest.excluded.length)
-		console.log(`Left out (${manifest.excluded.length}): ${left(manifest.excluded)}.`);
+		console.log(`Left out (${manifest.excluded.length}), and why:\n${left(manifest.excluded)}`);
 	if (manifest.missing.length)
 		console.log(
 			`Not on Noto yet (${manifest.missing.length}): ${manifest.missing.map((e) => e.name).join(', ')}.`
@@ -156,11 +191,19 @@ async function list() {
 
 async function download() {
 	const icons = iconsOf(chosenGroups(() => true));
-	const { got, failed } = await downloadPictures(icons);
+	const { got, bytes, failed } = await downloadPictures(icons);
 	const there = icons.length - got - failed.length;
 	console.log(
-		`Downloaded ${plural(got, 'picture')}, ${there} already in png/, ${failed.length} couldn't be downloaded.`
+		`Downloaded ${plural(got, 'picture')} (${megabytes(bytes)}), ${there} already in png/, ` +
+			`${failed.length} couldn't be downloaded.`
 	);
+	let size = 0;
+	for (const icon of icons)
+		size += await stat(PNG_DIR + icon.file).then(
+			(s) => s.size,
+			() => 0
+		);
+	console.log(`The ${plural(icons.length, 'picture')} take ${megabytes(size)} in png/.`);
 	for (const { icon, reason } of failed)
 		console.log(`  couldn't get ${icon.name} (${icon.file}): ${reason}`);
 	if (failed.length) {
@@ -191,10 +234,11 @@ async function hasPicture(icon) {
 async function downloadPictures(icons) {
 	const needed = [];
 	for (const icon of icons) if (!(await hasPicture(icon))) needed.push(icon);
-	if (needed.length === 0) return { got: 0, failed: [] };
+	if (needed.length === 0) return { got: 0, bytes: 0, failed: [] };
 	await mkdir(PNG_DIR, { recursive: true });
 	console.log(`Downloading ${plural(needed.length, 'picture')} from ${new URL(CDN).host}...`);
 	let got = 0;
+	let total = 0;
 	const failed = [];
 	await eachAtOnce(needed, 6, async (icon) => {
 		let saved = false;
@@ -218,14 +262,15 @@ async function downloadPictures(icons) {
 				await writeFile(`${PNG_DIR}${icon.file}.part`, bytes);
 				await rename(`${PNG_DIR}${icon.file}.part`, PNG_DIR + icon.file);
 				saved = true;
+				total += bytes.length;
 			} catch (error) {
 				reason = networkProblem(error);
 			}
 		}
 		if (!saved) failed.push({ icon, reason });
-		else if (++got % 50 === 0) console.log(`  ${got} of ${needed.length}`);
+		else if (++got % 100 === 0) console.log(`  ${got} of ${needed.length}`);
 	});
-	return { got, failed };
+	return { got, bytes: total, failed };
 }
 
 /** Runs `job` for each item, `width` at a time. */
@@ -286,41 +331,58 @@ async function preview() {
 			const note = icon.cldr ? `<small>Unicode: ${escape(icon.cldr)}</small>` : '';
 			cards.push(`<figure>${picture}<figcaption>${escape(icon.name)}${note}</figcaption></figure>`);
 		}
-		const when = group.default ? '' : ` <small>only with --groups ...,${group.key}</small>`;
+		const guests = group.forGuests ? 'for guests' : 'not for guests';
+		const when = group.default
+			? 'import adds it'
+			: group.optIn
+				? `only with --groups ${group.key}`
+				: 'with --all';
 		sections.push(
-			`<h2>${escape(group.label)} (${cards.length})${when}</h2>\n<div class="grid">\n${cards.join('\n')}\n</div>`
+			`<h2 id="group-${group.key}">${escape(group.label)} (${cards.length}) <small>${group.key}: ${guests}, ${when}</small></h2>\n` +
+				`<div class="grid">\n${cards.join('\n')}\n</div>`
 		);
 	}
 	const left = (entries) =>
 		entries
-			.map((entry) => `${escape(entry.emoji)} ${escape(entry.name)} (${escape(entry.reason)})`)
-			.join(', ');
+			.map(
+				(entry) =>
+					`<li>${escape(entry.emoji)} ${escape(entry.name)} <small>(${escape(entry.group)}: ${escape(entry.reason)})</small></li>`
+			)
+			.join('\n');
+	const nav = GROUPS.map((group) => `<a href="#group-${group.key}">${escape(group.label)}</a>`);
 	const html = `<!doctype html>
 <html lang="en">
 <head>
 <meta charset="utf-8">
-<title>Guest icons: Google Noto emoji</title>
+<title>Emoji icons: Google Noto emoji</title>
 <style>
 	body { font-family: system-ui, sans-serif; margin: 1.5rem; color: #222; }
+	nav a { margin-right: 0.75rem; }
 	h2 { margin-top: 2rem; border-bottom: 1px solid #ccc; }
-	h2 small { font-weight: normal; color: #666; }
+	h2 small, li small { font-weight: normal; color: #666; }
 	.grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(120px, 1fr)); gap: 0.75rem; }
 	figure { margin: 0; text-align: center; }
 	img, .none { display: block; margin: 0 auto 0.25rem; width: 96px; height: 96px; }
 	.none { line-height: 96px; font-size: 0.75rem; color: #999; background: #f3f3f3; }
 	figcaption small { display: block; color: #888; font-size: 0.7rem; }
+	ul.left { columns: 3 20rem; }
 </style>
 </head>
 <body>
-<h1>Guest icons: Google Noto emoji</h1>
+<h1>Emoji icons: Google Noto emoji</h1>
 <p>${manifest.icons.length} pictures, ${downloaded} downloaded. ${escape(manifest.license)}.
-Import adds the first six groups unless <code>--groups</code> says otherwise, and skips any name the
-Icons page already has.</p>
+Import adds the six guest groups (for guests); <code>--all</code> adds every group but flags (the
+others not for guests), and <code>--groups</code> the ones it names. It skips any name the Icons page
+already has.</p>
+<nav>${nav.join(' ')} <a href="#left-out">Left out</a> <a href="#kept">Kept</a></nav>
 ${sections.join('\n')}
-<h2>Left out (${manifest.excluded.length})</h2>
-<p>${left(manifest.excluded) || 'none'}</p>
+<h2 id="left-out">Left out (${manifest.excluded.length})</h2>
+<p>${escape(manifest.skinTones)}</p>
+<ul class="left">${left(manifest.excluded) || '<li>none</li>'}</ul>
+<h2 id="kept">Judgement calls kept (${manifest.kept.length})</h2>
+<ul class="left">${left(manifest.kept) || '<li>none</li>'}</ul>
 <h2>Not on Noto yet (${manifest.missing.length})</h2>
-<p>${left(manifest.missing) || 'none'}</p>
+<ul class="left">${left(manifest.missing) || '<li>none</li>'}</ul>
 </body>
 </html>
 `;
@@ -333,10 +395,7 @@ ${sections.join('\n')}
 // --- import -------------------------------------------------------------------------------------
 
 async function importIcons() {
-	const [address, extra] = options.positional;
-	if (!address) usage('import needs the PocketBase address, e.g. http://meet.lan');
-	if (extra) usage(`unexpected "${extra}"`);
-	const base = pocketbaseBase(address);
+	const base = addressOption('import');
 	const dryRun = !!options['--dry-run'];
 	const groups = chosenGroups((group) => group.default);
 	const icons = iconsOf(groups);
@@ -346,6 +405,7 @@ async function importIcons() {
 
 	const existing = await existingNames(base);
 	await checkVersion(base);
+	const categories = await hasCategories(base);
 	const toAdd = [];
 	let skipped = 0;
 	for (const icon of icons) {
@@ -361,19 +421,34 @@ async function importIcons() {
 		`It has ${plural(existing.size, 'icon')} now; ${skipped} of the ${icons.length} names are already there.`
 	);
 
+	const noCategories =
+		"This PocketBase's icons have no categories yet (its Morning Meeting is from before them): " +
+		'the icons are added without one. After the update, run categorize to fill them in.';
+	if (!categories && dryRun) console.log(noCategories);
+
 	const needed = [];
 	for (const icon of toAdd) if (!(await hasPicture(icon))) needed.push(icon);
+	const forGuests = toAdd.filter((icon) => groupOf(icon).forGuests).length;
+	const uses = (guests) =>
+		[guests ? 'for guests' : 'not for guests', options['--calendar'] && 'for the calendar']
+			.filter(Boolean)
+			.join(', ');
 	if (dryRun) {
 		if (needed.length)
 			console.log(
 				`It would first download ${plural(needed.length, 'picture')} that png/ doesn't have.`
 			);
 		console.log(
-			`\nWould add ${plural(toAdd.length, 'icon')}${options['--calendar'] ? ' (for guests and the calendar)' : ' (for guests)'}:`
+			`\nWould add ${plural(toAdd.length, 'icon')} (${forGuests} for guests, ${toAdd.length - forGuests} not)` +
+				`${options['--calendar'] ? ', all for the calendar too' : ''}` +
+				`${categories ? ', each with its group as its category' : ''}:`
 		);
 		for (const group of groups) {
 			const names = toAdd.filter((icon) => icon.group === group.key).map((icon) => icon.name);
-			if (names.length) console.log(`  ${group.label} (${names.length}): ${names.join(', ')}`);
+			if (names.length)
+				console.log(
+					`  ${group.label} (${group.key}, ${names.length}, ${uses(group.forGuests)}): ${names.join(', ')}`
+				);
 		}
 		console.log(
 			`\nDry run: would add ${toAdd.length}, skip ${skipped} already there. Nothing was changed.`
@@ -393,11 +468,15 @@ async function importIcons() {
 	const order = toAdd.filter((icon) => !noPicture.has(icon));
 
 	let added = 0;
+	let addedForGuests = 0;
 	let notTried = 0;
+	const every = order.length > 300 ? 100 : 25;
 	for (const [index, icon] of order.entries()) {
-		const outcome = await createIcon(base, icon);
-		if (outcome.ok) added++;
-		else if (outcome.notUnique) {
+		const outcome = await createIcon(base, icon, categories);
+		if (outcome.ok) {
+			added++;
+			if (groupOf(icon).forGuests) addedForGuests++;
+		} else if (outcome.notUnique) {
 			skipped++;
 			console.log(`  skipping ${icon.name}: someone added it meanwhile`);
 		} else if (outcome.stop) {
@@ -406,12 +485,13 @@ async function importIcons() {
 			console.log(`Stopped: ${outcome.reason}`);
 			break;
 		} else failed.push({ icon, reason: outcome.reason });
-		if (added > 0 && outcome.ok && added % 25 === 0)
+		if (added > 0 && outcome.ok && added % every === 0)
 			console.log(`  added ${added} of ${order.length}`);
 	}
 
 	console.log(
-		`\nAdded ${plural(added, 'icon')}, skipped ${skipped} (already there), ${failed.length} failed` +
+		`\nAdded ${plural(added, 'icon')} (${addedForGuests} for guests, ${added - addedForGuests} not), ` +
+			`skipped ${skipped} (already there), ${failed.length} failed` +
 			(notTried ? `, ${notTried} not tried.` : '.')
 	);
 	for (const { icon, reason } of failed) console.log(`  failed: ${icon.name}: ${reason}`);
@@ -419,8 +499,22 @@ async function importIcons() {
 		console.log('Run import again to add the rest: it skips the ones already added.');
 		process.exitCode = 1;
 	}
+	if (!categories) console.log(noCategories);
+	if (added > addedForGuests)
+		console.log(
+			"The ones not for guests aren't offered on the guest screen. To offer some: on the " +
+				'Icons page, Select, pick them, then Guests on.'
+		);
 	if (added)
 		console.log('Remove any you dislike on the Icons page (Delete, or switch Guests off).');
+}
+
+/** The PocketBase address after `command`, as its base URL; refuses anything more. */
+function addressOption(name) {
+	const [address, extra] = options.positional;
+	if (!address) usage(`${name} needs the PocketBase address, e.g. http://127.0.0.1:8090`);
+	if (extra) usage(`unexpected "${extra}"`);
+	return pocketbaseBase(address);
 }
 
 /** "meet.lan", "http://meet.lan/", "http://meet.lan/api" and "http://meet.lan/_/" -> "http://meet.lan". */
@@ -460,13 +554,21 @@ async function pocketbase(base, path, init = {}) {
 /** Every icon name there now: lower-case-and-trimmed name -> the name as written. */
 async function existingNames(base) {
 	const names = new Map();
+	for (const item of await listIcons(base, 'name'))
+		if (!names.has(nameKey(item.name))) names.set(nameKey(item.name), item.name);
+	return names;
+}
+
+/** Every icon there now, with these fields (e.g. "id,name"); stops if PocketBase can't list them. */
+async function listIcons(base, fields) {
+	const items = [];
 	for (let page = 1; ; page++) {
 		let answer;
 		try {
 			answer = await pocketbase(
 				base,
 				// sorted by id: unique, so no icon falls between two pages
-				`/api/collections/icons/records?page=${page}&perPage=500&fields=name&sort=id`
+				`/api/collections/icons/records?page=${page}&perPage=500&fields=${fields}&sort=id`
 			);
 		} catch (error) {
 			if (error instanceof Unreachable) throw new Stop(`${error.message} Nothing was changed.`);
@@ -496,37 +598,48 @@ async function existingNames(base) {
 				`${base} answered with something that isn't PocketBase's list of icons. ` +
 					"Is that Morning Meeting's PocketBase address? Nothing was changed."
 			);
-		for (const item of json.items)
-			if (!names.has(nameKey(item.name))) names.set(nameKey(item.name), item.name);
-		if (page >= json.totalPages) return names;
+		items.push(...json.items);
+		if (page >= json.totalPages) return items;
+	}
+}
+
+/**
+ * The HTTP status of listing the icons with this filter. PocketBase refuses a filter on a field the
+ * collection doesn't have (HTTP 400), so this tells which fields the icons have.
+ */
+async function filterStatus(base, filter) {
+	try {
+		const query = `perPage=1&fields=id&filter=${encodeURIComponent(filter)}`;
+		return (await pocketbase(base, `/api/collections/icons/records?${query}`)).status;
+	} catch (error) {
+		if (error instanceof Unreachable) throw new Stop(`${error.message} Nothing was changed.`);
+		throw error;
 	}
 }
 
 /**
  * Stops unless the icons are this version's: a name and a picture, with the Guests switch. Before
  * the update (DEPLOY.md), icons also need an emoji, so PocketBase would refuse every one.
- * PocketBase refuses a filter on a field the collection doesn't have (HTTP 400).
  */
 async function checkVersion(base) {
-	const status = async (filter) => {
-		try {
-			const query = `perPage=1&fields=id&filter=${encodeURIComponent(filter)}`;
-			return (await pocketbase(base, `/api/collections/icons/records?${query}`)).status;
-		} catch (error) {
-			if (error instanceof Unreachable) throw new Stop(`${error.message} Nothing was changed.`);
-			throw error;
-		}
-	};
 	const update =
 		'Update Morning Meeting there first (DEPLOY.md), then run this again. Nothing was changed.';
-	if ((await status("emoji != ''")) === 200)
+	if ((await filterStatus(base, "emoji != ''")) === 200)
 		throw new Stop(`${base} has the older icons, which need an emoji. ${update}`);
-	if ((await status('for_guests = true')) !== 200)
+	if ((await filterStatus(base, 'for_guests = true')) !== 200)
 		throw new Stop(`${base} has no Guests switch on its icons. ${update}`);
 }
 
-/** Adds one icon. `stop`: the next ones would fail the same way. */
-async function createIcon(base, icon) {
+/** Whether the icons have a category (migration 1795344915_icon_categories.js). */
+async function hasCategories(base) {
+	return (await filterStatus(base, "category = ''")) === 200;
+}
+
+/**
+ * Adds one icon: for guests when its group is, for the calendar with --calendar, and with its
+ * group as its category when the icons have one. `stop`: the next ones would fail the same way.
+ */
+async function createIcon(base, icon, categories) {
 	let picture;
 	try {
 		picture = await readFile(PNG_DIR + icon.file);
@@ -535,8 +648,9 @@ async function createIcon(base, icon) {
 	}
 	const form = new FormData();
 	form.set('name', icon.name);
-	form.set('for_guests', 'true');
+	form.set('for_guests', groupOf(icon).forGuests ? 'true' : 'false');
 	form.set('for_calendar', options['--calendar'] ? 'true' : 'false');
+	if (categories) form.set('category', icon.group);
 	form.set('image', new Blob([picture], { type: 'image/png' }), icon.file);
 	let answer;
 	try {
@@ -568,6 +682,130 @@ async function createIcon(base, icon) {
 	return { reason, stop: [401, 403, 404].includes(status) };
 }
 
+// --- categorize ---------------------------------------------------------------------------------
+
+/**
+ * Fills in the category of the icons that have none and are named like a picture here (compared
+ * as import's skip does, so the ones an earlier import added): its group. It changes nothing else,
+ * and an icon with a category keeps it, also one given on the Icons page while this runs.
+ */
+async function categorize() {
+	const base = addressOption('categorize');
+	const dryRun = !!options['--dry-run'];
+	console.log(
+		`${dryRun ? 'Dry run: nothing is changed. ' : ''}PocketBase ${base}: the category of the emoji icons that have none.`
+	);
+	const icons = await listIcons(base, 'id,name,category');
+	await checkVersion(base);
+	if (!(await hasCategories(base)))
+		throw new Stop(
+			`${base}'s icons have no categories yet (its Morning Meeting is from before them). ` +
+				'Update Morning Meeting there first (DEPLOY.md), then run categorize again. Nothing was changed.'
+		);
+
+	const byName = new Map();
+	for (const icon of manifest.icons)
+		for (const name of [icon.name, icon.cldr])
+			if (name && !byName.has(nameKey(name))) byName.set(nameKey(name), icon);
+	const plan = [];
+	let hadOne = 0;
+	let notEmoji = 0;
+	for (const record of icons) {
+		if (record.category) hadOne++;
+		else {
+			const match = byName.get(nameKey(record.name));
+			if (match) plan.push({ record, group: groupOf(match) });
+			else notEmoji++;
+		}
+	}
+	const leftAlone = (gone = 0) =>
+		`${hadOne} already had a category, ${notEmoji} ${notEmoji === 1 ? "isn't" : "aren't"} named like ` +
+		'a Google emoji here (they stay "My own" until you give them one on the Icons page)' +
+		(gone ? `, ${gone} deleted meanwhile` : '');
+	const byGroup = (entries) =>
+		GROUPS.map((group) => [group, entries.filter((entry) => entry.group === group)]).filter(
+			([, list]) => list.length
+		);
+	console.log(`It has ${plural(icons.length, 'icon')}.`);
+
+	if (dryRun) {
+		console.log(`\nWould set the category of ${plural(plan.length, 'icon')}:`);
+		for (const [group, list] of byGroup(plan)) {
+			const names = list.map(({ record }) => record.name).sort((a, b) => a.localeCompare(b));
+			console.log(`  ${group.label} (${group.key}, ${list.length}): ${names.join(', ')}`);
+		}
+		console.log(`Left alone: ${leftAlone()}.`);
+		console.log(`\nDry run: would set ${plan.length}. Nothing was changed.`);
+		return;
+	}
+
+	const done = [];
+	const failed = [];
+	let gone = 0;
+	let notTried = 0;
+	for (const [index, entry] of plan.entries()) {
+		const outcome = await setCategory(base, entry.record.id, entry.group.key);
+		if (outcome.ok) done.push(entry);
+		else if (outcome.hadOne) hadOne++;
+		else if (outcome.gone) gone++;
+		else {
+			failed.push({ record: entry.record, reason: outcome.reason });
+			if (outcome.stop) {
+				notTried = plan.length - index - 1;
+				console.log(`Stopped: ${outcome.reason}`);
+				break;
+			}
+		}
+		if (outcome.ok && done.length % 100 === 0) console.log(`  ${done.length} of ${plan.length}`);
+	}
+	const counts = byGroup(done).map(([group, list]) => `${group.label} ${list.length}`);
+	console.log(
+		`\nSet the category of ${plural(done.length, 'icon')}${counts.length ? `: ${counts.join(', ')}` : ''}.`
+	);
+	console.log(`Left alone: ${leftAlone(gone)}.`);
+	console.log(`${failed.length} failed${notTried ? `, ${notTried} not tried` : ''}.`);
+	for (const { record, reason } of failed) console.log(`  failed: ${record.name}: ${reason}`);
+	if (failed.length || notTried) {
+		console.log('Run categorize again for the rest: it skips the ones that have a category.');
+		process.exitCode = 1;
+	}
+}
+
+/**
+ * Sets one icon's category, unless it has one by now (read again just before). Returns ok, hadOne,
+ * gone (deleted meanwhile), or a reason; `stop`: the next ones would fail the same way.
+ */
+async function setCategory(base, id, key) {
+	const path = `/api/collections/icons/records/${encodeURIComponent(id)}`;
+	const problem = ({ status, json }) => {
+		if (!json || typeof json !== 'object')
+			return { reason: `HTTP ${status} (not PocketBase's answer)`, stop: true };
+		const details = Object.entries(json.data ?? {})
+			.map(([name, about]) => `${name}: ${about?.message ?? about}`)
+			.join('; ');
+		const reason = `PocketBase said HTTP ${status} ${json.message ?? ''}${details ? ` (${details})` : ''}`;
+		return { reason, stop: [401, 403].includes(status) };
+	};
+	try {
+		const now = await pocketbase(base, `${path}?fields=category`);
+		if (now.status === 404 && now.json) return { gone: true };
+		if (now.status !== 200 || !now.json) return problem(now);
+		if (now.json.category) return { hadOne: true };
+		const answer = await pocketbase(base, `${path}?fields=id`, {
+			method: 'PATCH',
+			headers: { 'content-type': 'application/json' },
+			body: JSON.stringify({ category: key })
+		});
+		if (answer.status === 200 && answer.json) return { ok: true };
+		if (answer.status === 404 && answer.json) return { gone: true };
+		return problem(answer);
+	} catch (error) {
+		if (error instanceof Unreachable)
+			return { stop: true, reason: `PocketBase stopped answering: ${error.problem}` };
+		throw error;
+	}
+}
+
 // --- run ----------------------------------------------------------------------------------------
 
 try {
@@ -575,6 +813,7 @@ try {
 	else if (command === 'download') await download();
 	else if (command === 'preview') await preview();
 	else if (command === 'import') await importIcons();
+	else if (command === 'categorize') await categorize();
 	else usage(command && command !== 'help' ? `unknown command "${command}"` : '');
 } catch (error) {
 	if (!(error instanceof Stop)) throw error;
