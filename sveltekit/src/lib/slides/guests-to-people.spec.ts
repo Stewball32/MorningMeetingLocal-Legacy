@@ -98,6 +98,9 @@ interface Helpers {
 	newestFirst: <T>(rows: T[]) => T[];
 	choosePronoun: (rows: { pronoun: string }[]) => string;
 	chooseIcon: (rows: { avatar: string }[], icons: Record<string, { image: string }>) => string;
+	chooseIcons: (rows: { avatar: string }[], icons: Record<string, { image: string }>) => string[];
+	personKey: (text: string) => string;
+	pictureType: (contentType: string, fileName: string) => string;
 	planConversion: (input: {
 		visitors?: Visitor[];
 		guests?: PlainPerson[];
@@ -297,6 +300,32 @@ describe('the picture and the pronoun', () => {
 		]);
 		expect(G.chooseIcon(rows, ICONS)).toBe('owl');
 		expect(G.chooseIcon(rows.slice(0, 3), ICONS)).toBe('');
+	});
+
+	it('lists every icon to try, most recent first, each once (a missing file falls back)', () => {
+		const rows = G.newestFirst([
+			visitor('Pat', '2026-05-01', { avatar: 'owl' }),
+			visitor('Pat', '2026-04-01', { avatar: 'gone' }),
+			visitor('Pat', '2026-03-01', { avatar: 'blank' }),
+			visitor('Pat', '2026-02-01', { avatar: 'owl' }),
+			visitor('Pat', '2026-01-01', { avatar: 'fox' })
+		]);
+		expect(G.chooseIcons(rows, ICONS)).toEqual(['owl', 'fox']);
+		expect(G.chooseIcon(rows, ICONS)).toBe('owl');
+		expect(G.chooseIcons(rows.slice(1, 3), ICONS)).toEqual([]);
+		const plan = G.planConversion({ visitors: rows, icons: ICONS });
+		expect(plan.people[0]).toMatchObject({ icon: 'owl', icons: ['owl', 'fox'] });
+	});
+
+	it("takes a picture's type from its .attrs file, or from its name when that says nothing", () => {
+		expect(G.pictureType('image/png', 'fox.png')).toBe('image/png');
+		expect(G.pictureType('image/webp', 'fox.png')).toBe('image/webp');
+		expect(G.pictureType('application/octet-stream', 'fox_abc.PNG')).toBe('image/png');
+		expect(G.pictureType('', 'owl.jpeg')).toBe('image/jpeg');
+		expect(G.pictureType('', 'owl.jpg')).toBe('image/jpeg');
+		expect(G.pictureType(undefined as unknown as string, 'star.svg')).toBe('image/svg+xml');
+		expect(G.pictureType('application/octet-stream', 'notes.txt')).toBe('application/octet-stream');
+		expect(G.pictureType('', 'png')).toBe('');
 	});
 
 	it('orders by date, then by when the check-in was saved', () => {

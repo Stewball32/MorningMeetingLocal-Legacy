@@ -144,14 +144,49 @@ const choosePronoun = (rows) => {
 	return '';
 };
 
-/** The most recent icon among `rows` (newest first) that still exists and has a picture, else ''. */
-const chooseIcon = (rows, icons) => {
+/**
+ * The icons whose picture a person can get, most recent first (`rows` newest first): each
+ * check-in's icon that still exists and has a picture, once. The migration takes the first whose
+ * file is really there and can be copied.
+ */
+const chooseIcons = (rows, icons) => {
+	const out = [];
 	for (const row of rows) {
 		const icon = row.avatar ? icons[row.avatar] : undefined;
-		if (icon && icon.image) return row.avatar;
+		if (icon && icon.image && out.indexOf(row.avatar) === -1) out.push(row.avatar);
 	}
-	return '';
+	return out;
 };
+/** The most recent icon among `rows` (newest first) that still exists and has a picture, else ''. */
+const chooseIcon = (rows, icons) => chooseIcons(rows, icons)[0] || '';
+
+/** The picture types the People page and the icons take, by file name ending. */
+const TYPE_OF_ENDING = {
+	'.png': 'image/png',
+	'.jpg': 'image/jpeg',
+	'.jpeg': 'image/jpeg',
+	'.gif': 'image/gif',
+	'.webp': 'image/webp',
+	'.svg': 'image/svg+xml'
+};
+
+/**
+ * A stored picture's type: the one PocketBase saved beside it (its `.attrs` file), or, when that
+ * says nothing (no `.attrs` file: "application/octet-stream"), the one its name ends in.
+ */
+const pictureType = (contentType, fileName) => {
+	const saved = String(contentType || '').toLowerCase();
+	if (saved && saved !== 'application/octet-stream') return saved;
+	const name = String(fileName || '');
+	const dot = name.lastIndexOf('.');
+	return (dot > 0 && TYPE_OF_ENDING[name.slice(dot).toLowerCase()]) || saved;
+};
+
+/**
+ * The name as one person: the title split off and written as Add New Guest writes it, not cut
+ * ("Mr Lopez" and "mr. lopez" are one; two long names that only differ after 60 letters are two).
+ */
+const personKey = (text) => nameKey(shownName(splitTitle(cleanName(text))));
 
 /**
  * What the migration will do, from plain lists (no database):
@@ -257,6 +292,7 @@ const planConversion = ({
 						active: true
 					},
 			name,
+			icons: match ? [] : chooseIcons(rows, icons),
 			icon: match ? '' : chooseIcon(rows, icons),
 			notes
 		};
@@ -460,6 +496,9 @@ const guestsToPeople = {
 	firstSaved,
 	choosePronoun,
 	chooseIcon,
+	chooseIcons,
+	personKey,
+	pictureType,
 	planConversion,
 	personLine,
 	summaryLines,
@@ -835,6 +874,7 @@ migrate(
 		const avatarField = people.fields.getByName('avatar');
 		const mimeTypes = (avatarField.mimeTypes || []).slice();
 		const maxSize = avatarField.maxSize > 0 ? avatarField.maxSize : DEFAULT_MAX_FILE;
+		/** the copies made: { key (the file), dir (the person's folder) } */
 		const copies = [];
 		const pictures = {};
 		Object.assign(counts, { copied: 0, noIcon: 0, failed: 0, titles: 0, cut: 0, spellings: 0 });
@@ -844,63 +884,134 @@ migrate(
 			if (entry.fields.title) counts.titles++;
 			if (entry.name.cut) counts.cut++;
 		}
+		/** Deletes the copies (and the folders they leave empty); errors are ignored (already gone). */
+		const takeBack = (fsys) => {
+			for (const copy of copies.splice(0)) {
+				try {
+					fsys.delete(copy.key);
+				} catch (_) {
+					// already gone
+				}
+				try {
+					if (fsys.isEmptyDir(copy.dir)) fsys.delete(copy.dir);
+				} catch (_) {
+					// not empty, or gone
+				}
+			}
+		};
+		// PocketBase runs every pending migration in one transaction, and undoes the database if any
+		// of them fails, this one or a later one. Once the transaction is over it tells about each
+		// person added (as for any record): these two handlers then take the copies back (it
+		// failed) or keep them (it succeeded), and remove themselves.
+		const addedIds = new Set(personIds.filter((_, at) => !plan.people[at].match));
+		const createFailed = app.onRecordAfterCreateError(PEOPLE_ID);
+		const created = app.onRecordAfterCreateSuccess(PEOPLE_ID);
+		const handlers = {};
+		const settle = (e, failed) => {
+			try {
+				if (handlers.failed && e.record && addedIds.has(e.record.id)) {
+					createFailed.unbind(handlers.failed);
+					created.unbind(handlers.created);
+					handlers.failed = handlers.created = '';
+					if (failed) {
+						const fsys = e.app.newFilesystem();
+						try {
+							takeBack(fsys);
+						} finally {
+							fsys.close();
+						}
+					}
+				}
+			} catch (_) {
+				// (nothing here may stop PocketBase's own handlers)
+			}
+			return e.next();
+		};
+		if (plan.people.some((entry) => !entry.match && entry.icons.length)) {
+			handlers.failed = createFailed.bindFunc((e) => settle(e, true));
+			handlers.created = created.bindFunc((e) => settle(e, false));
+		}
+
+		/** What went wrong with the icons tried: the first two, and how many more. */
+		const tried = (skipped) =>
+			skipped.slice(0, 2).join('; ') +
+			(skipped.length > 2 ? `; and ${G.plural(skipped.length - 2, 'more icon')}` : '');
+		/** Why the icon's picture can't be a person's ('': it can), from its file in storage. */
+		const sourceProblem = (fsys, src, icon) => {
+			try {
+				if (!fsys.exists(src)) return 'its picture file is missing';
+				const attrs = fsys.attributes(src);
+				const type = G.pictureType(attrs.contentType, icon.image);
+				if (mimeTypes.length && mimeTypes.indexOf(type) === -1)
+					return `PocketBase takes no ${type || 'unknown'} file as a person's picture`;
+				if (attrs.size > maxSize) return "its picture is too big for a person's";
+				return '';
+			} catch (error) {
+				return `its picture can't be read (${error})`;
+			}
+		};
 		const fsys = app.newFilesystem();
 		try {
 			try {
 				plan.people.forEach((entry, at) => {
 					if (entry.match) return;
-					const icon = entry.icon ? iconById[entry.icon] : null;
-					if (!icon) {
+					if (!entry.icons.length) {
 						counts.noIcon++;
 						pictures[at] = 'no picture: none of their icons has one';
 						return;
 					}
-					const src = `${ICONS_ID}/${icon.id}/${icon.image}`;
-					let why = '';
-					try {
-						if (!fsys.exists(src)) why = "the icon's picture file is missing";
-						else {
-							const attrs = fsys.attributes(src);
-							if (mimeTypes.length && mimeTypes.indexOf(attrs.contentType) === -1)
-								why = `PocketBase takes no ${attrs.contentType || 'unknown'} file as a person's picture`;
-							else if (attrs.size > maxSize) why = "the icon's picture is too big for a person's";
+					// the most recent icon whose picture is there and fits, else the one before ...
+					const skipped = [];
+					for (const iconId of entry.icons) {
+						const icon = iconById[iconId];
+						const src = `${ICONS_ID}/${icon.id}/${icon.image}`;
+						const why = sourceProblem(fsys, src, icon);
+						if (why) {
+							skipped.push(`the icon "${icon.name}": ${why}`);
+							continue;
 						}
-					} catch (error) {
-						why = `the icon's picture can't be read (${error})`;
-					}
-					if (!why) {
 						// named like PocketBase names an upload: the icon's file name and a random part
 						const dot = icon.image.lastIndexOf('.');
 						const ext = dot > 0 ? icon.image.slice(dot).toLowerCase() : '';
 						const base = (dot > 0 ? icon.image.slice(0, dot) : icon.image).slice(0, 100);
 						const file = `${base}_${$security.randomStringWithAlphabet(10, 'abcdefghijklmnopqrstuvwxyz0123456789')}${ext}`;
-						const dst = `${PEOPLE_ID}/${personIds[at]}/${file}`;
+						const dir = `${PEOPLE_ID}/${personIds[at]}`;
+						const copy = { key: `${dir}/${file}`, dir };
 						try {
-							fsys.copy(src, dst);
-							copies.push(dst);
-							if (fsys.attributes(dst).size !== fsys.attributes(src).size)
+							copies.push(copy);
+							fsys.copy(src, copy.key);
+							if (fsys.attributes(copy.key).size !== fsys.attributes(src).size)
 								throw new Error('the copy has another size');
 							run('UPDATE people SET avatar = {:file} WHERE id = {:id}', {
 								file,
 								id: personIds[at]
 							});
-							counts.copied++;
-							pictures[at] = `picture copied from the icon "${icon.name}"`;
-							return;
 						} catch (error) {
-							why = `copying the icon's picture failed (${error})`;
+							// (e.g. the icon's file can't be read: the next icon's may be)
+							try {
+								if (fsys.exists(copy.key)) fsys.delete(copy.key);
+								if (fsys.isEmptyDir(dir)) fsys.delete(dir);
+							} catch (_) {
+								// nothing was written
+							}
+							copies.splice(copies.indexOf(copy), 1);
+							skipped.push(
+								`the icon "${icon.name}": copying its picture failed (${String(error).slice(0, 200)})`
+							);
+							continue;
 						}
+						counts.copied++;
+						pictures[at] =
+							`picture copied from the icon "${icon.name}"` +
+							(skipped.length ? ` (not from ${tried(skipped)})` : '');
+						return;
 					}
 					counts.failed++;
-					pictures[at] = `no picture: ${why}`;
+					pictures[at] = `no picture: ${tried(skipped)}`;
 				});
 
 				// --- 5. The log (one record per person) ------------------------------------------
-				const added = rowsOf(
-					'people',
-					peopleColumns,
-					personIds.filter((_, at) => !plan.people[at].match)
-				);
+				const added = rowsOf('people', peopleColumns, [...addedIds]);
 				const now = new DateTime().string();
 				plan.people.forEach((entry, at) => {
 					const id = personIds[at];
@@ -920,13 +1031,8 @@ migrate(
 					);
 				});
 			} catch (error) {
-				// the transaction is undone: take the copies back too
-				for (const key of copies)
-					try {
-						fsys.delete(key);
-					} catch (_) {
-						// already gone
-					}
+				// the transaction is undone: take the copies back now (the handlers find none left)
+				takeBack(fsys);
 				throw error;
 			}
 		} finally {
