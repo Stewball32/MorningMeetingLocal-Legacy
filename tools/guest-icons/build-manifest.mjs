@@ -1,12 +1,12 @@
 #!/usr/bin/env node
 // Rebuilds manifest.json, the list of Google Noto emoji pictures that guest-icons.mjs adds as
-// icons, from Unicode's emoji-test.txt.
+// icons (each with its tag), and the table of those tags, from Unicode's emoji-test.txt.
 //
 //   node tools/guest-icons/build-manifest.mjs <emoji-test.txt or its URL> [--offline]
 //
 // emoji-test.txt: https://www.unicode.org/Public/emoji/latest/emoji-test.txt (a saved copy or the
-// URL itself). The rules (the groups, what is left out and why, the names) are in rules.mjs, and
-// `node --test tools/guest-icons/` checks them.
+// URL itself). The rules (the groups and their tags, what is left out and why, the names) are in
+// rules.mjs, and `node --test tools/guest-icons/` checks them.
 //
 // Each picture is checked on Google's Noto CDN (a HEAD request each, about 2,000 in all; nothing
 // is downloaded). Emoji Noto doesn't have yet (often the newest ones) are recorded under "missing"
@@ -14,7 +14,7 @@
 // check and keeps the old manifest's "missing" list.
 import { readFile, writeFile } from 'node:fs/promises';
 import { fileURLToPath } from 'node:url';
-import { GROUPS, parseEmojiTest, selectIcons } from './rules.mjs';
+import { GROUPS, manifestGroups, parseEmojiTest, selectIcons, tagTable } from './rules.mjs';
 
 const HERE = fileURLToPath(new URL('.', import.meta.url));
 const MANIFEST = `${HERE}manifest.json`;
@@ -74,7 +74,8 @@ const manifest = {
 	license: 'Noto Emoji images: Apache License 2.0 (https://github.com/googlefonts/noto-emoji)',
 	emojiTest: `emoji-test.txt ${version} (${date}), https://www.unicode.org/Public/emoji/latest/emoji-test.txt`,
 	skinTones: `${skinTones} skin-tone forms are left out: each person and hand comes in its default (yellow) form only.`,
-	groups: GROUPS,
+	groups: manifestGroups(),
+	tags: tagTable(),
 	renames,
 	icons,
 	excluded,
@@ -92,6 +93,7 @@ for (const group of GROUPS) {
 			`${count(excluded)} excluded, ${count(missing)} missing${when}`
 	);
 }
+console.log(`  ${manifest.tags.length} tags (${GROUPS.length} groups and their sub-tags)`);
 console.log(`  ${skinTones} skin-tone forms left out`);
 for (const entry of missing)
 	console.log(`  missing: ${entry.emoji} ${entry.name} (${entry.since})`);

@@ -13,36 +13,42 @@ import {
 	EXCLUDE,
 	GROUPS,
 	KEPT,
+	manifestGroups,
 	MOVES,
 	RENAMES,
 	nameKey,
 	parseEmojiTest,
 	selectIcons,
+	tagTable,
 	titleCase
 } from './rules.mjs';
 
 const HERE = fileURLToPath(new URL('.', import.meta.url));
 const manifest = JSON.parse(await readFile(`${HERE}manifest.json`, 'utf8'));
 
-/** The category keys of the shared contract (migration 11, sveltekit/src/lib/icons/categories.ts). */
-const CATEGORY_KEYS = [
-	'animals',
-	'plants',
-	'food',
-	'sports',
-	'games',
-	'art',
-	'vehicles',
-	'sky',
-	'smileys',
-	'people',
-	'places',
-	'events',
-	'clothing',
-	'objects',
-	'symbols',
-	'flags'
+/**
+ * The top-level tags of the shared contract (migration 1795344915_icon_tags.js, the tags
+ * amendment): the tool's keys and the names, in this order.
+ */
+const TOP_TAGS = [
+	['animals', 'Animals'],
+	['plants', 'Plants'],
+	['food', 'Food & drink'],
+	['sports', 'Sports'],
+	['games', 'Games & toys'],
+	['art', 'Art'],
+	['vehicles', 'Vehicles'],
+	['sky', 'Sky & weather'],
+	['smileys', 'Faces'],
+	['people', 'People & hands'],
+	['places', 'Places'],
+	['events', 'Holidays & events'],
+	['clothing', 'Clothes'],
+	['objects', 'Things'],
+	['symbols', 'Symbols'],
+	['flags', 'Flags']
 ];
+const GROUP_KEYS = TOP_TAGS.map(([key]) => key);
 const GUEST_GROUPS = ['animals', 'plants', 'food', 'sports', 'games', 'art'];
 const SKIN_TONE = /^1f3f[b-f]$/;
 
@@ -311,12 +317,11 @@ test('smaller copies of a shape are out, each large one stays', () => {
 
 // --- groups ---------------------------------------------------------------------------------------
 
-test('the groups are the categories of the shared contract, in its order', () => {
+test('the groups are the top-level tags of the shared contract, in its order, with its names', () => {
 	assert.deepEqual(
-		GROUPS.map((group) => group.key),
-		CATEGORY_KEYS
+		GROUPS.map((group) => [group.key, group.label]),
+		TOP_TAGS
 	);
-	for (const group of GROUPS) assert.ok(group.key.length <= 40); // icons.category: max 40
 	assert.deepEqual(
 		GROUPS.filter((group) => group.default).map((group) => group.key),
 		GUEST_GROUPS
@@ -359,7 +364,7 @@ test('each emoji goes to its subgroup’s group: time to things, events, clothin
 	assert.equal(groupOf('Grinning Face'), 'smileys');
 	assert.equal(groupOf('Waving Hand'), 'people');
 	// the manifest lists the icons group by group, in GROUPS' order
-	const order = result.wanted.map((entry) => CATEGORY_KEYS.indexOf(entry.group));
+	const order = result.wanted.map((entry) => GROUP_KEYS.indexOf(entry.group));
 	assert.deepEqual(
 		order,
 		[...order].sort((a, b) => a - b)
@@ -373,6 +378,168 @@ test('a subgroup in no group, or a group’s subgroup missing from the file, sto
 	);
 	const withoutSport = emojiTest().replace(/# subgroup: sport\n[^\n]*\n/, '');
 	assert.throws(() => selectIcons(parseEmojiTest(withoutSport)), /"sport" not found/);
+});
+
+// --- tags -----------------------------------------------------------------------------------------
+
+test('the tags table: each group, then its sub-tags; every Unicode subgroup has exactly one tag', () => {
+	const table = tagTable();
+	const top = table.filter((tag) => !tag.parent);
+	assert.deepEqual(
+		top.map((tag) => [tag.key, tag.name]),
+		TOP_TAGS
+	);
+	// in order: a group's tag, then its sub-tags; sort grows along the table
+	let group;
+	for (const [index, tag] of table.entries()) {
+		if (!tag.parent) group = tag;
+		else {
+			assert.equal(tag.parent, group.key, tag.key);
+			assert.ok(tag.key.startsWith(`${group.key}/`), tag.key);
+		}
+		if (index) assert.ok(tag.sort > table[index - 1].sort, tag.key);
+		assert.ok(Number.isInteger(tag.sort) && tag.sort > 0, tag.key); // 0 is for the teachers' own
+	}
+	// one level: a parent is always a top-level tag
+	for (const tag of table)
+		if (tag.parent) assert.equal(table.find((t) => t.key === tag.parent).parent, '', tag.key);
+	// icon_tags: names unique ignoring case, at most 40, no spaces around; keys unique
+	assert.equal(new Set(table.map((tag) => nameKey(tag.name))).size, table.length);
+	assert.equal(new Set(table.map((tag) => tag.key)).size, table.length);
+	for (const tag of table) {
+		assert.ok(
+			tag.name.length > 0 && tag.name.length <= 40 && tag.name === tag.name.trim(),
+			tag.name
+		);
+		assert.ok(tag.key.length <= 100, tag.key);
+	}
+	// every subgroup of every group: in exactly one tag of that group
+	for (const g of GROUPS)
+		for (const subgroup of g.subgroups) {
+			const tags = table.filter((tag) => tag.subgroups.includes(subgroup));
+			assert.equal(tags.length, 1, subgroup);
+			assert.ok(tags[0].key === g.key || tags[0].parent === g.key, subgroup);
+		}
+	// the amendment's examples are sub-tags
+	const under = (parent) => table.filter((tag) => tag.parent === parent).map((tag) => tag.name);
+	assert.deepEqual(under('animals'), [
+		'Mammals',
+		'Birds',
+		'Reptiles & frogs',
+		'Sea animals',
+		'Bugs'
+	]);
+	assert.deepEqual(under('food'), ['Fruit', 'Vegetables', 'Meals', 'Sweets', 'Drinks', 'Dishes']);
+	assert.deepEqual(under('vehicles'), ['Cars & trains', 'Planes & rockets', 'Boats']);
+	for (const name of [
+		'Music & sounds',
+		'Phones & computers',
+		'Books & paper',
+		'Money',
+		'Writing',
+		'Tools',
+		'Science',
+		'Medicine',
+		'Household',
+		'Time'
+	])
+		assert.ok(under('objects').includes(name), name);
+	for (const name of ['Happy', 'Silly', 'Sad & worried', 'Sleepy & sick', 'Costumes', 'Hearts'])
+		assert.ok(under('smileys').includes(name), name);
+	// the teachers' likely own tags stay free
+	for (const name of ['Winter', 'Our class', 'Halloween'])
+		assert.ok(!table.some((tag) => nameKey(tag.name) === nameKey(name)), name);
+});
+
+test('a wrong tags table stops the build', () => {
+	const groups = (subTags, more = {}) => [
+		{
+			key: 'animals',
+			label: 'Animals',
+			subgroups: ['animal-mammal', 'animal-bird'],
+			subTags,
+			...more
+		}
+	];
+	assert.throws(
+		() => tagTable(groups([['birds', 'Birds', ['animal-bird', 'sky & weather']]])),
+		/subgroup "sky & weather" isn't in animals/
+	);
+	assert.throws(
+		() =>
+			tagTable(
+				groups([
+					['birds', 'Birds', ['animal-bird']],
+					['flyers', 'Flyers', ['animal-bird']]
+				])
+			),
+		/"animal-bird" is in two sub-tags/
+	);
+	assert.throws(
+		() => tagTable(groups([['animals2', 'ANIMALS', ['animal-bird']]])),
+		/two tags named "ANIMALS"/
+	);
+	assert.throws(
+		() =>
+			tagTable(
+				groups([['birds', 'Birds that fly about and sing in the morning', ['animal-bird']]])
+			),
+		/1 to 40 characters/
+	);
+	assert.throws(
+		() => tagTable(groups([['Birds', 'Birds', ['animal-bird']]])),
+		/tag key "animals\/Birds"/
+	);
+});
+
+test('each emoji gets one tag, the most specific: its sub-tag, else its group’s, or MOVES’', () => {
+	const result = selectIcons(
+		parseEmojiTest(
+			emojiTest({
+				'animal-bird': [line('penguin')],
+				'animal-amphibian': [line('frog')],
+				'food-asian': [line('spaghetti')],
+				game: [line('kite')],
+				hotel: [line('luggage')],
+				'other-object': [line('moai')],
+				flag: [line('pirate flag')],
+				'country-flag': [line('flag: Mexico', '1F1F2 1F1FD')],
+				religion: [line('menorah'), line('atom symbol')],
+				'face-negative': [line('angry face'), line('skull')],
+				'face-hand': [line('smiling face with open hands'), line('thinking face')]
+			})
+		)
+	);
+	const tagOf = (name) => result.wanted.find((entry) => nameKey(entry.name) === nameKey(name))?.tag;
+	assert.equal(tagOf('Penguin'), 'animals/birds');
+	assert.equal(tagOf('Frog'), 'animals/reptiles');
+	assert.equal(tagOf('Spaghetti'), 'food/meals'); // Unicode's food-asian, folded into Meals
+	assert.equal(tagOf('Kite'), 'games'); // no sub-tags
+	assert.equal(tagOf('Luggage'), 'places'); // its subgroup has no sub-tag
+	assert.equal(tagOf('Moai'), 'objects');
+	assert.equal(tagOf('Pirate Flag'), 'flags');
+	assert.equal(tagOf('Flag: Mexico'), 'flags/countries');
+	assert.equal(tagOf('Menorah'), 'events'); // MOVES: a holiday decoration
+	assert.equal(tagOf('Atom Symbol'), 'symbols/marks');
+	assert.equal(tagOf('Angry Face'), 'smileys/angry');
+	assert.equal(tagOf('Skull'), 'smileys/costumes'); // MOVES: Halloween, not Angry
+	assert.equal(tagOf('Hugging Face'), 'smileys/happy'); // MOVES
+	assert.equal(tagOf('Thinking Face'), 'smileys/unsure');
+	// the group is the tag's own top-level tag
+	for (const entry of [...result.wanted, ...result.excluded])
+		assert.equal(entry.tag.split('/')[0], entry.group, entry.name);
+});
+
+test('MOVES to a tag that isn’t in the table stops the build', () => {
+	MOVES.penguin = 'animals/flightless';
+	try {
+		assert.throws(
+			() => selectIcons(parseEmojiTest(emojiTest({ 'animal-bird': [line('penguin')] }))),
+			/MOVES: no tag "animals\/flightless" for "penguin"/
+		);
+	} finally {
+		delete MOVES.penguin;
+	}
 });
 
 // --- names ----------------------------------------------------------------------------------------
@@ -439,8 +606,41 @@ test('a rename onto another emoji’s name stops the build', () => {
 
 // --- the manifest ---------------------------------------------------------------------------------
 
-test('manifest: the groups are the rules’ groups', () => {
-	assert.deepEqual(manifest.groups, GROUPS);
+test('manifest: the groups are the rules’ groups, and the tags table is the rules’', () => {
+	assert.deepEqual(manifest.groups, manifestGroups());
+	assert.ok(manifest.groups.every((group) => !('subTags' in group)));
+	assert.deepEqual(manifest.tags, tagTable());
+});
+
+test('manifest: every icon has its tag from the table, the most specific one', () => {
+	const tags = new Map(manifest.tags.map((tag) => [tag.key, tag]));
+	const bySubgroup = new Map(
+		manifest.tags.flatMap((tag) => tag.subgroups.map((subgroup) => [subgroup, tag.key]))
+	);
+	const moved = new Map(
+		Object.entries(MOVES).map(([name, key]) => [nameKey(titleCase(name)), key])
+	);
+	for (const icon of [...manifest.icons, ...manifest.excluded, ...manifest.kept]) {
+		const tag = tags.get(icon.tag);
+		assert.ok(tag, `${icon.name}: ${icon.tag}`);
+		assert.equal(tag.parent || tag.key, icon.group, icon.name);
+		assert.equal(
+			icon.tag,
+			moved.get(nameKey(icon.cldr ?? icon.name)) ?? bySubgroup.get(icon.subgroup),
+			icon.name
+		);
+	}
+	// every tag has pictures, except the groups split into sub-tags entirely
+	for (const tag of manifest.tags) {
+		const count = manifest.icons.filter((icon) => icon.tag === tag.key).length;
+		const split =
+			manifest.tags.some((t) => t.parent === tag.key) &&
+			tag.subgroups.every((subgroup) => !manifest.icons.some((icon) => icon.subgroup === subgroup));
+		assert.ok(count > 0 || split, `${tag.key} has icons`);
+	}
+	assert.equal(manifest.icons.find((icon) => icon.name === 'Ladybug').tag, 'animals/bugs');
+	assert.equal(manifest.icons.find((icon) => icon.name === 'Teacher').tag, 'people/roles');
+	assert.equal(manifest.icons.find((icon) => icon.name === 'Alarm Clock').tag, 'objects/time');
 });
 
 test('manifest: no skin tones, no hair variants, unique names', () => {
@@ -472,8 +672,9 @@ test('manifest: each icon is in its subgroup’s group (or moved), and every gro
 	const groupOf = new Map(
 		GROUPS.flatMap((group) => group.subgroups.map((sub) => [sub, group.key]))
 	);
+	// MOVES: a tag; its group is the tag's top-level one
 	const moved = new Map(
-		Object.entries(MOVES).map(([name, key]) => [nameKey(titleCase(name)), key])
+		Object.entries(MOVES).map(([name, key]) => [nameKey(titleCase(name)), key.split('/')[0]])
 	);
 	for (const icon of [...manifest.icons, ...manifest.excluded])
 		assert.equal(

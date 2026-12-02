@@ -1,10 +1,15 @@
-// The rules that pick Google Noto emoji pictures for the Icons page: the groups, what is left out
-// (with why) and the names. build-manifest.mjs applies them to Unicode's emoji-test.txt and writes
-// manifest.json; rules.test.mjs checks them. Nothing here reads files or the network.
+// The rules that pick Google Noto emoji pictures for the Icons page: the groups and their tags,
+// what is left out (with why) and the names. build-manifest.mjs applies them to Unicode's
+// emoji-test.txt and writes manifest.json; rules.test.mjs checks them. Nothing here reads files or
+// the network.
 //
 // - Only "fully-qualified" emoji are used, and only their default (yellow) form: no skin tones.
 // - Every Unicode subgroup belongs to one group. A subgroup Unicode adds later stops the build
 //   until it is given a group here, so nothing new slips in unreviewed.
+// - Tags (the Icons page's, migration 1795344915_icon_tags.js): each group is a top-level tag, and
+//   its sub-tags ("Animals › Birds") split it by Unicode subgroup. Each emoji gets one tag, the
+//   most specific: its subgroup's sub-tag, else its group's tag (MOVES can choose another).
+//   tagTable() makes the manifest's "tags" table from GROUPS.
 // - School-appropriate: EXCLUDE (by name), EXCLUDE_SUBGROUPS (a whole subgroup, with a few
 //   exceptions) and EXCLUDE_PATTERNS (variants, and newer emoji whose name says a weapon,
 //   alcohol or tobacco). Each one left out is recorded with its reason under "excluded".
@@ -14,12 +19,17 @@
 //   if not.
 
 /**
- * In the Icons page's category order (sveltekit/src/lib/icons/categories.ts): the key is the
- * icon's category, the label the page's name for it.
+ * The groups, in the order of the Icons page's top-level tags. Each group is a top-level tag
+ * (`key` its tag key, `label` its name), and its sub-tags (`subTags`) split it by Unicode subgroup:
  * - `default`: `import` with no --groups adds this group (the six guest groups).
  * - `forGuests`: the icons `import` adds from this group are offered to guests (Guests on).
  *   The others come in with Guests off; switch some on on the Icons page.
  * - `optIn`: only when named with --groups (never with --all).
+ * - `subgroups`: every Unicode subgroup of the group.
+ * - `subTags`: [key, name, subgroups]: the sub-tag's key under the group's ("animals/birds"), its
+ *   name on the Icons page, and the subgroups it has (one, or a few folded together). A subgroup
+ *   in no sub-tag gets the group's own tag (as do groups without sub-tags).
+ * Tag names are unique, not counting upper and lower case, across every tag: icon_tags' names are.
  */
 export const GROUPS = [
 	{
@@ -34,6 +44,14 @@ export const GROUPS = [
 			'animal-reptile',
 			'animal-marine',
 			'animal-bug'
+		],
+		subTags: [
+			['mammals', 'Mammals', ['animal-mammal']],
+			['birds', 'Birds', ['animal-bird']],
+			// the dinosaurs and the dragon too: "Frogs & lizards" would hide them
+			['reptiles', 'Reptiles & frogs', ['animal-amphibian', 'animal-reptile']],
+			['sea', 'Sea animals', ['animal-marine']],
+			['bugs', 'Bugs', ['animal-bug']]
 		]
 	},
 	{
@@ -41,7 +59,11 @@ export const GROUPS = [
 		label: 'Plants',
 		default: true,
 		forGuests: true,
-		subgroups: ['plant-flower', 'plant-other']
+		subgroups: ['plant-flower', 'plant-other'],
+		subTags: [
+			['flowers', 'Flowers', ['plant-flower']],
+			['trees', 'Trees & leaves', ['plant-other']]
+		]
 	},
 	{
 		key: 'food',
@@ -56,6 +78,15 @@ export const GROUPS = [
 			'food-sweet',
 			'drink',
 			'dishware'
+		],
+		subTags: [
+			['fruit', 'Fruit', ['food-fruit']],
+			['vegetables', 'Vegetables', ['food-vegetable']],
+			// Unicode's "food-asian" has the spaghetti too: one "Meals"
+			['meals', 'Meals', ['food-prepared', 'food-asian']],
+			['sweets', 'Sweets', ['food-sweet']],
+			['drinks', 'Drinks', ['drink']],
+			['dishes', 'Dishes', ['dishware']]
 		]
 	},
 	{
@@ -63,23 +94,47 @@ export const GROUPS = [
 		label: 'Sports',
 		default: true,
 		forGuests: true,
-		subgroups: ['sport', 'award-medal']
+		subgroups: ['sport', 'award-medal'],
+		subTags: [
+			['gear', 'Sports gear', ['sport']],
+			['medals', 'Medals & trophies', ['award-medal']]
+		]
 	},
-	{ key: 'games', label: 'Games & toys', default: true, forGuests: true, subgroups: ['game'] },
-	{ key: 'art', label: 'Art', default: true, forGuests: true, subgroups: ['arts & crafts'] },
+	{
+		key: 'games',
+		label: 'Games & toys',
+		default: true,
+		forGuests: true,
+		subgroups: ['game'],
+		subTags: []
+	},
+	{
+		key: 'art',
+		label: 'Art',
+		default: true,
+		forGuests: true,
+		subgroups: ['arts & crafts'],
+		subTags: []
+	},
 	{
 		key: 'vehicles',
 		label: 'Vehicles',
 		default: false,
 		forGuests: false,
-		subgroups: ['transport-ground', 'transport-air', 'transport-water']
+		subgroups: ['transport-ground', 'transport-air', 'transport-water'],
+		subTags: [
+			['ground', 'Cars & trains', ['transport-ground']],
+			['air', 'Planes & rockets', ['transport-air']],
+			['water', 'Boats', ['transport-water']]
+		]
 	},
 	{
 		key: 'sky',
 		label: 'Sky & weather',
 		default: false,
 		forGuests: false,
-		subgroups: ['sky & weather']
+		subgroups: ['sky & weather'],
+		subTags: []
 	},
 	{
 		key: 'smileys',
@@ -103,6 +158,18 @@ export const GROUPS = [
 			'monkey-face',
 			'heart',
 			'emotion'
+		],
+		subTags: [
+			['happy', 'Happy', ['face-smiling', 'face-affection']],
+			['silly', 'Silly', ['face-tongue', 'face-hat', 'face-glasses']],
+			['unsure', 'Thinking & unsure', ['face-hand', 'face-neutral-skeptical']],
+			['sad', 'Sad & worried', ['face-concerned']],
+			['angry', 'Angry', ['face-negative']],
+			['unwell', 'Sleepy & sick', ['face-sleepy', 'face-unwell']],
+			['costumes', 'Costumes', ['face-costume']],
+			['animal-faces', 'Cat & monkey faces', ['cat-face', 'monkey-face']],
+			['hearts', 'Hearts', ['heart']],
+			['bubbles', 'Speech bubbles & more', ['emotion']]
 		]
 	},
 	{
@@ -127,6 +194,28 @@ export const GROUPS = [
 			'person-resting',
 			'family',
 			'person-symbol'
+		],
+		subTags: [
+			[
+				'hands',
+				'Hands',
+				[
+					'hand-fingers-open',
+					'hand-fingers-partial',
+					'hand-single-finger',
+					'hand-fingers-closed',
+					'hands',
+					'hand-prop'
+				]
+			],
+			['body', 'Body', ['body-parts']],
+			['person', 'Kids & grown-ups', ['person']],
+			['gestures', 'Gestures', ['person-gesture']],
+			['roles', 'Jobs & roles', ['person-role']],
+			['fantasy', 'Fairy tales & heroes', ['person-fantasy']],
+			['activities', 'Activities', ['person-activity', 'person-resting']],
+			['sports', 'Playing sports', ['person-sport']],
+			['families', 'Families', ['family', 'person-symbol']]
 		]
 	},
 	{
@@ -140,7 +229,13 @@ export const GROUPS = [
 			'place-building',
 			'place-religious', // all left out: see EXCLUDE_SUBGROUPS
 			'place-other',
-			'hotel'
+			'hotel' // the bellhop bell and the luggage: Places itself
+		],
+		subTags: [
+			['maps', 'Maps & globes', ['place-map']],
+			['nature', 'Mountains & beaches', ['place-geographic']],
+			['buildings', 'Buildings', ['place-building', 'place-religious']],
+			['fun', 'Parks & views', ['place-other']] // fairs too
 		]
 	},
 	{
@@ -148,9 +243,17 @@ export const GROUPS = [
 		label: 'Holidays & events',
 		default: false,
 		forGuests: false,
-		subgroups: ['event']
+		subgroups: ['event'],
+		subTags: []
 	},
-	{ key: 'clothing', label: 'Clothes', default: false, forGuests: false, subgroups: ['clothing'] },
+	{
+		key: 'clothing',
+		label: 'Clothes',
+		default: false,
+		forGuests: false,
+		subgroups: ['clothing'],
+		subTags: []
+	},
 	{
 		key: 'objects',
 		label: 'Things',
@@ -174,7 +277,24 @@ export const GROUPS = [
 			'science',
 			'medical',
 			'household',
-			'other-object'
+			'other-object' // the moai, the placard and the ID card: Things itself
+		],
+		subTags: [
+			['time', 'Time', ['time']],
+			['music', 'Music & sounds', ['sound', 'music', 'musical-instrument']],
+			['computers', 'Phones & computers', ['phone', 'computer']],
+			['video', 'Cameras & lights', ['light & video']],
+			['books', 'Books & paper', ['book-paper']],
+			['mail', 'Mail', ['mail']],
+			['money', 'Money', ['money']],
+			['writing', 'Writing', ['writing']],
+			// scissors, rulers, paper clips, folders, calendars
+			['office', 'School & office', ['office']],
+			['locks', 'Locks & keys', ['lock']],
+			['tools', 'Tools', ['tool']],
+			['science', 'Science', ['science']],
+			['medicine', 'Medicine', ['medical']],
+			['household', 'Household', ['household']]
 		]
 	},
 	{
@@ -187,9 +307,9 @@ export const GROUPS = [
 			'warning',
 			'arrow',
 			'religion',
-			'zodiac',
-			'av-symbol',
-			'gender',
+			'zodiac', // all left out
+			'av-symbol', // all left out
+			'gender', // all left out
 			'math',
 			'punctuation',
 			'currency',
@@ -197,6 +317,15 @@ export const GROUPS = [
 			'keycap',
 			'alphanum',
 			'geometric'
+		],
+		subTags: [
+			['signs', 'Signs', ['transport-sign', 'warning']],
+			['arrows', 'Arrows', ['arrow']],
+			['math', 'Math', ['math']],
+			['numbers', 'Numbers & letters', ['keycap', 'alphanum']],
+			// check marks, crosses, question and exclamation marks, the atom and peace symbols
+			['marks', 'Checks & marks', ['other-symbol', 'punctuation', 'currency', 'religion']],
+			['shapes', 'Shapes & colors', ['geometric']]
 		]
 	},
 	{
@@ -205,14 +334,28 @@ export const GROUPS = [
 		default: false,
 		forGuests: false,
 		optIn: true,
-		subgroups: ['flag', 'country-flag', 'subdivision-flag']
+		subgroups: ['flag', 'country-flag', 'subdivision-flag'], // "flag": the other 8, Flags itself
+		subTags: [['countries', 'Countries', ['country-flag', 'subdivision-flag']]]
 	}
 ];
 
-/** Unicode name (lower case) -> the group it goes to instead of its subgroup's. */
+/** GROUPS as manifest.json lists them: without their sub-tags (the tags table has those). */
+export const manifestGroups = () =>
+	GROUPS.map((group) =>
+		Object.fromEntries(Object.entries(group).filter(([name]) => name !== 'subTags'))
+	);
+
+/**
+ * Unicode name (lower case) -> the tag it gets instead of its subgroup's (a group's key, or a
+ * sub-tag's). It goes to that tag's group.
+ */
 export const MOVES = {
 	menorah: 'events', // Unicode: Symbols, religion
-	'diya lamp': 'events' // Unicode: Objects, light & video
+	'diya lamp': 'events', // Unicode: Objects, light & video
+	// Unicode: face-negative (with the angry faces); kept for Halloween and pirates
+	skull: 'smileys/costumes',
+	'skull and crossbones': 'smileys/costumes',
+	'smiling face with open hands': 'smileys/happy' // "Hugging Face" (Unicode: face-hand)
 };
 
 const ALCOHOL_REASON = 'alcohol';
@@ -321,14 +464,20 @@ export const EXCLUDE = {
 
 /** Subgroup -> why it is left out, except the names in `keep` (lower case). */
 export const EXCLUDE_SUBGROUPS = {
-	'place-religious': { reason: 'a place of worship (a public school stays neutral)', keep: [] },
+	'place-religious': {
+		reason: 'a place of worship (a public school stays neutral)',
+		keep: []
+	},
 	religion: {
 		reason: RELIGIOUS,
 		// menorah: Hanukkah, a holiday decoration like the Christmas tree (MOVES puts it in events)
 		keep: ['menorah', 'peace symbol', 'atom symbol']
 	},
 	zodiac: { reason: 'a star sign (astrology)', keep: [] },
-	'av-symbol': { reason: 'a button of a music or video player, or a phone setting', keep: [] },
+	'av-symbol': {
+		reason: 'a button of a music or video player, or a phone setting',
+		keep: []
+	},
 	gender: {
 		reason: 'a gender sign, a symbol rather than a picture (the restroom signs show men and women)',
 		keep: []
@@ -479,6 +628,66 @@ export const titleCase = (name) =>
 export const nameKey = (name) =>
 	String(name).normalize('NFC').replaceAll('’', "'").trim().toLowerCase();
 
+/**
+ * The tags table, in order: each group's tag, then its sub-tags. Each tag has its `key` (the
+ * group's, or "group/sub-tag"), `name`, `parent` (the group's key for a sub-tag, '' for a group),
+ * `sort` (100 per group: Animals 100, its sub-tags 101 to 105, Plants 200...) and the Unicode
+ * `subgroups` whose emoji get it (a group's: those in none of its sub-tags). Throws when the table
+ * is wrong: a sub-tag's subgroup not in its group (or in two sub-tags), two tags with one key or
+ * one name (not counting upper and lower case), or a name icon_tags wouldn't take.
+ */
+export function tagTable(groups = GROUPS) {
+	const table = [];
+	groups.forEach((group, g) => {
+		const taken = new Set();
+		for (const [sub, , subgroups] of group.subTags)
+			for (const subgroup of subgroups) {
+				if (!group.subgroups.includes(subgroup))
+					throw new Error(
+						`tag "${group.key}/${sub}": subgroup "${subgroup}" isn't in ${group.key}`
+					);
+				if (taken.has(subgroup))
+					throw new Error(`subgroup "${subgroup}" is in two sub-tags of ${group.key}`);
+				taken.add(subgroup);
+			}
+		if (group.subTags.length > 99) throw new Error(`${group.key}: more than 99 sub-tags`);
+		const sort = (g + 1) * 100;
+		table.push({
+			key: group.key,
+			name: group.label,
+			parent: '',
+			sort,
+			subgroups: group.subgroups.filter((subgroup) => !taken.has(subgroup))
+		});
+		group.subTags.forEach(([sub, name, subgroups], t) =>
+			table.push({
+				key: `${group.key}/${sub}`,
+				name,
+				parent: group.key,
+				sort: sort + t + 1,
+				subgroups
+			})
+		);
+	});
+	const keys = new Set();
+	const names = new Map();
+	for (const tag of table) {
+		if (!/^[a-z0-9-]+(\/[a-z0-9-]+)?$/.test(tag.key) || tag.key.length > 100)
+			throw new Error(`tag key "${tag.key}": lower-case letters, digits and -, at most 100`);
+		if (keys.has(tag.key)) throw new Error(`two tags with the key "${tag.key}"`);
+		keys.add(tag.key);
+		// icon_tags.name: required, at most 40, no spaces around it, unique ignoring case
+		if (!tag.name || tag.name !== tag.name.trim() || tag.name.length > 40)
+			throw new Error(
+				`tag "${tag.key}": its name "${tag.name}" must be 1 to 40 characters, no spaces around`
+			);
+		const other = names.get(nameKey(tag.name));
+		if (other) throw new Error(`two tags named "${tag.name}": ${other} and ${tag.key}`);
+		names.set(nameKey(tag.name), tag.key);
+	}
+	return table;
+}
+
 /** The skin-tone modifiers U+1F3FB to U+1F3FF. */
 const SKIN_TONE = /^1f3f[b-f]$/;
 
@@ -524,8 +733,9 @@ export function exclusionReason(emoji) {
 /**
  * Applies the rules to parseEmojiTest's list. Returns the icons wanted (before the CDN check),
  * the ones left out, the renames made, the judgement calls kept and how many skin-tone forms were
- * skipped. Throws when the rules don't fit the file: a subgroup in no group (or a group's
- * subgroup missing from it), a rename onto another emoji's name, or two icons with one name.
+ * skipped; each entry has its group and its tag (tagTable's key). Throws when the rules don't fit
+ * the file: a subgroup in no group (or a group's subgroup missing from it), a wrong tags table or
+ * MOVES, a rename onto another emoji's name, or two icons with one name.
  * `warnings` gets rules that matched nothing (stale entries).
  */
 export function selectIcons(all, warnings = []) {
@@ -537,8 +747,11 @@ export function selectIcons(all, warnings = []) {
 	for (const sub of subgroups)
 		if (!groupOf.has(sub))
 			throw new Error(`subgroup "${sub}" is in no group: add it to GROUPS (or leave it out)`);
+	const tags = tagTable();
+	const tagOf = new Map(tags.flatMap((tag) => tag.subgroups.map((sub) => [sub, tag.key])));
 	for (const [name, key] of Object.entries(MOVES))
-		if (!groupByKey.has(key)) throw new Error(`MOVES: no group "${key}" for "${name}"`);
+		if (!tags.some((tag) => tag.key === key))
+			throw new Error(`MOVES: no tag "${key}" for "${name}"`);
 
 	const everyName = new Set(all.map((emoji) => nameKey(titleCase(emoji.cldr))));
 	const wanted = [];
@@ -553,13 +766,15 @@ export function selectIcons(all, warnings = []) {
 			continue;
 		}
 		const lower = emoji.cldr.toLowerCase();
-		const group = groupByKey.get(MOVES[lower]) ?? groupOf.get(emoji.subgroup);
-		if (MOVES[lower]) used.add(`move:${lower}`);
+		const moved = MOVES[lower];
+		const group = moved ? groupByKey.get(moved.split('/')[0]) : groupOf.get(emoji.subgroup);
+		if (moved) used.add(`move:${lower}`);
 		const cldrName = titleCase(emoji.cldr);
 		const entry = {
 			name: cldrName,
 			file: emoji.file,
 			group: group.key,
+			tag: moved ?? tagOf.get(emoji.subgroup),
 			subgroup: emoji.subgroup,
 			emoji: emoji.emoji
 		};
@@ -581,7 +796,12 @@ export function selectIcons(all, warnings = []) {
 			if (nameKey(rename) !== nameKey(cldrName)) {
 				if (everyName.has(nameKey(rename)))
 					throw new Error(`RENAMES: "${rename}" is already another emoji's name`);
-				renames.push({ from: cldrName, to: rename, emoji: emoji.emoji, group: group.key });
+				renames.push({
+					from: cldrName,
+					to: rename,
+					emoji: emoji.emoji,
+					group: group.key
+				});
 				entry.cldr = cldrName; // guest-icons.mjs also skips it when an icon has this name
 			}
 			entry.name = rename;
