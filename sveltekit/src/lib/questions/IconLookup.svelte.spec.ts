@@ -1,14 +1,16 @@
 // "Choose from Icons" with many icons (jsdom): only the first ones are shown, "Show more" adds
-// more, the search and the category narrow the list (by name, word starts first), and icons
-// without a picture are never offered. PocketBase is mocked.
+// more, the search and a tag narrow the list (by name, word starts first; a top-level tag takes
+// in its sub-tags), and icons without a picture are never offered. PocketBase is mocked.
 import { fireEvent, render } from '@testing-library/svelte';
 import { tick } from 'svelte';
 import { describe, expect, it, vi } from 'vitest';
-import type { IconRecord } from '#lib/pb/types.ts';
+import type { IconRecord, IconTag } from '#lib/pb/types.ts';
 
 vi.mock('$app/env/public', () => ({ PUBLIC_POCKETBASE_URL: 'http://pocketbase.invalid' }));
 vi.mock('#lib/pb/live.ts', () => ({ watchCollection: vi.fn(async () => async () => {}) }));
-const pb = vi.hoisted(() => ({ list: [] as unknown[] }));
+const pb = vi.hoisted(() => ({ list: [] as unknown[], tags: [] as unknown[] }));
+const listIconTags = vi.hoisted(() => vi.fn(async () => pb.tags));
+vi.mock('#lib/pb/icon-tags.ts', () => ({ ICON_TAGS: 'icon_tags', listIconTags }));
 vi.mock('#lib/pb/icons.ts', () => ({
 	ICONS: 'icons',
 	listIcons: vi.fn(async () => pb.list),
@@ -27,9 +29,19 @@ const icon = (index: number, fields: Partial<IconRecord> = {}) =>
 		image: 'pic.png',
 		for_guests: false,
 		for_calendar: false,
-		category: 'objects',
+		tags: [],
 		...fields
 	}) as IconRecord;
+
+const tag = (id: string, name: string, fields: Partial<IconTag> = {}) =>
+	({ id, name, parent: '', key: '', sort: 0, ...fields }) as IconTag;
+const animals = tag('taganimals00001', 'Animals', { key: 'animals', sort: 10 });
+const canines = tag('tagcanines00001', 'Dogs & foxes', {
+	parent: animals.id,
+	key: 'animals/dogs',
+	sort: 11
+});
+const winter = tag('tagwinter000001', 'Winter');
 
 const settle = async () => {
 	for (let i = 0; i < 5; i++) await tick();
@@ -39,6 +51,8 @@ const settle = async () => {
 
 async function setup(list: IconRecord[]) {
 	pb.list = list;
+	pb.tags = [winter, canines, animals];
+	listIconTags.mockClear();
 	const onPick = vi.fn();
 	const view = render(IconLookup, { onPick, onClose: vi.fn() });
 	await settle();
@@ -54,10 +68,10 @@ async function setup(list: IconRecord[]) {
 describe('IconLookup with many icons', () => {
 	const many = [
 		...Array.from({ length: 120 }, (_, index) => icon(index + 1)),
-		icon(200, { name: 'Fox', category: 'animals' }),
-		icon(201, { name: 'Firefox', category: 'animals' }),
-		icon(202, { name: 'Fox Bare', image: '' }),
-		icon(203, { name: 'Our Fox', category: '' })
+		icon(200, { name: 'Fox', tags: [canines.id] }),
+		icon(201, { name: 'Firefox', tags: [animals.id] }),
+		icon(202, { name: 'Fox Bare', image: '', tags: [animals.id] }),
+		icon(203, { name: 'Our Fox', tags: [winter.id] })
 	];
 
 	it('shows the first 48 by name, then more on "Show more"', async () => {
@@ -78,35 +92,48 @@ describe('IconLookup with many icons', () => {
 		expect(q('[data-icon-more]')).toBeNull();
 	});
 
-	it('narrows by search (word starts first) and by category; never one without a picture', async () => {
+	it('narrows by search (word starts first) and by tag; never one without a picture', async () => {
 		const { q, options } = await setup(many);
 		await fireEvent.input(q('[data-icon-search]')!, { target: { value: 'fox' } });
 		await settle();
 		expect(options()).toEqual(['Fox', 'Our Fox', 'Firefox']);
-		const select = q<HTMLSelectElement>('[data-icon-category]');
+		const select = q<HTMLSelectElement>('[data-icon-tag]');
+		// the tags with pictures that match the search (none without tags: not listed)
 		expect([...(select?.options ?? [])].map((option) => option.textContent?.trim())).toEqual([
-			'All categories',
+			'All tags (3)',
 			'Animals (2)',
-			'My own (1)'
+			'Animals › Dogs & foxes (1)',
+			'Winter (1)'
 		]);
-		await fireEvent.change(select!, { target: { value: 'animals' } });
+		await fireEvent.change(select!, { target: { value: animals.id } });
 		await settle();
+		// Animals takes in its sub-tag
 		expect(options()).toEqual(['Fox', 'Firefox']);
+		await fireEvent.change(select!, { target: { value: canines.id } });
+		await settle();
+		expect(options()).toEqual(['Fox']);
 		await fireEvent.input(q('[data-icon-search]')!, { target: { value: 'zebra' } });
 		await settle();
 		expect(q('[data-icon-lookup]')?.textContent?.replace(/\s+/g, ' ')).toContain(
-			"No icon's name has “zebra” in it in this category."
+			"No icon's name has “zebra” in it with this tag."
 		);
+		await fireEvent.input(q('[data-icon-search]')!, { target: { value: '' } });
+		await fireEvent.change(select!, { target: { value: '' } });
+		await settle();
+		// "No tags": the 120 things
+		expect(options()).toHaveLength(48);
+		expect(options()[0]).toBe('Thing 1');
 	});
 
-	it('has no category choice before migration 11 (no icon has the field)', async () => {
+	it('has no tag choice before migration 11 (no icon has the field), and asks for no tags', async () => {
 		const old = many.map((each) => {
 			const copy: Partial<IconRecord> = { ...each };
-			delete copy.category;
+			delete copy.tags;
 			return copy as IconRecord;
 		});
 		const { q, options } = await setup(old);
-		expect(q('[data-icon-category]')).toBeNull();
+		expect(q('[data-icon-tag]')).toBeNull();
+		expect(listIconTags).not.toHaveBeenCalled();
 		expect(options()).toHaveLength(48);
 	});
 });

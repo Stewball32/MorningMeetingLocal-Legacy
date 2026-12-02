@@ -5,8 +5,9 @@
 	picture into the question (iconPicture), the way Add New Guest copies an icon into a new guest's
 	picture, so the question keeps it even if the icon changes or goes.
 
-	With thousands of icons it stays quick: the search and the category (where PocketBase has icon
-	categories) narrow the list, and only the first LIMIT are shown, with "Show more".
+	With thousands of icons it stays quick: the search and a tag (where PocketBase has icon tags; a
+	top-level tag takes in its sub-tags) narrow the list, and only the first LIMIT are shown, with
+	"Show more".
 -->
 <script lang="ts">
 	import ImageOff from '@lucide/svelte/icons/image-off';
@@ -16,10 +17,11 @@
 	import { onDestroy, onMount } from 'svelte';
 	import { SvelteSet } from 'svelte/reactivity';
 	import { LiveList } from '#lib/editor/live-list.svelte.ts';
-	import { countFacets, filterIcons, NO_FILTER } from '#lib/icons/browse.ts';
-	import { hasCategories } from '#lib/icons/categories.ts';
+	import { countFacets, filterIcons, NO_FILTER, tagChoices } from '#lib/icons/browse.ts';
+	import { hasTags, indexTags } from '#lib/icons/tags.ts';
+	import { ICON_TAGS, listIconTags } from '#lib/pb/icon-tags.ts';
 	import { ICONS, iconPictureUrl, listIcons } from '#lib/pb/icons.ts';
-	import type { IconRecord } from '#lib/pb/types.ts';
+	import type { IconRecord, IconTag } from '#lib/pb/types.ts';
 
 	interface Props {
 		onPick: (icon: IconRecord) => void;
@@ -34,34 +36,52 @@
 	/** Pictures shown at first, and added by "Show more". */
 	const LIMIT = 48;
 
+	/** The tags, for the filter: loaded once the icons show PocketBase has them (migration 11). */
+	const tagList = new LiveList<IconTag>({
+		collection: ICON_TAGS,
+		load: listIconTags,
+		doing: 'load the icon tags'
+	});
+	let tagsStarted = false;
 	const icons = new LiveList<IconRecord>({
 		collection: ICONS,
 		load: listIcons,
-		doing: 'load the icons'
+		doing: 'load the icons',
+		onChange: (items) => {
+			if (!tagsStarted && hasTags(items)) {
+				tagsStarted = true;
+				tagList.start();
+			}
+		}
 	});
 	onMount(() => icons.start());
-	onDestroy(() => icons.stop());
+	onDestroy(() => {
+		icons.stop();
+		tagList.stop();
+	});
 
 	let search = $state('');
-	/** A category key ('' for "My own"), or null for every category. */
-	let category: string | null = $state(null);
+	/** A tag's id ('' for "No tags"), or null for every icon. */
+	let tag: string | null = $state(null);
 	let limit = $state(LIMIT);
 	/** Only icons with a picture: there is nothing to copy from the others. */
 	const withPicture = $derived(icons.items.filter((icon) => !!icon.image));
-	const categories = $derived(hasCategories(withPicture));
-	const filter = $derived({
-		...NO_FILTER,
-		query: search,
-		category: categories ? category : null
-	});
+	const tagIndex = $derived(indexTags(tagList.items));
+	/**
+	 * The tag filter, as soon as the icons show PocketBase has tags (its tags fill in when they
+	 * arrive: the select is there, at its width, from the start, so the search never shrinks
+	 * under a finger about to tap it).
+	 */
+	const tagsOn = $derived(hasTags(withPicture));
+	const filter = $derived({ ...NO_FILTER, query: search, tag: tagsOn ? tag : null });
 	// By name, those with a word starting with the search first (like the Icons page)
-	const found = $derived(filterIcons(withPicture, filter));
+	const found = $derived(filterIcons(withPicture, filter, tagIndex));
 	const shown = $derived(found.slice(0, limit));
-	/** The categories that have pictures, with how many match the search. */
-	const categoryCounts = $derived(
-		categories
-			? countFacets(withPicture, filter).categories.filter(
-					(each) => each.count > 0 || each.key === category
+	/** The tags that have pictures matching the search, with how many. */
+	const tagOptions = $derived(
+		tagsOn
+			? tagChoices(tagIndex, countFacets(withPicture, filter, tagIndex).tags, tag).filter(
+					(each) => each.value === null || each.count > 0 || each.value === tag
 				)
 			: []
 	);
@@ -104,22 +124,21 @@
 				data-icon-search
 			/>
 		</label>
-		{#if categories}
-			<label class="shrink-0">
-				<span class="sr-only">Category</span>
+		{#if tagsOn}
+			<label class="w-44 shrink-0 sm:w-56">
+				<span class="sr-only">Tag</span>
 				<select
-					class="select w-auto py-2 pr-8 pl-3 text-base"
-					value={category ?? '*'}
+					class="select w-full py-2 pr-8 pl-3 text-base"
+					value={tag ?? '*'}
 					onchange={(event) => {
-						const key = event.currentTarget.value;
-						category = key === '*' ? null : key;
+						const value = event.currentTarget.value;
+						tag = value === '*' ? null : value;
 						limit = LIMIT;
 					}}
-					data-icon-category
+					data-icon-tag
 				>
-					<option value="*">All categories</option>
-					{#each categoryCounts as each (each.key)}
-						<option value={each.key}>{each.label} ({number(each.count)})</option>
+					{#each tagOptions as each (each.value ?? '*')}
+						<option value={each.value ?? '*'}>{each.label} ({number(each.count)})</option>
 					{/each}
 				</select>
 			</label>
@@ -153,9 +172,9 @@
 	{:else if found.length === 0}
 		<p class="py-2">
 			{#if search.trim()}
-				No icon's name has “{search.trim()}” in it{category !== null ? ' in this category' : ''}.
+				No icon's name has “{search.trim()}” in it{filter.tag !== null ? ' with this tag' : ''}.
 			{:else}
-				No icons in this category.
+				No icons with this tag.
 			{/if}
 		</p>
 	{:else}

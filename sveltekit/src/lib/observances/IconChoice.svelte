@@ -4,17 +4,15 @@
 	on, and "Show all icons" for the rest. Radio buttons, so the arrow keys move between them. Each
 	shows its picture and name; one without a picture (or whose picture doesn't load) a plain tile.
 
-	With thousands of icons, "Show all icons" stays quick: a search and the category (where
-	PocketBase has icon categories) narrow it, and only the first LIMIT are shown, with "Show
-	more" (the chosen icon always stays in sight).
+	With thousands of icons, "Show all icons" stays quick: a search narrows it, and only the first
+	LIMIT are shown, with "Show more" (the chosen icon always stays in sight).
 -->
 <script lang="ts">
 	import ImageOff from '@lucide/svelte/icons/image-off';
 	import Search from '@lucide/svelte/icons/search';
 	import { untrack } from 'svelte';
 	import { SvelteSet } from 'svelte/reactivity';
-	import { countFacets, filterIcons, NO_FILTER } from '#lib/icons/browse.ts';
-	import { hasCategories } from '#lib/icons/categories.ts';
+	import { filterIcons, NO_FILTER } from '#lib/icons/browse.ts';
 	import { iconPictureUrl } from '#lib/pb/observances.ts';
 	import type { IconRecord } from '#lib/pb/types.ts';
 
@@ -50,21 +48,11 @@
 	/** Icons shown at first with "Show all icons", and added by "Show more". */
 	const LIMIT = 48;
 	let search = $state('');
-	/** A category key ('' for "My own"), or null for every category. */
-	let category: string | null = $state(null);
 	let limit = $state(LIMIT);
-	const categories = $derived(hasCategories(icons));
-	const filter = $derived({ ...NO_FILTER, query: search, category: categories ? category : null });
+	const filter = $derived({ ...NO_FILTER, query: search });
 	/** "Show all icons": the calendar icons first, then the others, by name, narrowed. */
 	const matching = $derived(
 		showAll ? [...filterIcons(calendarIcons, filter), ...filterIcons(others, filter)] : []
-	);
-	const categoryCounts = $derived(
-		showAll && categories
-			? countFacets(icons, filter).categories.filter(
-					(each) => each.count > 0 || each.key === category
-				)
-			: []
 	);
 	const chosen = $derived(icons.find((icon) => icon.id === value));
 	const shown = $derived.by(() => {
@@ -129,27 +117,6 @@
 						data-icon-choice-search
 					/>
 				</label>
-				{#if categories}
-					<label class="shrink-0">
-						<span class="sr-only">Category</span>
-						<select
-							class="select w-auto py-2 pr-8 pl-3 text-base"
-							value={category ?? '*'}
-							{disabled}
-							onchange={(event) => {
-								const key = event.currentTarget.value;
-								category = key === '*' ? null : key;
-								limit = LIMIT;
-							}}
-							data-icon-choice-category
-						>
-							<option value="*">All categories</option>
-							{#each categoryCounts as each (each.key)}
-								<option value={each.key}>{each.label} ({number(each.count)})</option>
-							{/each}
-						</select>
-					</label>
-				{/if}
 			</div>
 		{/if}
 		<div
@@ -198,7 +165,7 @@
 			{/each}
 			{#if showAll && matching.length === 0}
 				<p class="col-span-full p-2 text-sm opacity-80">
-					No icon's name has “{search.trim()}” in it{category !== null ? ' in this category' : ''}.
+					No icon's name has “{search.trim()}” in it.
 				</p>
 			{/if}
 			{#if matching.length > limit}
