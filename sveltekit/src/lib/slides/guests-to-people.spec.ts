@@ -36,6 +36,7 @@ interface Answer {
 	guest: string;
 	question: string;
 	created: string;
+	empty?: boolean;
 }
 interface PlainPerson {
 	id: string;
@@ -68,11 +69,12 @@ interface Entry {
 		cut: boolean;
 		letters: number;
 	};
+	icons: string[];
 	icon: string;
 	notes: string[];
-	merges: { date: string; keep: string; drop: string[] }[];
+	merges: { date: string; keep: string; drop: string[]; icons: string[] }[];
 	moves: { id: string; from: string; to: string }[];
-	drops: { id: string; from: string; keep: string }[];
+	drops: { id: string; from: string; keep: string; empty?: boolean }[];
 	links: string[];
 	last: string;
 }
@@ -452,7 +454,7 @@ describe('the plan', () => {
 		const plan = G.planConversion({ visitors: [later, other, early, late], answers });
 		const [entry] = plan.people;
 		expect(entry.merges).toEqual([
-			{ date: '2026-11-03', keep: early.id, drop: [late.id, later.id] }
+			{ date: '2026-11-03', keep: early.id, drop: [late.id, later.id], icons: [] }
 		]);
 		expect(entry.moves).toEqual([{ id: 'a3', from: late.id, to: early.id }]);
 		expect(entry.drops).toEqual([
@@ -477,7 +479,9 @@ describe('the plan', () => {
 			answers: [{ id: 'a1', guest: visit.id, question: 'feelings', created: '1' }]
 		});
 		const [entry] = plan.people;
-		expect(entry.merges).toEqual([{ date: '2026-11-05', keep: theirs.id, drop: [visit.id] }]);
+		expect(entry.merges).toEqual([
+			{ date: '2026-11-05', keep: theirs.id, drop: [visit.id], icons: [] }
+		]);
 		expect(entry.moves).toEqual([{ id: 'a1', from: visit.id, to: theirs.id }]);
 		expect(entry.links).toEqual([]);
 	});
@@ -496,9 +500,153 @@ describe('the plan', () => {
 			checkIns: [theirs]
 		});
 		expect(plan.people[0].merges).toEqual([
-			{ date: '2026-11-05', keep: visit.id, drop: [theirs.id] }
+			{ date: '2026-11-05', keep: visit.id, drop: [theirs.id], icons: [] }
 		]);
 		expect(plan.people[0].links).toEqual([visit.id]);
+	});
+
+	it('keeps two long names apart that only differ after the 60 letters kept, and says so', () => {
+		const start = 'Captain Bartholomew Fitzgerald Montgomery-Smythe the Brave o';
+		const alpha = visitor(`${start}f Station Alpha`, '2026-10-15', {
+			created: '2026-10-15 15:00:00.000Z',
+			avatar: 'fox'
+		});
+		const beta = visitor(`${start}f Station Beta`, '2026-10-15', {
+			created: '2026-10-15 15:10:00.000Z',
+			avatar: 'owl'
+		});
+		const answers = [
+			{ id: 'a1', guest: alpha.id, question: 'feelings', created: '1' },
+			{ id: 'a2', guest: beta.id, question: 'feelings', created: '2' }
+		];
+		const plan = G.planConversion({ visitors: [alpha, beta], answers, icons: ICONS });
+		expect(plan.people).toHaveLength(2);
+		expect(plan.people.map((entry) => entry.fields!.name)).toEqual([start, start]);
+		for (const entry of plan.people) {
+			expect(entry.merges).toEqual([]);
+			expect(entry.drops).toEqual([]);
+			expect(entry.links).toHaveLength(1);
+			expect(entry.notes).toHaveLength(1);
+			expect(entry.notes[0]).toMatch(
+				/^1 other added guest has this name too, once cut to 60 letters \(from ".*Station (Alpha|Beta)"\)/
+			);
+		}
+		expect(G.personKey(alpha.name)).not.toBe(G.personKey(beta.name));
+	});
+
+	it('notes an added name that only matches a regular guest once cut', () => {
+		const start = 'Professor Maximiliana Montgomery-Wellington the Third of Wes';
+		const plan = G.planConversion({
+			visitors: [visitor(`${start}tminster Abbey`, '2026-10-01')],
+			guests: [someone('prof', start)]
+		});
+		expect(plan.people[0].match).toBe('');
+		expect(plan.people[0].notes).toEqual([
+			`a regular guest on the People page is also called ${start} (their name is only the same once cut to 60 letters)`
+		]);
+	});
+
+	it('links a title written with or without its dot to the regular guest with it', () => {
+		const people = [
+			someone('g1', 'Mr Lopez'),
+			someone('g2', 'Kay', { title: 'Dr.' }),
+			someone('t1', 'Ms Frizzle', { is_guest: false })
+		];
+		const plan = G.planConversion({
+			visitors: [
+				visitor('Mr. Lopez', '2026-10-01'),
+				visitor('dr kay', '2026-10-02'),
+				visitor('Ms. Frizzle', '2026-10-03')
+			],
+			guests: people.filter((person) => person.is_guest),
+			people
+		});
+		const byKey = Object.fromEntries(plan.people.map((entry) => [entry.key, entry]));
+		expect(byKey['mr. lopez']).toMatchObject({ match: 'g1', matchName: 'Mr Lopez', notes: [] });
+		expect(byKey['dr. kay']).toMatchObject({ match: 'g2', matchName: 'Dr. Kay' });
+		expect(byKey['ms. frizzle']).toMatchObject({ match: '' });
+		expect(byKey['ms. frizzle'].notes).toEqual([
+			'a teacher on the People page is also called Ms Frizzle'
+		]);
+		expect(G.personKey('Mr Lopez')).toBe(G.personKey('mr.  lopez'));
+	});
+
+	it("lets a real answer take the place of the kept check-in's empty one", () => {
+		const kept = visitor('Nell', '2026-11-08', { created: '2026-11-08 15:00:00.000Z' });
+		const second = visitor('nell', '2026-11-08', { created: '2026-11-08 15:05:00.000Z' });
+		const third = visitor('NELL', '2026-11-08', { created: '2026-11-08 15:06:00.000Z' });
+		const plan = G.planConversion({
+			visitors: [kept, second, third],
+			answers: [
+				{ id: 'e0', guest: kept.id, question: 'feelings', created: '1', empty: true },
+				{ id: 'r2', guest: second.id, question: 'feelings', created: '2' },
+				{ id: 'r3', guest: third.id, question: 'feelings', created: '3' },
+				{ id: 'q0', guest: kept.id, question: 'qotd:q', created: '4' },
+				{ id: 'q2', guest: second.id, question: 'qotd:q', created: '5', empty: true }
+			]
+		});
+		const [entry] = plan.people;
+		expect(entry.moves).toEqual([{ id: 'r2', from: second.id, to: kept.id }]);
+		expect(entry.drops).toEqual([
+			{ id: 'e0', from: kept.id, keep: 'r2', empty: true },
+			{ id: 'q2', from: second.id, keep: 'q0' },
+			{ id: 'r3', from: third.id, keep: 'r2' }
+		]);
+	});
+
+	it('replaces an empty answer moved in from an earlier merged check-in, too', () => {
+		const kept = visitor('Bo', '2026-11-09', { created: '2026-11-09 15:00:00.000Z' });
+		const second = visitor('bo', '2026-11-09', { created: '2026-11-09 15:05:00.000Z' });
+		const third = visitor('BO', '2026-11-09', { created: '2026-11-09 15:06:00.000Z' });
+		const plan = G.planConversion({
+			visitors: [kept, second, third],
+			answers: [
+				{ id: 'e2', guest: second.id, question: 'feelings', created: '1', empty: true },
+				{ id: 'r3', guest: third.id, question: 'feelings', created: '2' }
+			]
+		});
+		const [entry] = plan.people;
+		expect(entry.moves).toEqual([{ id: 'r3', from: third.id, to: kept.id }]);
+		expect(entry.drops).toEqual([{ id: 'e2', from: second.id, keep: 'r3', empty: true }]);
+	});
+
+	it('says when check-ins made one had different icons (maybe two people with one name)', () => {
+		const moms = [
+			visitor('Mom', '2026-11-18', { created: '2026-11-18 15:00:00.000Z', avatar: 'fox' }),
+			visitor('Mom', '2026-11-18', { created: '2026-11-18 15:02:00.000Z', avatar: 'owl' }),
+			visitor('Mom', '2026-11-11', { created: '2026-11-11 15:00:00.000Z', avatar: 'fox' }),
+			visitor('mom', '2026-11-11', { created: '2026-11-11 15:01:00.000Z', avatar: 'fox' }),
+			visitor('Mom', '2026-11-04', { created: '2026-11-04 15:00:00.000Z', avatar: '' }),
+			visitor('Mom', '2026-11-04', { created: '2026-11-04 15:01:00.000Z', avatar: 'owl' })
+		];
+		const plan = G.planConversion({ visitors: moms, icons: ICONS });
+		const [entry] = plan.people;
+		expect(entry.merges.map((merge) => [merge.date, merge.icons])).toEqual([
+			['2026-11-04', []],
+			['2026-11-11', []],
+			['2026-11-18', ['fox', 'owl']]
+		]);
+		expect(entry.notes).toEqual([
+			'check-ins with different icons on 2026-11-18 were made one (maybe two people with one name)'
+		]);
+		const counts = {
+			linked: 3,
+			merged: 3,
+			moved: 0,
+			dropped: 0,
+			copied: 1,
+			noIcon: 0,
+			failed: 0,
+			titles: 0,
+			cut: 0,
+			spellings: 0
+		};
+		expect(G.summaryLines(plan, counts)).toContain(
+			'1 day with same-name check-ins that had different icons, made one (maybe two people with one name, like two Moms): see "different icons" below'
+		);
+		expect(G.summaryLines(plan, { ...counts, moved: 1, dropped: 2, replaced: 1 })[1]).toBe(
+			'3 check-ins linked; 3 same-day check-ins merged into the one kept (1 answer moved, 2 answers dropped: the kept check-in already had one, 1 empty answer of the kept check-in replaced by a moved one)'
+		);
 	});
 
 	it('changes nothing when there are no visitors', () => {
@@ -621,7 +769,7 @@ describe('what is printed', () => {
 			})
 		).toEqual([
 			'4 earlier visitors (5 check-ins) became regular guests: 2 added to the People page, 1 linked to a regular guest already there',
-			'4 check-ins linked; 1 same-day check-in merged into the one kept (0 answers moved, 0 answers dropped: the kept check-in had its own)',
+			'4 check-ins linked; 1 same-day check-in merged into the one kept (0 answers moved, 0 answers dropped: the kept check-in already had one)',
 			'pictures: 1 copied, 1 without (no icon with a picture), 0 not copied (see their lines)',
 			'names: 2 titles moved to the title, 1 cut to 60 letters, 1 name written two ways made one person'
 		]);

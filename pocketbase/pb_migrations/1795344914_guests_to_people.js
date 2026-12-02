@@ -21,31 +21,40 @@
 //      Guest's 60 letters is cut to 60.
 //    - pronoun: the most recent he or she among the name's check-ins, else none.
 //    - avatar: a copy of the picture of the most recent check-in's icon (or, when that icon is
-//      gone or has no picture, of the next most recent one's); the person gets a file of their
-//      own, as Add New Guest's copy does. No picture when none of the icons has one, or when the
-//      file can't be copied (the person is still added; the line says why).
+//      gone, has no picture, or its picture file is missing or can't be used, of the next most
+//      recent one's); the person gets a file of their own, as Add New Guest's copy does. A
+//      picture without the `.attrs` file PocketBase keeps beside it counts by its name's ending
+//      (".png"). No picture when none of the icons has one, or when the file can't be copied (the
+//      person is still added; the line says why).
 //    - Two names that only differ in how the title is written ("Mr Lopez", "Mr. Lopez") are one
-//      person: they would have the same name on the People page.
-// 3. A name that an active regular guest already has (with their title, compared the same way):
-//    no new person, the check-ins go to that guest (to the first one added, if several have it).
-//    An inactive guest's name doesn't count (the guest board showed the visitor beside them), and
-//    a name a student or teacher has still makes a guest (Add New Guest allows it too); the
-//    person's line says so.
+//      person: they would have the same name on the People page. Names are compared in full, so
+//      two long names that only differ after the 60 letters kept are two people (the line says
+//      they got the same name).
+// 3. A name that an active regular guest already has (with their title, compared the same way,
+//    "Mr Lopez" without a title too): no new person, the check-ins go to that guest (to the first
+//    one added, if several have it). An inactive guest's name doesn't count (the guest board
+//    showed the visitor beside them), and a name a student or teacher has still makes a guest
+//    (Add New Guest allows it too); the person's line says so.
 // 4. Every check-in of the name links to its person. A person checks in at most once a day (the
 //    unique index on guest_dailies), so of two check-ins on one day the earliest stays and the
-//    others are deleted. Their answers (Feelings, Question of the Day) move to the one that stays,
-//    unless it has its own answer to that question already: then its own answer stays. Each kept
-//    check-in keeps the name, icon and pronoun it was saved with; the slides show a linked
-//    check-in with its person's name and picture.
+//    others are deleted (two visitors with one name on one day, like two Moms, become one
+//    check-in: their line says so when the icons differed). Their answers (Feelings, Question of
+//    the Day) move to the one that stays, unless it already has an answer to that question: then
+//    that one stays. An empty answer (every pick taken off) of the one that stays makes way for a
+//    real one. Each kept check-in keeps the name, icon and pronoun it was saved with; the slides
+//    show a linked check-in with its person's name and picture.
 // 5. What was done is kept in `legacy_guest_conversion` (only superusers can see it, like the
 //    legacy_* collections of the people migration): one record per person, with the check-ins and
 //    answers as they were, so that `migrate down` can put everything back exactly.
 // 6. It prints what it did: the counts, and one line per person.
-// With no earlier visitors left (e.g. a second run) it changes nothing.
+// With no earlier visitors left (e.g. a second run) it changes nothing (and makes no
+// legacy_guest_conversion on a database that never had any).
 //
 // All or nothing: PocketBase runs it in one transaction with the other migrations of the same
-// `migrate up`. The pictures are files, outside the transaction, so they are copied last; if
-// anything fails after a copy, the copies are deleted again.
+// `migrate up`. The pictures are files, outside the transaction, so they are copied last, and
+// taken back if the transaction fails: when this migration fails right away, and otherwise (a
+// later migration of the same `migrate up` fails) once PocketBase reports the people it added as
+// not created.
 //
 // Rolling back: see DEPLOY.md "Earlier visitors become regular guests", and C2 for the order
 // (`pocketbase migrate down` reverts the newest migrations first, so this one goes first). Down
@@ -193,15 +202,18 @@ const personKey = (text) => nameKey(shownName(splitTitle(cleanName(text))));
  * - visitors: every check-in with person '' ({ id, date, name, avatar, pronoun, created });
  * - guests: the active regular guests ({ id, name, title, created });
  * - checkIns: every check-in with a person ({ id, date, person, created });
- * - answers: every answer of a check-in ({ id, guest, question, created });
+ * - answers: every answer of a check-in ({ id, guest, question, created, empty }; `empty`: no
+ *   pick left, value null);
  * - icons: every icon by id ({ name, image });
  * - people: everyone else, for the notes ({ id, name, title, role, is_guest, active }).
  *
  * Returns { visitors (names, as the board showed them), checkIns (their check-ins), unnamed
  * (ids left alone), people: [entry] }. Each entry is one person: `match` (an existing guest's id)
- * or `fields` (the person to add), `icon` (whose picture to copy), `spellings`, `rows` (the
- * check-ins, newest first), `links` (those that get the person), `merges` ({ date, keep, drop }),
- * `moves` ({ id, from, to }), `drops` ({ id, from, keep }), `last` (the latest date), and `notes`.
+ * or `fields` (the person to add), `icons` (whose picture to copy, the first that can be) and
+ * `icon` (the first of them), `spellings`, `rows` (the check-ins, newest first), `links` (those
+ * that get the person), `merges` ({ date, keep, drop, icons: the different icons they had }),
+ * `moves` ({ id, from, to }), `drops` ({ id, from, keep, empty: the kept check-in's own empty
+ * answer, replaced }), `last` (the latest date), and `notes`.
  */
 const planConversion = ({
 	visitors = [],
@@ -224,11 +236,12 @@ const planConversion = ({
 		byName.get(key).push(row);
 	}
 
-	// names that make the same person ("Mr Lopez", "Mr. Lopez") are one entry
+	// names that make the same person ("Mr Lopez", "Mr. Lopez") are one entry (compared in full:
+	// two long names that only differ after the 60 letters kept are two people)
 	const entries = [];
 	const byShown = new Map();
 	for (const [key, rows] of byName) {
-		const shownKey = nameKey(shownName(personName(rows[0].name)));
+		const shownKey = personKey(rows[0].name);
 		let entry = byShown.get(shownKey);
 		if (!entry) {
 			entry = { key: shownKey, keys: [], spellings: [], rows: [] };
@@ -240,15 +253,19 @@ const planConversion = ({
 		entry.rows.push(...rows);
 	}
 
+	// a person's name as shown, and with the title as Add New Guest writes it ("Mr Lopez", no
+	// title, is "Mr. Lopez" too)
+	const keysOf = (person) => new Set([nameKey(shownName(person)), personKey(shownName(person))]);
 	const guestsByKey = new Map();
 	for (const guest of firstSaved(guests)) {
-		const key = nameKey(shownName(guest));
-		if (!guestsByKey.has(key)) guestsByKey.set(key, []);
-		guestsByKey.get(key).push(guest);
+		for (const key of keysOf(guest)) {
+			if (!guestsByKey.has(key)) guestsByKey.set(key, []);
+			guestsByKey.get(key).push(guest);
+		}
 	}
 	const othersByKey = new Map();
 	for (const person of people) {
-		for (const key of new Set([nameKey(shownName(person)), nameKey(person.name)])) {
+		for (const key of new Set([...keysOf(person), nameKey(person.name)])) {
 			if (!othersByKey.has(key)) othersByKey.set(key, []);
 			othersByKey.get(key).push(person);
 		}
@@ -314,6 +331,34 @@ const planConversion = ({
 		out.push(planned);
 	}
 
+	// two added guests (or an added and a regular one) whose names are the same once cut
+	const cutNames = new Map();
+	for (const entry of out) {
+		if (entry.match) continue;
+		const key = nameKey(shownName(entry.fields));
+		if (!cutNames.has(key)) cutNames.set(key, []);
+		cutNames.get(key).push(entry);
+	}
+	for (const [key, same] of cutNames) {
+		const regular = (guestsByKey.get(key) || []).map((guest) => shownName(guest));
+		if (same.length < 2 && regular.length === 0) continue;
+		for (const entry of same) {
+			const others = same.filter((other) => other !== entry);
+			if (others.length)
+				entry.notes.push(
+					`${plural(others.length, 'other added guest')} ${others.length === 1 ? 'has' : 'have'} ` +
+						`this name too, once cut to ${NAME_MAX} letters (from ${quoted(
+							others.map((other) => other.spellings[0])
+						)}): tell them apart on the People page`
+				);
+			for (const name of regular)
+				entry.notes.push(
+					`a regular guest on the People page is also called ${name} (their name is ` +
+						`only the same once cut to ${NAME_MAX} letters)`
+				);
+		}
+	}
+
 	// links, and one check-in per person per day
 	const answersOf = new Map();
 	for (const answer of firstSaved(answers)) {
@@ -334,23 +379,60 @@ const planConversion = ({
 		for (const [date, rows] of byDate) {
 			if (rows.length < 2) continue;
 			const [keep, ...drop] = firstSaved(rows);
-			entry.merges.push({ date, keep: keep.id, drop: drop.map((row) => row.id) });
+			// the icons the day's check-ins had: several may mean two people with one name
+			const dayIcons = [];
+			for (const row of [keep, ...drop])
+				if (row.avatar && dayIcons.indexOf(row.avatar) === -1) dayIcons.push(row.avatar);
+			entry.merges.push({
+				date,
+				keep: keep.id,
+				drop: drop.map((row) => row.id),
+				icons: dayIcons.length > 1 ? dayIcons : []
+			});
+			// question -> the answer the kept check-in has: its own, or one moved to it
 			const kept = new Map();
 			for (const answer of answersOf.get(keep.id) || [])
-				if (!kept.has(answer.question)) kept.set(answer.question, answer.id);
+				if (!kept.has(answer.question))
+					kept.set(answer.question, {
+						id: answer.id,
+						empty: !!answer.empty,
+						from: keep.id
+					});
 			for (const row of drop) {
 				dropped.add(row.id);
 				for (const answer of answersOf.get(row.id) || []) {
-					if (kept.has(answer.question))
-						entry.drops.push({ id: answer.id, from: row.id, keep: kept.get(answer.question) });
-					else {
-						entry.moves.push({ id: answer.id, from: row.id, to: keep.id });
-						kept.set(answer.question, answer.id);
+					const now = kept.get(answer.question);
+					if (now && !(now.empty && !answer.empty)) {
+						entry.drops.push({ id: answer.id, from: row.id, keep: now.id });
+						continue;
 					}
+					if (now) {
+						// the one it has is empty (every pick taken off): this real one takes its place
+						const at = entry.moves.findIndex((move) => move.id === now.id);
+						if (at !== -1) entry.moves.splice(at, 1);
+						entry.drops.push({
+							id: now.id,
+							from: now.from,
+							keep: answer.id,
+							empty: true
+						});
+					}
+					entry.moves.push({ id: answer.id, from: row.id, to: keep.id });
+					kept.set(answer.question, {
+						id: answer.id,
+						empty: !!answer.empty,
+						from: row.id
+					});
 				}
 			}
 		}
 		entry.merges.sort((a, b) => (a.date < b.date ? -1 : a.date > b.date ? 1 : 0));
+		const twoPeople = entry.merges.filter((merge) => merge.icons.length > 1);
+		if (twoPeople.length)
+			entry.notes.push(
+				`check-ins with different icons on ${twoPeople.map((merge) => merge.date).join(', ')} ` +
+					'were made one (maybe two people with one name)'
+			);
 		entry.links = entry.rows.filter((row) => !dropped.has(row.id)).map((row) => row.id);
 		entry.last = entry.rows[0].date;
 	}
@@ -391,18 +473,32 @@ const personLine = (entry, picture) => {
 const summaryLines = (plan, counts) => {
 	const added = plan.people.filter((entry) => !entry.match).length;
 	const linked = plan.people.length - added;
+	const replaced = counts.replaced || 0;
 	const lines = [
 		`${plural(plan.visitors, 'earlier visitor')} (${plural(plan.checkIns, 'check-in')}) ` +
 			`became regular guests: ${added} added to the People page, ` +
 			`${linked} linked to a regular guest already there`,
 		`${plural(counts.linked, 'check-in')} linked; ${plural(counts.merged, 'same-day check-in')} ` +
 			`merged into the one kept (${plural(counts.moved, 'answer')} moved, ` +
-			`${plural(counts.dropped, 'answer')} dropped: the kept check-in had its own)`,
+			`${plural(counts.dropped, 'answer')} dropped: the kept check-in already had one` +
+			(replaced
+				? `, ${plural(replaced, 'empty answer')} of the kept check-in replaced by a moved one`
+				: '') +
+			')',
 		`pictures: ${counts.copied} copied, ${counts.noIcon} without (no icon with a picture), ` +
 			`${counts.failed} not copied (see their lines)`,
 		`names: ${plural(counts.titles, 'title')} moved to the title, ${counts.cut} cut to ` +
 			`${NAME_MAX} letters, ${plural(counts.spellings, 'name')} written two ways made one person`
 	];
+	const twoPeople = plan.people.reduce(
+		(n, entry) => n + entry.merges.filter((merge) => merge.icons.length > 1).length,
+		0
+	);
+	if (twoPeople)
+		lines.push(
+			`${plural(twoPeople, 'day')} with same-name check-ins that had different icons, made one ` +
+				'(maybe two people with one name, like two Moms): see "different icons" below'
+		);
 	if (plan.unnamed.length)
 		lines.push(`${plural(plan.unnamed.length, 'check-in')} without a name left as they were`);
 	return lines;
@@ -695,13 +791,17 @@ migrate(
 				'CAST(active AS INTEGER) AS active, created FROM people',
 			{ id: '', name: '', title: '', role: '', is_guest: 0, active: 0, created: '' }
 		).map((person) => ({ ...person, is_guest: !!person.is_guest, active: !!person.active }));
+		// `empty`: no pick left (value null; an empty list, which the app never saves, counts too)
 		const answers = answersCollection
-			? all("SELECT id, guest, question, created FROM answers WHERE guest != ''", {
-					id: '',
-					guest: '',
-					question: '',
-					created: ''
-				})
+			? all(
+					'SELECT id, guest, question, created, CASE ' +
+						"WHEN value IS NULL OR trim(value) IN ('', 'null') THEN 1 " +
+						'WHEN NOT json_valid(value) THEN 0 ' +
+						"WHEN json_type(value, '$.choices') = 'array' AND " +
+						"json_array_length(value, '$.choices') = 0 THEN 1 ELSE 0 END AS empty " +
+						"FROM answers WHERE guest != ''",
+					{ id: '', guest: '', question: '', created: '', empty: 0 }
+				).map((answer) => ({ ...answer, empty: !!answer.empty }))
 			: [];
 		const iconById = {};
 		for (const icon of all('SELECT id, name, image FROM icons', { id: '', name: '', image: '' }))
@@ -776,7 +876,7 @@ migrate(
 		}
 
 		// --- 2. Same-day check-ins: answers to the kept one, the others deleted -----------------
-		const counts = { linked: 0, merged: 0, moved: 0, dropped: 0 };
+		const counts = { linked: 0, merged: 0, moved: 0, dropped: 0, replaced: 0 };
 		const logged = plan.people.map(() => ({
 			linked: [],
 			merged: [],
@@ -798,6 +898,19 @@ migrate(
 				if (result.rowsAffected() !== 1)
 					throw new Error(`guests to people migration: couldn't ${what}`);
 			};
+			// the dropped answers first: an empty one of the kept check-in's makes room for a real one
+			for (const drop of entry.drops) {
+				logged[at].dropped.push({ row: answerRows[drop.id], kept: drop.keep });
+				once(
+					run('DELETE FROM answers WHERE id = {:id} AND guest = {:from}', {
+						id: drop.id,
+						from: drop.from
+					}),
+					`delete answer ${drop.id}`
+				);
+				if (drop.empty) counts.replaced++;
+				else counts.dropped++;
+			}
 			for (const move of entry.moves) {
 				logged[at].moved.push({ row: answerRows[move.id], to: move.to });
 				once(
@@ -805,14 +918,6 @@ migrate(
 					`move answer ${move.id}`
 				);
 				counts.moved++;
-			}
-			for (const drop of entry.drops) {
-				logged[at].dropped.push({ row: answerRows[drop.id], kept: drop.keep });
-				once(
-					run('DELETE FROM answers WHERE id = {:id} AND guest = {:from}', drop),
-					`delete answer ${drop.id}`
-				);
-				counts.dropped++;
 			}
 			for (const merge of entry.merges)
 				for (const id of merge.drop) {
