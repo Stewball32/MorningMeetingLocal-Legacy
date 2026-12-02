@@ -106,6 +106,11 @@ export interface IconRecord extends RecordModel {
 	image: string; // file name in this record's storage; '' when it has no picture
 	for_guests: boolean; // offered to new guests (Add New Guest, on the guest screen)
 	for_calendar: boolean; // offered to calendar observances
+	/**
+	 * Its group of pictures (#lib/icons/categories.ts): the emoji tool's group key, '' for "My
+	 * own". Missing before the icon categories migration (1795344915_icon_categories.js).
+	 */
+	category?: string;
 }
 
 export interface GuestDaily extends DailyRecord {
