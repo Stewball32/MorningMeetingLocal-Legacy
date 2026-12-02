@@ -11,6 +11,7 @@ import {
 } from './requests.ts';
 import type { IconRecord } from './types.ts';
 import type { IconFields } from '#lib/icons/form.ts';
+import { BULK_CONCURRENCY, runLimited } from '#lib/icons/bulk.ts';
 import { USES, type UseCounts } from '#lib/icons/uses.ts';
 
 export const ICONS = 'icons';
@@ -53,6 +54,31 @@ export async function countIconUses(id: string): Promise<UseCounts> {
 		)
 	);
 	return Object.fromEntries(USES.map((use, index) => [use.key, counts[index]])) as UseCounts;
+}
+
+/** How many icons one count asks about (their ids go in the filter, which has to stay short). */
+export const COUNT_CHUNK = 40;
+
+/**
+ * Counts the records that use any of these icons, for each use (bulk delete): a few requests per
+ * use, whatever the number of icons, sent a few at a time.
+ */
+export async function countUsesOfIcons(ids: readonly string[]): Promise<UseCounts> {
+	const chunks: string[][] = [];
+	for (let start = 0; start < ids.length; start += COUNT_CHUNK)
+		chunks.push(ids.slice(start, start + COUNT_CHUNK));
+	const jobs = USES.flatMap((use) => chunks.map((chunk) => ({ use, chunk })));
+	const outcomes = await runLimited(jobs, BULK_CONCURRENCY, ({ use, chunk }) => {
+		const params = Object.fromEntries(chunk.map((id, index) => [`id${index}`, id]));
+		const filter = chunk.map((_, index) => `${use.usedBy.field} = {:id${index}}`).join(' || ');
+		return countRecords(use.usedBy.collection, pb.filter(filter, params));
+	});
+	const counts = Object.fromEntries(USES.map((use) => [use.key, 0])) as UseCounts;
+	for (const outcome of outcomes) {
+		if (!outcome.ok) throw outcome.error;
+		counts[outcome.item.use.key] += outcome.value;
+	}
+	return counts;
 }
 
 /**

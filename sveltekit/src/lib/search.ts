@@ -25,13 +25,22 @@ export function searchByText<T>(
 	const starts: T[] = [];
 	const contains: T[] = [];
 	for (const item of items) {
-		const text = textKey(textOf(item));
-		let at = text.indexOf(wanted);
-		if (at === -1) continue;
-		let wordStart = false;
-		for (; at !== -1 && !wordStart; at = text.indexOf(wanted, at + 1))
-			wordStart = at === 0 || !/[\p{L}\p{N}]/u.test(text[at - 1]);
-		(wordStart ? starts : contains).push(item);
+		const rank = textRank(textKey(textOf(item)), wanted);
+		if (rank === 2) starts.push(item);
+		else if (rank === 1) contains.push(item);
 	}
 	return [...starts, ...contains];
+}
+
+/**
+ * How well a text matches, both already made keys with textKey: 2 when a word in `text` starts
+ * with `wanted`, 1 when it only contains it, 0 when it doesn't (searchByText's rule, for a list
+ * that keeps its keys).
+ */
+export function textRank(text: string, wanted: string): 0 | 1 | 2 {
+	let at = text.indexOf(wanted);
+	if (at === -1) return 0;
+	for (; at !== -1; at = text.indexOf(wanted, at + 1))
+		if (at === 0 || !/[\p{L}\p{N}]/u.test(text[at - 1])) return 2;
+	return 1;
 }
