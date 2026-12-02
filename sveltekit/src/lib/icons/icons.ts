@@ -1,8 +1,8 @@
-// Pure helpers for the Icons page: grouping the list, and the words for uses and deletes.
+// Pure helpers for the Icons page: the words for uses and deletes (browsing is in browse.ts).
 import { validationCodes, type DescribeOptions } from '#lib/editor/errors.ts';
-import { compareByName, plural } from '#lib/editor/list.ts';
+import { plural } from '#lib/editor/list.ts';
 import type { IconRecord } from '#lib/pb/types.ts';
-import { USES, useOf, usesOf, type UseCounts, type UseField, type UseKey } from './uses.ts';
+import { USES, useOf, type UseCounts, type UseField } from './uses.ts';
 
 /** For describeError: "this icon no longer exists. It may have been deleted ..." */
 export const ICON_ERRORS = { noun: 'icon', pronoun: 'It' } satisfies DescribeOptions;
@@ -11,32 +11,9 @@ export const ICON_ERRORS = { noun: 'icon', pronoun: 'It' } satisfies DescribeOpt
 export const GUEST_DEFAULT_PICTURE = '/defaults/avatar.png';
 export const CALENDAR_DEFAULT_PICTURE = '/defaults/calendar.png';
 
-/** A group of the list: one per use, plus 'unused' for icons with every switch off. */
-export type GroupKey = UseKey | 'unused';
-export type IconGroups = Record<GroupKey, IconRecord[]>;
-
-/**
- * Splits icons into the list's groups, each sorted by name like the slides. An icon with several
- * switches on is in each of those groups (the "For guests" group then lists exactly the pictures
- * that Add New Guest offers, and "For the calendar" what the observances' picker offers).
- */
-export function groupIcons(icons: readonly IconRecord[]): IconGroups {
-	const groups = Object.fromEntries([
-		...USES.map((use) => [use.key, [] as IconRecord[]]),
-		['unused', [] as IconRecord[]]
-	]) as IconGroups;
-	for (const icon of icons) {
-		const uses = usesOf(icon);
-		if (uses.length === 0) groups.unused.push(icon);
-		for (const use of uses) groups[use.key as UseKey].push(icon);
-	}
-	for (const list of Object.values(groups)) list.sort(compareByName);
-	return groups;
-}
-
 /**
  * Whether the icon is on for guests without a picture: guests who pick it show the default
- * picture, so its row says it needs one (and turning Guests on asks for one).
+ * picture, so its tile says it needs one (and turning Guests on asks for one).
  */
 export function needsPicture(icon: Pick<IconRecord, 'for_guests' | 'image'>): boolean {
 	return !!icon.for_guests && !icon.image;
@@ -64,9 +41,14 @@ export function totalUses(counts: UseCounts): number {
 	return USES.reduce((total, use) => total + counts[use.key], 0);
 }
 
-/** What happens to the records that use the icon when it is deleted (only the uses with any). */
-export function afterDelete(counts: UseCounts | null): string[] {
-	return USES.filter((use) => !counts || counts[use.key] > 0).map((use) => use.usedBy.afterDelete);
+/**
+ * What happens to the records that use the icon when it is deleted (only the uses with any; all
+ * of them when they couldn't be counted). `many`: several icons deleted at once.
+ */
+export function afterDelete(counts: UseCounts | null, many = false): string[] {
+	return USES.filter((use) => !counts || counts[use.key] > 0).map((use) =>
+		many ? use.usedBy.afterDeleteMany : use.usedBy.afterDelete
+	);
 }
 
 /** The message after one of an icon's switches was saved in the list. */

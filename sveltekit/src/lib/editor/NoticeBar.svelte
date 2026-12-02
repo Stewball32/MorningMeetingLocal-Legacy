@@ -10,13 +10,16 @@
 
 	interface Props {
 		notices: Notices;
+		/** Its distance from the bottom of the window in pixels, above a bar fixed there (default 16). */
+		bottom?: number;
 	}
 
-	let { notices }: Props = $props();
+	let { notices, bottom = 16 }: Props = $props();
 </script>
 
 <div
-	class="pointer-events-none fixed inset-x-0 bottom-4 z-50 flex justify-center px-4"
+	class="pointer-events-none fixed inset-x-0 z-50 flex justify-center px-4"
+	style="bottom: {bottom}px"
 	role="status"
 	aria-live="polite"
 >

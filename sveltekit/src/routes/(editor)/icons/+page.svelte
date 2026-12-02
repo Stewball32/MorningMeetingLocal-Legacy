@@ -1,13 +1,13 @@
 <script lang="ts">
 	import ImagePlus from '@lucide/svelte/icons/image-plus';
 	import Plus from '@lucide/svelte/icons/plus';
-	import { onDestroy, onMount } from 'svelte';
+	import { onDestroy, onMount, tick } from 'svelte';
 	import { SvelteSet } from 'svelte/reactivity';
+	import EditorDialog from '#lib/editor/EditorDialog.svelte';
 	import EditorHeader from '#lib/editor/EditorHeader.svelte';
 	import { describeError } from '#lib/editor/errors.ts';
 	import { FocusReturn } from '#lib/editor/focus.ts';
 	import type { SaveOutcome } from '#lib/editor/form.ts';
-	import GroupSection from '#lib/editor/GroupSection.svelte';
 	import { withNeighbours } from '#lib/editor/list.ts';
 	import { LiveList } from '#lib/editor/live-list.svelte.ts';
 	import LoadErrorCard from '#lib/editor/LoadErrorCard.svelte';
@@ -15,57 +15,64 @@
 	import NoticeBar from '#lib/editor/NoticeBar.svelte';
 	import { Notices } from '#lib/editor/notices.svelte.ts';
 	import OfflineNotice from '#lib/editor/OfflineNotice.svelte';
-	import DeleteIconDialog from '#lib/icons/DeleteIconDialog.svelte';
-	import { keepSwitchFocus, undoSwitchClick } from '#lib/icons/focus.ts';
-	import type { IconFormValues } from '#lib/icons/form.ts';
-	import IconFormDialog from '#lib/icons/IconFormDialog.svelte';
-	import IconRow from '#lib/icons/IconRow.svelte';
 	import {
-		groupIcons,
+		countFacets,
+		dropFromView,
+		isFiltered,
+		makeView,
+		NO_FILTER,
+		placeFirst,
+		syncView,
+		viewTiles,
+		type IconFilter,
+		type IconView
+	} from '#lib/icons/browse.ts';
+	import {
+		BULK_CONCURRENCY,
+		categoryResultText,
+		iconCount,
+		planCategory,
+		planSwitch,
+		progressText,
+		runLimited,
+		switchActionLabel,
+		switchResultText
+	} from '#lib/icons/bulk.ts';
+	import BulkBar, { type Failure } from '#lib/icons/BulkBar.svelte';
+	import BulkCategoryForm from '#lib/icons/BulkCategoryForm.svelte';
+	import BulkDeleteConfirm, { type DeleteOutcome } from '#lib/icons/BulkDeleteConfirm.svelte';
+	import { categoryLabel, categoryOf, hasCategories } from '#lib/icons/categories.ts';
+	import DeleteIconDialog from '#lib/icons/DeleteIconDialog.svelte';
+	import type { IconFields, IconFormValues } from '#lib/icons/form.ts';
+	import IconFormDialog from '#lib/icons/IconFormDialog.svelte';
+	import {
 		ICON_ERRORS,
 		joinWords,
 		switchMessage,
 		turnedOffMessage,
-		usageParts,
-		type GroupKey
+		usageParts
 	} from '#lib/icons/icons.ts';
+	import IconTile from '#lib/icons/IconTile.svelte';
+	import IconToolbar from '#lib/icons/IconToolbar.svelte';
 	import { allOff, USES, type UseCounts, type UseField } from '#lib/icons/uses.ts';
 	import { ICONS, listIcons, updateIcon } from '#lib/pb/icons.ts';
 	import type { IconRecord } from '#lib/pb/types.ts';
 
-	interface Group {
-		key: GroupKey;
-		title: string;
-		description: string;
-		empty: string;
-		add?: { label: string; preset: Partial<IconFormValues> };
-	}
-
-	const GROUPS: Group[] = [
-		...USES.map((use) => ({
-			key: use.key,
-			title: use.group,
-			description: use.description,
-			empty: `No icons ${use.group.toLowerCase()} yet. Turn on ${use.label} for one, or add one.`,
-			add: { label: use.addLabel, preset: { [use.field]: true } }
-		})),
-		{
-			key: 'unused',
-			title: 'Not used',
-			description:
-				'Every switch is off: not offered for anything new. Whatever used them before keeps their picture.',
-			empty: ''
-		}
-	];
+	/** Tiles shown at first, and added each time the end of the grid comes near. */
+	const PAGE = 120;
 
 	// --- Loading and live updates ------------------------------------------------------------
 
 	const icons = new LiveList<IconRecord>({
 		collection: ICONS,
 		load: listIcons,
-		doing: 'load the icons'
+		doing: 'load the icons',
+		// The first view once the icons are in; then new icons that match join it (at the end).
+		// With no icons left (all deleted elsewhere), a fresh, empty view: "No icons yet".
+		onChange: (items) => {
+			view = view && items.length > 0 ? syncView(view, items) : makeView(items, applied(filter));
+		}
 	});
-	const groups = $derived(groupIcons(icons.items));
 	const notices = new Notices();
 
 	onMount(() => icons.start());
@@ -74,13 +81,77 @@
 		notices.destroy();
 	});
 
-	// --- Use switches ------------------------------------------------------------------------
+	/** Whether PocketBase has icon categories (migration 11): without, no category anywhere. */
+	const categories = $derived(hasCategories(icons.items));
+
+	// --- The filter and the view (see #lib/icons/browse.ts) ----------------------------------
+
+	let filter: IconFilter = $state.raw({ ...NO_FILTER });
+	/** What the grid shows: made when the filter changes, then it only grows or marks. */
+	let view: IconView | null = $state.raw(null);
+	let limit = $state(PAGE);
+
+	/** The filter as the view uses it: no category without categories. */
+	const applied = (wanted: IconFilter): IconFilter =>
+		categories || wanted.category === null ? wanted : { ...wanted, category: null };
+
+	const shown = $derived(view ? viewTiles(view, icons.items) : { tiles: [], shown: 0, changed: 0 });
+	const rendered = $derived(shown.tiles.slice(0, limit));
+	const facets = $derived(countFacets(icons.items, applied(filter)));
+
+	let toolbar: HTMLElement | undefined = $state();
+	let grid: HTMLElement | undefined = $state();
+
+	/** A fresh view for the filter: from its first tiles, with the grid's top in sight. */
+	async function remake() {
+		view = makeView(icons.items, applied(filter));
+		limit = PAGE;
+		await tick();
+		if (!toolbar || !grid) return;
+		const below = toolbar.getBoundingClientRect().bottom + 8;
+		const top = grid.getBoundingClientRect().top;
+		if (top < below) window.scrollBy({ top: top - below, behavior: 'instant' });
+	}
+
+	function setFilter(change: Partial<IconFilter>) {
+		filter = { ...filter, ...change };
+		remake();
+	}
+
+	/**
+	 * Shows more tiles as the end of the grid comes near (and again while it is still near), but
+	 * only while that end is still below the window: once "Show more" is on screen (say after the
+	 * End key), it waits to be pressed. Tiles added then would push it away and come under the
+	 * finger about to tap it.
+	 */
+	function moreWhenNear(node: HTMLElement) {
+		void limit; // a new observer after each page: it reports at once if the end is still near
+		// A report queued before a new view (or the next page) can still come after disconnect():
+		// only the current observer's count
+		let current = true;
+		const observer = new IntersectionObserver(
+			(entries) => {
+				const near = entries.some(
+					(entry) => entry.isIntersecting && entry.boundingClientRect.top >= window.innerHeight
+				);
+				if (current && near) limit += PAGE;
+			},
+			{ rootMargin: '800px 0px' }
+		);
+		observer.observe(node);
+		return () => {
+			current = false;
+			observer.disconnect();
+		};
+	}
+
+	// --- Use switches (the pills) ------------------------------------------------------------
 
 	const pending = new SvelteSet<string>();
 	const busyFields = (id: string): UseField[] =>
 		USES.map((use) => use.field).filter((field) => pending.has(`${id}:${field}`));
 
-	/** Saves some of an icon's switches; the rows move right away and move back if it fails. */
+	/** Saves some of an icon's switches; the pills change right away and back if it fails. */
 	async function saveSwitches(
 		icon: IconRecord,
 		changes: Partial<Record<UseField, boolean>>,
@@ -91,7 +162,7 @@
 		if (fields.length === 0 || keys.some((key) => pending.has(key))) return;
 		for (const key of keys) pending.add(key);
 		const before = icons.find(icon.id) ?? icon;
-		keepSwitchFocus(icon.id, () => icons.upsert({ ...before, ...changes }));
+		icons.upsert({ ...before, ...changes });
 		try {
 			const saved = await updateIcon(icon.id, changes);
 			icons.upsert(saved);
@@ -102,7 +173,7 @@
 			if (problem.notFound) icons.remove(icon.id);
 			else if (current) {
 				const undone = Object.fromEntries(fields.map((field) => [field, before[field]]));
-				keepSwitchFocus(icon.id, () => icons.upsert({ ...current, ...undone }));
+				icons.upsert({ ...current, ...undone });
 			}
 			notices.show({ text: problem.message, tone: 'error' });
 		} finally {
@@ -115,7 +186,6 @@
 		// Guest buttons show the picture: turning Guests on for an icon without one asks for one
 		// (guests who pick it would otherwise show the default picture).
 		if (field === 'for_guests' && value && !current.image) {
-			undoSwitchClick(current.id, field, false);
 			openEdit(current, { for_guests: true }, true);
 			return;
 		}
@@ -160,31 +230,15 @@
 	let formPreset: Partial<IconFormValues> = $state.raw({});
 	let pictureNeeded = $state(false);
 
-	/** Where focus goes when a dialog closes (see FocusReturn). */
+	/** Where focus goes when a dialog closes (see FocusReturn): the tile, or a neighbour's. */
 	const focus = new FocusReturn({
 		row: (id) => `li[data-icon="${id}"] [data-edit]`,
-		group: (key) => `[data-group="${key}"] header button`,
+		group: () => '[data-add-icon]',
 		fallback: '[data-add-icon]'
 	});
-	/**
-	 * Call when a dialog opens for `icon` (null: adding). An icon with several uses has a row in
-	 * each of their groups: the neighbours are taken from the group it was opened from (the one
-	 * holding the focused button), else from its first group.
-	 */
 	function rememberFocus(icon: IconRecord | null) {
-		if (!icon) {
-			focus.remember([], null);
-			return;
-		}
-		const opener = document.activeElement?.closest(`li[data-icon="${CSS.escape(icon.id)}"]`);
-		const from = opener?.closest<HTMLElement>('[data-group]')?.dataset.group as
-			GroupKey | undefined;
-		const group =
-			from ??
-			(Object.keys(groups) as GroupKey[]).find((key) =>
-				groups[key].some((item) => item.id === icon.id)
-			);
-		focus.remember(group ? withNeighbours(groups[group], icon.id) : [icon.id], group ?? null);
+		const tiles = shown.tiles.filter((tile) => tile.icon);
+		focus.remember(icon ? withNeighbours(tiles, icon.id) : [], null);
 	}
 
 	function openAdd(preset: Partial<IconFormValues> = {}) {
@@ -213,7 +267,11 @@
 			return;
 		}
 		icons.upsert(icon);
-		if (outcome === 'created') focus.ids = [icon.id];
+		if (outcome === 'created') {
+			// First in the grid, where it is seen (it moves to its place with the next view).
+			if (view) view = placeFirst(view, icon);
+			focus.ids = [icon.id];
+		}
 		notices.show({
 			text: outcome === 'created' ? `Added ${icon.name}.` : `Saved ${icon.name}.`,
 			tone: 'success'
@@ -231,8 +289,16 @@
 		deleteOpen = true;
 	}
 
+	/** The edit form's Delete: its dialog closes, the delete dialog asks. */
+	function deleteFromForm(icon: IconRecord) {
+		formOpen = false;
+		openDelete(icons.find(icon.id) ?? icon);
+	}
+
 	function onDeleted(icon: IconRecord, uses: UseCounts | null, alreadyGone: boolean) {
 		icons.remove(icon.id);
+		if (view) view = dropFromView(view, [icon.id]);
+		selected.delete(icon.id);
 		deleteOpen = false;
 		const parts = uses ? usageParts(uses) : [];
 		notices.show({
@@ -249,9 +315,224 @@
 		deleteOpen = false;
 		turnOff(icon);
 	}
+
+	// --- Select several ----------------------------------------------------------------------
+
+	let selecting = $state(false);
+	const selected = new SvelteSet<string>();
+	/** The last tile clicked while selecting: Shift-click selects everything from it. */
+	let anchor: string | null = null;
+	const selectedIcons = $derived(
+		selected.size === 0 ? [] : icons.items.filter((icon) => selected.has(icon.id))
+	);
+	const hiddenSelected = $derived(
+		selectedIcons.filter((icon) => !view?.inView.has(icon.id)).length
+	);
+	const shownIds = () => shown.tiles.filter((tile) => tile.icon).map((tile) => tile.id);
+
+	let bulkProgress = $state('');
+	let bulkResult = $state('');
+	let failures: Failure[] = $state.raw([]);
+	let bulkHeight = $state(0);
+
+	function toggleSelecting() {
+		if (selecting) stopSelecting();
+		else selecting = true;
+	}
+
+	function stopSelecting() {
+		selecting = false;
+		selected.clear();
+		anchor = null;
+		bulkResult = '';
+		failures = [];
+	}
+
+	function selectTile(id: string, range: boolean) {
+		const ids = range && anchor ? shownIds() : [];
+		const from = ids.indexOf(anchor ?? '');
+		const to = ids.indexOf(id);
+		const on = !selected.has(id);
+		if (from >= 0 && to >= 0)
+			for (const each of ids.slice(Math.min(from, to), Math.max(from, to) + 1))
+				if (on) selected.add(each);
+				else selected.delete(each);
+		else if (on) selected.add(id);
+		else selected.delete(id);
+		anchor = id;
+	}
+
+	function onWindowKeydown(event: KeyboardEvent) {
+		if (event.key !== 'Escape' || !selecting || event.defaultPrevented) return;
+		if (formOpen || deleteOpen || bulkDeleteOpen || categoryOpen) return;
+		// Escape in a search with text clears it (the browser does); the next one stops selecting.
+		const target = event.target;
+		if (target instanceof HTMLInputElement && target.type === 'search' && target.value) return;
+		stopSelecting();
+	}
+
+	/**
+	 * Saves the same kind of change to several icons, a few at a time: the tiles change right
+	 * away, and the ones that fail change back and are listed in the bar.
+	 */
+	async function bulkUpdate(
+		action: string,
+		jobs: { icon: IconRecord; changes: Partial<IconFields> }[]
+	): Promise<IconRecord[]> {
+		failures = [];
+		bulkResult = '';
+		if (jobs.length === 0) return [];
+		const fields = Object.keys(jobs[0].changes) as (keyof IconFields)[];
+		const busy = jobs.flatMap(({ icon }) =>
+			fields.filter((field) => field.startsWith('for_')).map((field) => `${icon.id}:${field}`)
+		);
+		for (const key of busy) pending.add(key);
+		const before = new Map(jobs.map(({ icon }) => [icon.id, icons.find(icon.id) ?? icon]));
+		icons.upsertMany(
+			jobs.map(({ icon, changes }) => ({ ...(before.get(icon.id) ?? icon), ...changes }))
+		);
+		bulkProgress = progressText(action, 0, jobs.length);
+		const outcomes = await runLimited(
+			jobs,
+			BULK_CONCURRENCY,
+			({ icon, changes }) => updateIcon(icon.id, changes),
+			(done, total) => (bulkProgress = progressText(action, done, total))
+		);
+		const saved: IconRecord[] = [];
+		const undone: IconRecord[] = [];
+		const gone: string[] = [];
+		const failed: Failure[] = [];
+		for (const outcome of outcomes) {
+			if (outcome.ok) {
+				saved.push(outcome.value);
+				continue;
+			}
+			const { icon } = outcome.item;
+			const problem = describeError(outcome.error, `change ${icon.name}`, ICON_ERRORS);
+			failed.push({ id: icon.id, message: problem.message });
+			const current = icons.find(icon.id);
+			const old = before.get(icon.id) ?? icon;
+			if (problem.notFound) gone.push(icon.id);
+			else if (current)
+				undone.push({ ...current, ...Object.fromEntries(fields.map((f) => [f, old[f]])) });
+		}
+		icons.upsertMany([...saved, ...undone]);
+		icons.removeMany(gone);
+		for (const key of busy) pending.delete(key);
+		bulkProgress = '';
+		failures = failed;
+		return saved;
+	}
+
+	/** Guests on, Calendar off, …: for the selected icons, or for `only` (Undo). */
+	async function bulkSwitch(field: UseField, value: boolean, only?: readonly IconRecord[]) {
+		const targets = (only ?? selectedIcons).map((icon) => icons.find(icon.id) ?? icon);
+		const plan = planSwitch(targets, field, value);
+		const saved = await bulkUpdate(
+			switchActionLabel(field, value),
+			plan.change.map((icon) => ({ icon, changes: { [field]: value } }))
+		);
+		bulkResult = switchResultText(plan, saved.length, plan.change.length - saved.length);
+		notices.show({
+			text: bulkResult,
+			tone: saved.length < plan.change.length ? 'error' : 'success',
+			undo: !only && saved.length > 0 ? () => bulkSwitch(field, !value, saved) : undefined
+		});
+	}
+
+	let categoryOpen = $state(false);
+	let categorySession = $state(0);
+	/** The category most of the selected icons have, to start the choice with. */
+	const usualCategory = $derived.by(() => {
+		// eslint-disable-next-line svelte/prefer-svelte-reactivity -- bookkeeping, not state
+		const counts = new Map<string, number>();
+		for (const icon of selectedIcons)
+			counts.set(categoryOf(icon), (counts.get(categoryOf(icon)) ?? 0) + 1);
+		return [...counts].sort((a, b) => b[1] - a[1])[0]?.[0] ?? '';
+	});
+
+	function openCategory() {
+		categorySession++;
+		categoryOpen = true;
+	}
+
+	/** Gives the selected icons one category; Undo gives each its own back. */
+	async function bulkCategory(key: string) {
+		categoryOpen = false;
+		const plan = planCategory(
+			selectedIcons.map((icon) => icons.find(icon.id) ?? icon),
+			key
+		);
+		const previous = new Map(plan.change.map((icon) => [icon.id, categoryOf(icon)]));
+		const saved = await bulkUpdate(
+			`Moving to ${categoryLabel(key)}`,
+			plan.change.map((icon) => ({ icon, changes: { category: key } }))
+		);
+		bulkResult = categoryResultText(plan, saved.length, plan.change.length - saved.length);
+		const undo = async () => {
+			const back = await bulkUpdate(
+				'Putting the categories back',
+				saved.map((icon) => ({ icon, changes: { category: previous.get(icon.id) ?? '' } }))
+			);
+			bulkResult = `Put back the category of ${iconCount(back.length)}.`;
+			notices.show({
+				text: bulkResult,
+				tone: back.length < saved.length ? 'error' : 'success'
+			});
+		};
+		notices.show({
+			text: bulkResult,
+			tone: saved.length < plan.change.length ? 'error' : 'success',
+			undo: saved.length > 0 ? undo : undefined
+		});
+	}
+
+	let bulkDeleteOpen = $state(false);
+	let bulkDeleteSession = $state(0);
+	let bulkDeleteTargets: IconRecord[] = $state.raw([]);
+	let bulkDelete: ReturnType<typeof BulkDeleteConfirm> | undefined = $state();
+
+	function openBulkDelete() {
+		bulkDeleteTargets = selectedIcons;
+		bulkDeleteSession++;
+		bulkDeleteOpen = true;
+	}
+
+	function onBulkDeleted(outcomes: DeleteOutcome[], uses: UseCounts | null) {
+		bulkDeleteOpen = false;
+		const gone = outcomes.filter((outcome) => outcome.ok).map((outcome) => outcome.item.id);
+		icons.removeMany(gone);
+		if (view) view = dropFromView(view, gone);
+		for (const id of gone) selected.delete(id);
+		failures = outcomes.flatMap((outcome) =>
+			outcome.ok
+				? []
+				: [
+						{
+							id: outcome.item.id,
+							message: describeError(outcome.error, `delete ${outcome.item.name}`, ICON_ERRORS)
+								.message
+						}
+					]
+		);
+		const parts = uses ? usageParts(uses) : [];
+		bulkResult = [
+			`Deleted ${iconCount(gone.length)}.`,
+			parts.length > 0 ? `They were used by ${joinWords(parts)}.` : '',
+			failures.length > 0 ? `${iconCount(failures.length)} couldn't be deleted (see the list).` : ''
+		]
+			.filter(Boolean)
+			.join(' ');
+		notices.show({ text: bulkResult, tone: failures.length > 0 ? 'error' : 'success' });
+	}
 </script>
 
-<div class="mx-auto max-w-5xl space-y-4 px-4 pt-10 pb-28">
+<svelte:window onkeydown={onWindowKeydown} />
+
+<div
+	class="mx-auto max-w-[96rem] space-y-4 px-4 pt-10"
+	style="padding-bottom: {selecting ? bulkHeight + 32 : 112}px"
+>
 	<EditorHeader
 		title="Icons"
 		description="Pictures with a name: guests pick one when they check in, and calendar days can show one."
@@ -307,32 +588,95 @@
 			</div>
 		</section>
 	{:else}
-		{#each GROUPS as group (group.key)}
-			{@const list = groups[group.key]}
-			{#if group.key !== 'unused' || list.length > 0}
-				<GroupSection
-					key={group.key}
-					title={group.title}
-					description={group.description}
-					count={list.length}
-					empty={group.empty}
-					addLabel={group.add?.label}
-					onAdd={() => openAdd(group.add?.preset)}
+		<div bind:this={toolbar} class="sticky top-0 z-30">
+			<IconToolbar
+				{filter}
+				{facets}
+				{categories}
+				shown={shown.shown}
+				changed={shown.changed}
+				filtered={isFiltered(filter)}
+				{selecting}
+				onFilter={setFilter}
+				onClear={() => {
+					filter = { ...NO_FILTER, sort: filter.sort };
+					remake();
+				}}
+				onUpdate={remake}
+				onSelect={toggleSelecting}
+			/>
+		</div>
+
+		{#if shown.tiles.length === 0}
+			<section class="card bg-surface-50-950 space-y-3 p-8 text-center" data-no-results>
+				<p>No icons match{filter.query.trim() ? ` “${filter.query.trim()}”` : ''}.</p>
+				<button
+					type="button"
+					class="btn preset-tonal px-4 py-2"
+					onclick={() => {
+						filter = { ...NO_FILTER, sort: filter.sort };
+						remake();
+					}}
 				>
-					{#each list as icon (icon.id)}
-						<IconRow
-							{icon}
-							busy={busyFields(icon.id)}
-							onToggle={(field, value) => setSwitch(icon, field, value)}
-							onEdit={() => openEdit(icon)}
-							onDelete={() => openDelete(icon)}
-						/>
-					{/each}
-				</GroupSection>
-			{/if}
-		{/each}
+					Clear filters
+				</button>
+			</section>
+		{/if}
+		<ul
+			bind:this={grid}
+			class="grid grid-cols-[repeat(auto-fill,minmax(9.5rem,1fr))] gap-3"
+			aria-label="Icons"
+			data-icon-grid
+		>
+			{#each rendered as tile (tile.id)}
+				<IconTile
+					icon={tile.icon}
+					id={tile.id}
+					stale={tile.stale}
+					busy={busyFields(tile.id)}
+					{selecting}
+					selected={selected.has(tile.id)}
+					onToggle={(field, value) => {
+						if (tile.icon) setSwitch(tile.icon, field, value);
+					}}
+					onOpen={() => {
+						if (tile.icon) openEdit(tile.icon);
+					}}
+					onSelect={(range) => selectTile(tile.id, range)}
+				/>
+			{/each}
+		</ul>
+		{#if limit < shown.tiles.length}
+			<div class="flex justify-center py-4" {@attach moreWhenNear} data-show-more>
+				<button type="button" class="btn preset-tonal px-5 py-2" onclick={() => (limit += PAGE)}>
+					Show more ({(shown.tiles.length - limit).toLocaleString('en-US')} more)
+				</button>
+			</div>
+		{/if}
 	{/if}
 </div>
+
+{#if selecting}
+	<BulkBar
+		count={selectedIcons.length}
+		hidden={hiddenSelected}
+		shown={shown.shown}
+		{categories}
+		progress={bulkProgress}
+		result={bulkResult}
+		{failures}
+		bind:height={bulkHeight}
+		onSelectAll={() => {
+			for (const id of shownIds()) selected.add(id);
+		}}
+		onClear={() => selected.clear()}
+		onSwitch={bulkSwitch}
+		onCategory={openCategory}
+		onDelete={openBulkDelete}
+		onDismissFailures={() => (failures = [])}
+		onDone={stopSelecting}
+	/>
+{/if}
 
 <IconFormDialog
 	open={formOpen}
@@ -341,8 +685,10 @@
 	icons={icons.items}
 	preset={formPreset}
 	{pictureNeeded}
+	{categories}
 	{onSaved}
 	onClose={() => (formOpen = false)}
+	onDelete={deleteFromForm}
 	finalFocusEl={focus.target}
 />
 
@@ -356,4 +702,33 @@
 	finalFocusEl={focus.target}
 />
 
-<NoticeBar {notices} />
+<EditorDialog
+	open={categoryOpen}
+	session={categorySession}
+	onClose={() => (categoryOpen = false)}
+	initialFocusEl={() =>
+		document.querySelector<HTMLElement>('[data-bulk-category-form] [data-initial-focus]')}
+	class="max-w-lg"
+>
+	<BulkCategoryForm
+		count={selectedIcons.length}
+		initial={usualCategory}
+		onChoose={bulkCategory}
+		onCancel={() => (categoryOpen = false)}
+	/>
+</EditorDialog>
+
+<EditorDialog
+	open={bulkDeleteOpen}
+	session={bulkDeleteSession}
+	onClose={() => (bulkDeleteOpen = false)}
+	canClose={() => bulkDelete?.canClose() ?? true}
+	role="alertdialog"
+	class="max-w-xl"
+>
+	{#if bulkDeleteTargets.length > 0}
+		<BulkDeleteConfirm bind:this={bulkDelete} icons={bulkDeleteTargets} onDeleted={onBulkDeleted} />
+	{/if}
+</EditorDialog>
+
+<NoticeBar {notices} bottom={selecting ? bulkHeight + 8 : 16} />

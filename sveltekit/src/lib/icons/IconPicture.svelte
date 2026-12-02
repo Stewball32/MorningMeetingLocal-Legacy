@@ -2,17 +2,19 @@
 	@component
 	An icon's picture in the list: a rounded square showing the whole picture, or a plain "no
 	picture" tile when the icon has none or its picture fails to load (file missing, PocketBase
-	down). Decorative: the row says the name, and "no picture" in words. Size it with `class`.
+	down). Decorative: the tile says the name, and "no picture" in words. Size it with `class`.
+	`lazy`: loaded only when it comes near the screen (the grid's thousands of tiles).
 -->
 <script lang="ts">
 	import ImageOff from '@lucide/svelte/icons/image-off';
 
 	interface Props {
 		src: string;
+		lazy?: boolean;
 		class?: string;
 	}
 
-	let { src, class: className = '' }: Props = $props();
+	let { src, lazy = false, class: className = '' }: Props = $props();
 
 	let failedSrc = $state('');
 	const missing = $derived(!src || src === failedSrc);
@@ -31,6 +33,8 @@
 		{src}
 		alt=""
 		draggable={false}
+		loading={lazy ? 'lazy' : undefined}
+		decoding={lazy ? 'async' : undefined}
 		onerror={() => (failedSrc = src)}
 		class="bg-surface-100-900 border-surface-200-800 rounded-base aspect-square shrink-0 border-2 object-contain {className}"
 	/>

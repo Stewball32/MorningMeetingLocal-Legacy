@@ -1,0 +1,214 @@
+<!--
+	@component
+	The Icons page's toolbar (the page keeps it at the top while the grid scrolls): the search,
+	"Used for" (one choice per use, built from USES), the categories (a row of chips that scrolls
+	sideways; a select on narrow screens; hidden without icon categories), the sort, Select, and the
+	results line ("312 icons", Clear filters, "2 icons changed since", Update view). Every choice
+	shows how many icons it would show. Its height never changes, so the grid under it never moves.
+-->
+<script lang="ts">
+	import ListChecks from '@lucide/svelte/icons/list-checks';
+	import RefreshCw from '@lucide/svelte/icons/refresh-cw';
+	import Search from '@lucide/svelte/icons/search';
+	import { SORTS, USE_FILTERS, type Facets, type IconFilter, type SortKey } from './browse.ts';
+
+	interface Props {
+		filter: IconFilter;
+		facets: Facets;
+		/** Whether PocketBase has icon categories (migration 11): the category choice shows. */
+		categories: boolean;
+		/** How many icons the view shows. */
+		shown: number;
+		/** How many a fresh view would show differently ("2 icons changed since"). */
+		changed: number;
+		filtered: boolean;
+		selecting: boolean;
+		onFilter: (change: Partial<IconFilter>) => void;
+		onClear: () => void;
+		onUpdate: () => void;
+		onSelect: () => void;
+	}
+
+	let {
+		filter,
+		facets,
+		categories,
+		shown,
+		changed,
+		filtered,
+		selecting,
+		onFilter,
+		onClear,
+		onUpdate,
+		onSelect
+	}: Props = $props();
+
+	const id = $props.id();
+	/** The category radios' value for "All categories" (a key is never this). */
+	const ALL = '*';
+	const number = (count: number) => count.toLocaleString('en-US');
+	/** "1 icon", "2,550 icons" */
+	const icons = (count: number) => (count === 1 ? '1 icon' : `${number(count)} icons`);
+	const allCount = $derived(facets.categories.reduce((total, each) => total + each.count, 0));
+
+	const chip =
+		'flex shrink-0 cursor-pointer items-center gap-1.5 rounded-full border px-3 py-1 text-sm select-none has-focus-visible:outline-4 has-focus-visible:outline-offset-1 has-focus-visible:outline-primary-500 has-checked:preset-filled-primary-500 has-checked:border-primary-500 border-surface-300-700 hover:bg-surface-200-800';
+</script>
+
+<div
+	class="card bg-surface-50-950/95 border-surface-200-800 space-y-2 border p-3 shadow-lg backdrop-blur"
+	data-icon-toolbar
+>
+	<!--
+		One row on wide screens; below lg, "Used for" gets a row of its own. No row wraps: its height
+		never depends on the counts (a count that gets a digit longer must not move the grid).
+	-->
+	<div
+		class="grid grid-cols-[minmax(0,1fr)_auto_auto] items-center gap-2 lg:grid-cols-[minmax(0,1fr)_auto_auto_auto]"
+	>
+		<label class="relative min-w-0">
+			<span class="sr-only">Find icons by name</span>
+			<Search
+				class="pointer-events-none absolute top-1/2 left-3 size-5 -translate-y-1/2 opacity-60"
+				aria-hidden="true"
+			/>
+			<input
+				type="search"
+				class="input placeholder:text-surface-400-600 py-2 pr-3 pl-10 text-base"
+				placeholder="Find an icon by name"
+				autocomplete="off"
+				spellcheck="false"
+				value={filter.query}
+				oninput={(event) => onFilter({ query: event.currentTarget.value })}
+				data-icon-search
+			/>
+		</label>
+
+		<fieldset
+			class="col-span-3 row-start-2 flex min-w-0 items-center gap-2 overflow-x-auto lg:col-span-1 lg:col-start-2 lg:row-start-1"
+			data-use-filter
+		>
+			<legend class="sr-only">Used for</legend>
+			<span class="shrink-0 text-sm lg:sr-only" aria-hidden="true">Used for</span>
+			<div class="border-surface-300-700 rounded-base flex shrink-0 overflow-hidden border">
+				{#each USE_FILTERS as choice, index (choice.key)}
+					<label
+						class="has-checked:preset-filled-primary-500 hover:bg-surface-200-800 has-focus-visible:outline-primary-500 flex cursor-pointer items-center gap-1.5 px-3 py-2 text-sm select-none has-focus-visible:outline-4 has-focus-visible:-outline-offset-4 {index >
+						0
+							? 'border-surface-300-700 border-l'
+							: ''}"
+					>
+						<input
+							type="radio"
+							class="sr-only"
+							name="{id}-use"
+							value={choice.key}
+							checked={filter.use === choice.key}
+							onchange={() => onFilter({ use: choice.key })}
+						/>
+						{choice.label}
+						<span class="text-xs tabular-nums opacity-80">{number(facets.uses[choice.key])}</span>
+					</label>
+				{/each}
+			</div>
+		</fieldset>
+
+		<label class="flex shrink-0 items-center gap-2 text-sm">
+			<span class="sr-only sm:not-sr-only">Sort</span>
+			<select
+				class="select w-auto py-2 pr-8 pl-3 text-sm"
+				value={filter.sort}
+				onchange={(event) => onFilter({ sort: event.currentTarget.value as SortKey })}
+				data-icon-sort
+			>
+				{#each SORTS as sort (sort.key)}
+					<option value={sort.key}>{sort.label}</option>
+				{/each}
+			</select>
+		</label>
+
+		<button
+			type="button"
+			class="btn {selecting ? 'preset-filled-primary-500' : 'preset-tonal-primary'} px-4 py-2"
+			aria-pressed={selecting}
+			onclick={onSelect}
+			data-select-mode
+		>
+			<ListChecks class="size-5" aria-hidden="true" />
+			Select
+		</button>
+	</div>
+
+	{#if categories}
+		<fieldset class="hidden sm:block" data-category-chips>
+			<legend class="sr-only">Category</legend>
+			<!-- Always scrollable: a scrollbar that came and went would change the toolbar's height. -->
+			<div class="-mx-1 flex [scrollbar-width:thin] gap-2 overflow-x-scroll px-1 py-1">
+				{#each [{ key: ALL, label: 'All categories', count: allCount }, ...facets.categories] as category (category.key)}
+					{@const value = category.key === ALL ? null : category.key}
+					<label
+						class="{chip} {category.count === 0 && filter.category !== value ? 'opacity-60' : ''}"
+					>
+						<input
+							type="radio"
+							class="sr-only"
+							name="{id}-category"
+							value={category.key}
+							checked={filter.category === value}
+							onchange={() => onFilter({ category: value })}
+						/>
+						{category.label}
+						<span class="text-xs tabular-nums opacity-80">{number(category.count)}</span>
+					</label>
+				{/each}
+			</div>
+		</fieldset>
+		<label class="flex items-center gap-2 text-sm sm:hidden">
+			<span class="shrink-0">Category</span>
+			<select
+				class="select py-2 pr-8 pl-3 text-sm"
+				value={filter.category ?? ALL}
+				onchange={(event) => {
+					const key = event.currentTarget.value;
+					onFilter({ category: key === ALL ? null : key });
+				}}
+				data-category-select
+			>
+				<option value={ALL}>All categories ({number(allCount)})</option>
+				{#each facets.categories as category (category.key)}
+					<option value={category.key}>{category.label} ({number(category.count)})</option>
+				{/each}
+			</select>
+		</label>
+	{/if}
+
+	<div class="flex h-8 items-center gap-3 overflow-hidden text-sm whitespace-nowrap" data-results>
+		<p class="font-semibold" aria-live="polite" aria-atomic="true" data-results-count>
+			{icons(shown)}
+		</p>
+		{#if filtered}
+			<button
+				type="button"
+				class="btn preset-tonal px-2.5 py-0.5 text-sm"
+				onclick={onClear}
+				data-clear-filters
+			>
+				Clear filters
+			</button>
+		{/if}
+		{#if changed > 0}
+			<p class="opacity-80" data-changed>
+				{icons(changed)} changed since
+			</p>
+			<button
+				type="button"
+				class="btn preset-tonal-primary px-2.5 py-0.5 text-sm"
+				onclick={onUpdate}
+				data-update-view
+			>
+				<RefreshCw class="size-4" aria-hidden="true" />
+				Update view
+			</button>
+		{/if}
+	</div>
+</div>
