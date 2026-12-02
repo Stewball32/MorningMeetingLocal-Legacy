@@ -1,5 +1,5 @@
 // The Icons page's bar for the selected icons (jsdom): the count, Select all shown and Clear, an
-// on and an off button per use, Add tag… and Remove tag… (only with icon tags), Delete…, the progress of a
+// on and an off button per use, Add tag… and Remove tag… (only with icon tags), Delete… (by Clear), the progress of a
 // change (nothing else can start meanwhile), what it did, what failed, and Done.
 import { fireEvent, render } from '@testing-library/svelte';
 import { describe, expect, it, vi } from 'vitest';
@@ -36,7 +36,7 @@ describe('BulkBar', () => {
 		expect(q('section')?.getAttribute('aria-label')).toBe('Selected icons');
 	});
 
-	it('has an on and an off button per use, then Add tag…, Remove tag… and Delete…', async () => {
+	it('has an on and an off button per use, then Add tag… and Remove tag…; Delete… by Clear', async () => {
 		const { view, button, onSwitch, onTag, onDelete } = setup({ tagsOn: true });
 		const actions = [
 			...view.container.querySelectorAll<HTMLButtonElement>('[role="group"] button')
@@ -47,9 +47,9 @@ describe('BulkBar', () => {
 			'Calendar on',
 			'Calendar off',
 			'Add tag…',
-			'Remove tag…',
-			'Delete…'
+			'Remove tag…'
 		]);
+		expect(button('Delete…')?.closest('[role="group"]')).toBeNull();
 		await fireEvent.click(button('Guests on')!);
 		await fireEvent.click(button('Calendar off')!);
 		await fireEvent.click(button('Add tag…')!);

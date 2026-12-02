@@ -1,10 +1,9 @@
 <!--
 	@component
 	The bar at the bottom of the Icons page while selecting: how many icons are selected, "Select all
-	shown" and "Clear", an on and an off button per use (see USES), "Add tag…" and "Remove tag…"
-	(where PocketBase has icon tags) and "Delete…", the progress of a change under way and what
-	failed, and Done. It is fixed to the window, so it never
-	moves the grid.
+	shown", "Clear", "Delete…" and Done; an on and an off button per use (see USES), "Add tag…" and
+	"Remove tag…" (where PocketBase has icon tags); the progress of a change under way and what
+	failed. It is fixed to the window, so it never moves the grid.
 -->
 <script lang="ts">
 	import Check from '@lucide/svelte/icons/check';
@@ -101,6 +100,18 @@
 			<button type="button" class="{button} preset-tonal" disabled={busy || none} onclick={onClear}>
 				Clear
 			</button>
+			<!-- Up here, not with the changes below: those then fit one row at 800 px wide, and the
+				bar covers less of a small screen. -->
+			<button
+				type="button"
+				class="{button} preset-tonal-error"
+				disabled={busy || none}
+				onclick={onDelete}
+				data-bulk-delete
+			>
+				<Trash class="size-4" aria-hidden="true" />
+				Delete…
+			</button>
 			<button
 				type="button"
 				class="{button} preset-filled-surface-900-100 ml-auto"
@@ -147,16 +158,6 @@
 					Remove tag…
 				</button>
 			{/if}
-			<button
-				type="button"
-				class="{button} preset-tonal-error"
-				disabled={busy || none}
-				onclick={onDelete}
-				data-bulk-delete
-			>
-				<Trash class="size-4" aria-hidden="true" />
-				Delete…
-			</button>
 		</div>
 		<div aria-live="polite" data-bulk-status>
 			{#if progress}
