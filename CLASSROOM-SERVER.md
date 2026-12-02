@@ -139,22 +139,24 @@ sudo ufw allow 5353/udp
 
 ## 10. The emoji pictures
 
-Every school-appropriate Google emoji, each with its category on the Icons page:
+Every school-appropriate Google emoji, each with its tag on the Icons page (like Animals › Birds or Faces › Happy):
 
 ```
 node tools/guest-icons/guest-icons.mjs download
-node tools/guest-icons/guest-icons.mjs categorize http://127.0.0.1:8090
+node tools/guest-icons/guest-icons.mjs tag http://127.0.0.1:8090
 node tools/guest-icons/guest-icons.mjs import http://127.0.0.1:8090 --all --dry-run
 node tools/guest-icons/guest-icons.mjs import http://127.0.0.1:8090 --all
 ```
 
-- **Run them after the update with the icon categories** (migration `1795344915_icon_categories.js`, see "Updating later"). Before it, import still works and says the categories come later; `categorize` then waits for the update.
+- **Run them after the update with the icon tags** (migration `1795344915_icon_tags.js`, see "Updating later"). Before it, import still works and says the tags come later; `tag` then waits for the update.
 - `download` needs internet, once: about 26 MB of pictures.
-- `categorize` gives the emoji pictures you added before (the guest pictures) their category: Animals, Food & drink and so on. It only fills in empty ones, and your own pictures stay "My own". Running it again changes nothing.
-- `import --all` adds the ones you don't have yet:
+- `tag` gives the emoji pictures you added before (the guest pictures) their tag: Animals › Mammals, Food & drink › Fruit and so on. It only adds tags, never takes one off, and your own pictures get none. Running it again changes nothing. Run it once, after the update: later it would also put back emoji tags you had taken off or deleted.
+- `import --all` adds the ones you don't have yet, each with its tag:
   - the guest groups (animals, plants, food, sports, games, art) **for guests**, as before;
   - everything else (faces, people, places, holidays, clothes, things, symbols, vehicles, sky) **not for guests**: on the Icons page and in "Choose from Icons", but not on Add New Guest.
-- **To make some of them guest icons:** on the Icons page, pick a category, press **Select**, tick them, then **Guests on**.
+- The tools make the tags they need, once each, and find them again after you rename them. A tag of yours with the same name (say "Birds") is left alone; the emoji's is then "Birds (emoji)".
+- **Your own tags:** on the Icons page, **Manage tags** adds, renames and deletes tags and sub-tags (Winter, Our class, Halloween…), Edit tags one icon ("Add tag", or "New tag" on the spot), and **Select**, then **Add tag…** or **Remove tag…**, tags many at once. The emoji's tags can be renamed or deleted like yours; deleting a tag takes it off its icons and keeps the icons.
+- **To make some of them guest icons:** on the Icons page, pick a tag, press **Select**, tick them, then **Guests on**.
 - Import only adds pictures, and skips names you already have. Without `--all`, only the guest groups.
 - **Flags** come only when you ask: `--groups flags` instead of `--all`. Whether and which is yours to decide; delete any you don't want.
 - **Left out on purpose:** alcohol, tobacco, drugs and needles, weapons, gambling, death, rude gestures, kissing couples, anything sexualised, toilet humour, religious symbols and places of worship. `tools/guest-icons/README.md` has the list and the reasons, and how to look at every picture first (`preview`).

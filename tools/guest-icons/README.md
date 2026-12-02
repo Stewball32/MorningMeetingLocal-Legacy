@@ -1,7 +1,7 @@
 # Emoji icons: Google's emoji pictures
 
-This adds Google's emoji pictures (Noto Emoji) to the **Icons** page, each with its category.
-There are two kinds:
+This adds Google's emoji pictures (Noto Emoji) to the **Icons** page, each with a **tag**, like
+Animals › Birds or Faces › Happy. There are two kinds:
 
 - **The guest pictures** (animals, plants, food, sports, games, art) come in **for guests**: Add
   New Guest offers them.
@@ -10,29 +10,33 @@ There are two kinds:
   in Question of the Day's "Choose from Icons", and you can make some guest icons there (see
   "Making some of them guest icons" below).
 
-| group      | pictures | category on the Icons page | for guests | added                         |
-| ---------- | -------: | -------------------------- | ---------- | ----------------------------- |
-| `animals`  |      132 | Animals                    | yes        | always                        |
-| `plants`   |       29 | Plants                     | yes        | always                        |
-| `food`     |      122 | Food & drink               | yes        | always                        |
-| `sports`   |       33 | Sports                     | yes        | always                        |
-| `games`    |       18 | Games & toys               | yes        | always                        |
-| `art`      |        7 | Art                        | yes        | always                        |
-| `vehicles` |       73 | Vehicles                   | no         | with `--all`                  |
-| `sky`      |       48 | Sky & weather              | no         | with `--all`                  |
-| `smileys`  |      163 | Faces                      | no         | with `--all`                  |
-| `people`   |      338 | People & hands             | no         | with `--all`                  |
-| `places`   |       62 | Places                     | no         | with `--all`                  |
-| `events`   |       23 | Holidays & events          | no         | with `--all`                  |
-| `clothing` |       46 | Clothes                    | no         | with `--all`                  |
-| `objects`  |      238 | Things (clocks too)        | no         | with `--all`                  |
-| `symbols`  |      117 | Symbols                    | no         | with `--all`                  |
-| `flags`    |      270 | Flags                      | no         | only when you ask (see Flags) |
+| group      | pictures | tags on the Icons page                                                                                                                                                       | for guests | added                         |
+| ---------- | -------: | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ---------- | ----------------------------- |
+| `animals`  |      132 | Animals › Mammals, Birds, Reptiles & frogs, Sea animals, Bugs                                                                                                                | yes        | always                        |
+| `plants`   |       29 | Plants › Flowers, Trees & leaves                                                                                                                                             | yes        | always                        |
+| `food`     |      122 | Food & drink › Fruit, Vegetables, Meals, Sweets, Drinks, Dishes                                                                                                              | yes        | always                        |
+| `sports`   |       33 | Sports › Sports gear, Medals & trophies                                                                                                                                      | yes        | always                        |
+| `games`    |       18 | Games & toys                                                                                                                                                                 | yes        | always                        |
+| `art`      |        7 | Art                                                                                                                                                                          | yes        | always                        |
+| `vehicles` |       73 | Vehicles › Cars & trains, Planes & rockets, Boats                                                                                                                            | no         | with `--all`                  |
+| `sky`      |       48 | Sky & weather                                                                                                                                                                | no         | with `--all`                  |
+| `smileys`  |      163 | Faces › Happy, Silly, Thinking & unsure, Sad & worried, Angry, Sleepy & sick, Costumes, Cat & monkey faces, Hearts, Speech bubbles & more                                    | no         | with `--all`                  |
+| `people`   |      338 | People & hands › Hands, Body, Kids & grown-ups, Gestures, Jobs & roles, Fairy tales & heroes, Activities, Playing sports, Families                                           | no         | with `--all`                  |
+| `places`   |       62 | Places › Maps & globes, Mountains & beaches, Buildings, Parks & views                                                                                                        | no         | with `--all`                  |
+| `events`   |       23 | Holidays & events                                                                                                                                                            | no         | with `--all`                  |
+| `clothing` |       46 | Clothes                                                                                                                                                                      | no         | with `--all`                  |
+| `objects`  |      238 | Things › Time, Music & sounds, Phones & computers, Cameras & lights, Books & paper, Mail, Money, Writing, School & office, Locks & keys, Tools, Science, Medicine, Household | no         | with `--all`                  |
+| `symbols`  |      117 | Symbols › Signs, Arrows, Math, Numbers & letters, Checks & marks, Shapes & colors                                                                                            | no         | with `--all`                  |
+| `flags`    |      270 | Flags › Countries                                                                                                                                                            | no         | only when you ask (see Flags) |
 
-It never deletes an icon, and never changes one, except to fill in an empty category (see
-`categorize`). It only adds the pictures whose name isn't on the Icons page yet. Upper and lower
-case don't count, so "ladybug" there means Ladybug is skipped. Running it twice adds nothing the
-second time.
+Each picture gets one tag: its sub-tag (Animals › Birds), or the group's tag when it has none
+(Games & toys). On the Icons page, choosing Animals shows every animal, Birds included; choosing
+Birds shows only the birds. `list` shows how many are under each tag, and `preview.html` shows
+them, tag by tag.
+
+It never deletes an icon, and never changes one, except to add its emoji's tag (see `tag`). It only
+adds the pictures whose name isn't on the Icons page yet. Upper and lower case don't count, so
+"ladybug" there means Ladybug is skipped. Running it twice adds nothing the second time.
 
 You need Node 22 or newer (`node --version`), the same Node the app uses. There is nothing to
 install. Run the commands below in a terminal, from the repo folder (the one with `DEPLOY.md` in
@@ -60,8 +64,8 @@ node tools/guest-icons/guest-icons.mjs preview
 ```
 
 Then open `tools/guest-icons/preview.html` in a web browser: every picture with its name, by
-group, and at the end what is left out and why. `list` prints the groups and their counts, and
-`list --names` every name.
+group and tag, and at the end what is left out and why. `list` prints the groups, their tags and
+their counts, and `list --names` every name, by tag.
 
 ## 3. Add them
 
@@ -76,10 +80,16 @@ node tools/guest-icons/guest-icons.mjs import http://127.0.0.1:8090 --all
 
 **Only the guest pictures:** the same without `--all`.
 
-At the end it prints how many it added (for guests and not), how many it skipped (already there)
-and how many failed, with the reason. If some failed or it stopped, run the same command again: it
-adds only the rest.
+At the end it prints the tags it made, how many icons it added (for guests and not), how many it
+skipped (already there) and how many failed, with the reason. If some failed or it stopped, run the
+same command again: it adds only the rest.
 
+- **Tags:** each icon comes in with its tag. The tool makes the tags it puts icons in, each once,
+  and finds them again next time, even after you rename them on the Icons page. It never changes a
+  tag that is there.
+- **A tag of yours with the same name:** if you already made a tag called, say, "Birds", yours is
+  left alone, and the emoji's is called "Birds (emoji)". The import says so. Rename either one on
+  the Icons page (Manage tags).
 - **Some groups only:** `--groups smileys`, or `--groups people,clothing`, instead of `--all`. Each
   group comes in as the table says: for guests or not.
 - **For the calendar too:** add `--calendar` to also offer the new icons on the Calendar
@@ -91,29 +101,51 @@ adds only the rest.
 - **"has the older icons"** or **"no Guests switch"** means that PocketBase doesn't have this
   version of Morning Meeting yet. Update it first (`DEPLOY.md`), then run the import again. Nothing
   was added.
-- **"no categories yet"**: that PocketBase's Morning Meeting is from before the categories. The
-  icons are added anyway, without a category; after the update, run step 4.
+- **"no tags yet"**: that PocketBase's Morning Meeting is from before the tags (migration
+  `1795344915_icon_tags.js`). The icons are added anyway, without tags; after the update, run
+  step 4.
 - **To be extra careful:** make a PocketBase backup first (in the PocketBase dashboard: Settings,
   then Backups). Restoring that backup takes away everything this added in one go, along with
   anything else changed since the backup.
 
-## 4. Categories for the pictures you added before
+## 4. Tags for the pictures you added before
 
-The emoji icons added before the categories (the guest pictures, for example) have none yet: the
-Icons page lists them under "My own". `categorize` gives each its group's category:
+The emoji icons added before the tags (the guest pictures, for example) have none yet. `tag` gives
+each its emoji's tag:
 
 ```bash
-node tools/guest-icons/guest-icons.mjs categorize http://127.0.0.1:8090 --dry-run
-node tools/guest-icons/guest-icons.mjs categorize http://127.0.0.1:8090
+node tools/guest-icons/guest-icons.mjs tag http://127.0.0.1:8090 --dry-run
+node tools/guest-icons/guest-icons.mjs tag http://127.0.0.1:8090
 ```
 
-- It only fills in an **empty** category, of an icon **named like one of these pictures** (also by
-  its old name, like "Lady Beetle"). It changes nothing else, and never changes a category you
-  chose.
-- Your own pictures keep an empty category: "My own".
-- It prints how many it set, by category. Running it again sets 0.
-- An icon of yours with a picture's name (say, your own photo named "Dog") gets that category too
-  (Animals). Change it on the Icons page if you like: categorize leaves it alone from then on.
+- It works on every icon **named like one of these pictures** (also by its old name, like "Lady
+  Beetle"), and **adds** that picture's tag when the icon doesn't have it. It never takes a tag
+  off, so tags you gave an icon stay, and it changes nothing else.
+- It makes the tags it needs, as `import` does.
+- Your own pictures get no tag from it: give them tags on the Icons page.
+- It prints the tags it made and how many icons it tagged, by tag. Running it again tags 0.
+- An icon of yours with a picture's name (say, your own photo named "Dog") gets that tag too
+  (Animals › Mammals). Take it off on the Icons page if you like.
+- **Run it once, after the update.** It puts the emoji's tags back on every emoji icon: also a tag
+  you took off an emoji icon, and a tag of the tool's you deleted (it makes that one again).
+  `import` doesn't: it only tags the icons it adds.
+
+## Your own tags
+
+The tags are yours to change on the **Icons** page:
+
+- **Find icons by tag:** the tag chips above the icons. A tag with sub-tags shows a second row,
+  starting with "All <tag>".
+- **Tag one icon:** Edit, then "Add tag" in its Tags. Type to search, or "New tag" to make one on
+  the spot (on its own, or under a top-level tag like Animals).
+- **Tag many at once:** Select, tick them (or "Select all shown"), then "Add tag…" or "Remove
+  tag…".
+- **Manage tags:** add a tag or a sub-tag (Winter, Our class, Halloween…), rename one, or delete
+  one. Deleting a tag takes it off its icons; the icons stay. Deleting a top-level tag deletes its
+  sub-tags too.
+- **The emoji's tags are like any other:** rename "Bugs" to "Insects", or delete "Countries". The
+  tool still knows a renamed tag. A deleted one comes back only on icons that `import` adds later,
+  or on every emoji icon if you run `tag` again.
 
 ## What is left out, and why
 
@@ -137,6 +169,7 @@ in (`kept`), each with a one-line reason. In short:
 - **In, as judgement calls:** the skull, the ghost, the goblin mask (no horns), vampires and
   zombies (Halloween), the money bag, the axe (a woodcutter's tool), the face with a halo, the
   folded hands ("please", "thank you"), the tongue (taste). `kept` in `manifest.json` has the rest.
+  The skulls are under Faces › Costumes, with the ghost.
 - **Devils out, the baby angel in:** the devils are left out as a costume many schools ask
   children not to wear, not as religion. The baby angel stays as a Christmas decoration, like the
   menorah. If you see it differently, delete the angel on the Icons page. To let the devils in
@@ -157,14 +190,15 @@ node tools/guest-icons/guest-icons.mjs import http://127.0.0.1:8090 --groups fla
 ```
 
 Nothing is left out of the flags: whether your class wants them, and which, is yours to decide.
-Look at them in `preview.html` first, and delete any you don't want on the Icons page.
+Look at them in `preview.html` first, and delete any you don't want on the Icons page. The
+countries' flags are under Flags › Countries, the other eight under Flags.
 
 ## Making some of them guest icons
 
 The pictures that came in not for guests (faces, people, vehicles and so on) aren't offered on
 Add New Guest. To offer some:
 
-1. Open the **Icons** page and pick the category (for example Vehicles), or search.
+1. Open the **Icons** page and pick the tag (for example Vehicles, or Vehicles › Boats), or search.
 2. Press **Select**, tick the ones you want (or "Select all shown").
 3. Press **Guests on**.
 
@@ -198,27 +232,34 @@ them. If you pass them on to others, keep this license note with them.
 
 ## For whoever maintains this
 
-- `manifest.json` lists every picture: its name, file, group, Unicode subgroup and emoji. It also
-  lists the pictures left out (`excluded`, with the reason), the judgement calls kept (`kept`, with
+- `manifest.json` lists every picture: its name, file, group, tag, Unicode subgroup and emoji. It
+  also has the tags (`tags`: key, name, parent key, sort, and the Unicode subgroups each one
+  has), the pictures left out (`excluded`, with the reason), the judgement calls kept (`kept`, with
   the reason), the ones Noto doesn't have yet (`missing`) and the renames. Don't edit it by hand.
   `build-manifest.mjs` makes it from Unicode's `emoji-test.txt`, with the rules in `rules.mjs`: the
-  groups, the exclusions, the judgement calls and the renames are at the top of that file.
+  groups and their sub-tags, the exclusions, the judgement calls, the renames and `MOVES` (a
+  picture under another tag than its subgroup's, like the menorah under Holidays & events) are at
+  the top of that file.
   ```bash
   node tools/guest-icons/build-manifest.mjs https://www.unicode.org/Public/emoji/latest/emoji-test.txt
   ```
   You can give it a saved copy of `emoji-test.txt` instead of the address. It checks every picture
   on Noto's server. Add `--offline` to skip that check and keep the old `missing` list.
-- A new Unicode subgroup stops the build until `rules.mjs` gives it a group, so nothing new comes
-  in unreviewed. Newer emoji whose names say a weapon, alcohol or tobacco are left out by
-  themselves. Look at a rebuild in `preview.html` before committing it.
+- A new Unicode subgroup stops the build until `rules.mjs` gives it a group (and a sub-tag, or the
+  group's tag), so nothing new comes in unreviewed. Newer emoji whose names say a weapon, alcohol
+  or tobacco are left out by themselves. Look at a rebuild in `preview.html` before committing it.
+- **Tags** (migration `1795344915_icon_tags.js`: the `icon_tags` collection and `icons.tags`): each
+  group is a top-level tag, and its sub-tags are its Unicode subgroups, one each or a few folded
+  together. A tag's `key` (`animals`, `animals/birds`) is how the tool finds it again: never change
+  a key once the tags are in use, or the tool makes a second tag. Names and order can change. Tag
+  names are unique, not counting upper and lower case, across all tags (the build checks), and
+  `sort` is 100 per group (Animals 100, its sub-tags 101 on, Plants 200...); the teachers' own
+  tags have 0.
 - The tests: `node --test tools/guest-icons/rules.test.mjs` (Node 22, nothing to install). With
   `EMOJI_TEST=<emoji-test.txt>` they also check the manifest is what the rules make of that file.
-- The groups' keys are the Icons page's categories (`icons.category`, migration
-  `1795344915_icon_categories.js`; their names are in `sveltekit/src/lib/icons/categories.ts`).
-  Keep the two in step.
 - The pictures come from `https://fonts.gstatic.com/s/e/notoemoji/latest/<codepoints>/512.png`.
   They are 512 x 512 PNGs.
 - `png/` and `preview.html` are not kept in git (see `.gitignore`). `download` gets the pictures
   again.
-- `import` and `categorize` don't log in, because the `icons` collection lets anyone add and
-  change icons (see `pocketbase/pb_migrations`).
+- `import` and `tag` don't log in, because the `icons` and `icon_tags` collections let anyone add
+  and change them (see `pocketbase/pb_migrations`).
