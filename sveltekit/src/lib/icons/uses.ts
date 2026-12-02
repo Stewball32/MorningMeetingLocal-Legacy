@@ -19,13 +19,11 @@ export interface Use {
 	label: string;
 	/** The pill on each icon's tile (its screen-reader name is "<label>: <icon name>"). */
 	pill: string;
-	/** The list group's title. */
+	/** "For guests": what an icon on for it is (in messages: "no longer offered for guests"). */
 	group: string;
-	/** The list group's description. */
-	description: string;
 	/** Under the switch in the form. */
 	help: string;
-	/** The group's Add button. */
+	/** The empty page's Add button for it. */
 	addLabel: string;
 	/** The records that point at an icon for this use, counted before a delete. */
 	usedBy: {
@@ -52,8 +50,6 @@ export const USES = [
 		label: 'Guests',
 		pill: 'Guest',
 		group: 'For guests',
-		description:
-			'Offered to new guests ("Add New Guest" on the guest screen, which gives the guest a copy of the picture). Guests need a picture.',
 		help: 'Offered to guests when they check in. Needs a picture.',
 		addLabel: 'Add guest icon',
 		usedBy: {
@@ -72,8 +68,6 @@ export const USES = [
 		label: 'Calendar',
 		pill: 'Calendar',
 		group: 'For the calendar',
-		description:
-			'Offered as the picture of a calendar observance (on the Calendar Observances page).',
 		help: 'Offered as the picture of a calendar observance.',
 		addLabel: 'Add calendar icon',
 		usedBy: {
