@@ -822,9 +822,13 @@ test('guest-icons.mjs refuses unknown options and ones that don’t go with the 
 		['import', 'http://127.0.0.1:9', '--bogus'],
 		['import', 'http://127.0.0.1:9', '--all', '--groups', 'food'],
 		['import', 'http://127.0.0.1:9', '--groups', 'nope'],
-		['categorize', 'http://127.0.0.1:9', '--all'],
-		['categorize', 'http://127.0.0.1:9', '--groups', 'food'],
-		['categorize'],
+		['tag', 'http://127.0.0.1:9', '--all'],
+		['tag', 'http://127.0.0.1:9', '--groups', 'food'],
+		['tag', 'http://127.0.0.1:9', '--calendar'],
+		['tag'],
+		['tag', 'http://127.0.0.1:9', 'extra'],
+		// the command before tags; never released
+		['categorize', 'http://127.0.0.1:9'],
 		['list', '--dry-run'],
 		['preview', 'extra'],
 		['nonsense']
@@ -843,4 +847,10 @@ test('guest-icons.mjs list shows every group, for guests or not, and when import
 	assert.match(out, /^flags\s+\d+\s.*\bno\s+only with --groups flags$/m);
 	assert.match(out, /skin-tone forms are left out/);
 	assert.match(out, /Left out \(\d+\), and why:/);
+	assert.match(
+		out,
+		/^ {2}Animals: Mammals 66, Birds 22, Reptiles & frogs 9, Sea animals 18, Bugs 17$/m
+	);
+	assert.match(out, /^ {2}Games & toys: no sub-tags$/m);
+	assert.match(out, /^ {2}Flags: Countries 262, just Flags 8$/m);
 });
