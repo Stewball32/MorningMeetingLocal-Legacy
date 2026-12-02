@@ -207,6 +207,14 @@ systemctl --user start morning-meeting-pocketbase
 - **`not rolling back`:** the new guests were used since (edited, checked in, given answers), and nothing was changed. Then do the same steps without `migrate down`, and restore the backup on the dashboard's Backups page; that loses everything since the backup. Or force it: `env MM_GUESTS_FORCE_DOWN=1 ./pocketbase migrate down 1`. Their later check-ins then stay as one-off visitors.
 - **To convert them again later:** `git checkout pocketbase/pb_migrations/1795344914_guests_to_people.js`, then restart PocketBase.
 
+### Icon categories
+
+The update with `1795344915_icon_categories.js` gives icons a category (Animals, Faces, Things…), for the new Icons page's filter. It only adds an empty field: nothing else changes.
+
+- PocketBase adds it when it restarts. Then fill in the categories of the emoji pictures you already have: `categorize` in step 10.
+- Your own pictures stay "My own". Give one a category with Edit on the Icons page, or several at once with Select, then "Category…".
+- **Going back:** stop PocketBase, `cd pocketbase && ./pocketbase migrate down 1` (answer `y` only if it lists exactly `1795344915_icon_categories.js`), move that file out of `pb_migrations/`, and start PocketBase. The Icons page then works without categories.
+
 ## The fallback
 
 - **The Pi keeps its own copy of the data,** from the day you copied it.

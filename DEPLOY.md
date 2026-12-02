@@ -484,3 +484,45 @@ GK=~/mm-backups/guests; mkdir -p "$GK"
 
 - **The People page's Guests group is longer now.** Switch Active off for guests who won't come back (they leave the guest screen, their history stays), or delete them (that deletes their check-ins and answers too).
 - **`legacy_guest_conversion`** stays in the database, only visible in the admin dashboard. Don't change it: C2 reads it. Once there's no going back, it can be deleted there; `migrate down` then leaves the guests as they are and only marks the migration undone.
+
+## Icon categories and the new Icons page (one migration)
+
+Another later, separate update: **install it after "Earlier visitors become regular guests".** (If it ever ships together with it, the two migrations go up in one `migrate up`: expect two `Applied` lines in step 4, and `migrate down 2` in C2.)
+
+The Icons page is now a grid that handles a few thousand icons: a search, "Used for" (All, Guests, Calendar, Not used), the icons' categories, a sort, and "Select" to change many at once. Flipping a pill never moves anything. Question of the Day's "Choose from Icons" and the calendar's "Show all icons" show the first 48 with a search. One migration:
+
+- `1795344915_icon_categories.js`: icons get `category`, an optional text field (at most 40 characters, with an index). Every icon starts without one ("My own" on the Icons page). Nothing else is read or changed.
+- **The emoji tool fills it** (`tools/guest-icons/README.md`): `import` sets it for the icons it adds, and `categorize` for the emoji pictures added before this update. Pictures the teachers added themselves stay "My own"; the Icons page's Edit, or Select and "Category…", gives them one.
+
+Use the same `REPO`, `PB_URL` and `BRANCH` as at the top, and a backup folder of its own:
+
+```bash
+CK=~/mm-backups/categories; mkdir -p "$CK"
+```
+
+### The update (after school)
+
+1. **A1-A4 still hold** (the user that owns `pb_data`, and any `--dir`/`--migrationsDir`/`--hooksDir` flags: add them to every `./pocketbase` command below). No dry run is needed: the migration only adds an empty field.
+2. **Stop both servers** (B1), and **back up** as for the earlier updates:
+   ```bash
+   cd "$REPO/pocketbase"
+   [ -e "$CK/pb_data-before-categories" ] && mv "$CK" "$CK-$(date +%F-%H%M)" && mkdir -p "$CK"
+   cp -a pb_data "$CK/pb_data-before-categories" && du -sh pb_data "$CK/pb_data-before-categories"   # same size
+   cp -a "$REPO/sveltekit/build" "$REPO/sveltekit/node_modules" "$CK/"
+   git -C "$REPO" rev-parse HEAD > "$CK/commit-before-categories.txt"
+   ```
+3. **Get the new code:** `cd "$REPO" && git fetch origin && git checkout -f -B "$BRANCH" "origin/$BRANCH" && git log --oneline -1`
+4. **Migrate by hand** (as PocketBase's user, with the same flags) **and read the output.** Expect exactly one `Applied` line:
+   ```bash
+   cd "$REPO/pocketbase" && ./pocketbase migrate up 2>&1 | tee "$CK/categories-up.log"
+   [ "$(grep -c 'Applied ' "$CK/categories-up.log")" = 1 ] && grep -q 'Applied 1795344915_icon_categories.js' "$CK/categories-up.log" && echo MIGRATED
+   ```
+   - `Error: Failed to apply migration ...`, with `the icons already have a field named "category"`: someone added one in the dashboard. Nothing was changed; rename or remove that field there, then migrate again.
+5. **Build and start** as B5 and B6, then reload every open Morning Meeting tab.
+6. **Fill the categories** of the emoji pictures already there: `categorize` in `tools/guest-icons/README.md` (dry run first). Then open the Icons page: the categories show above the grid.
+
+### Going back, cheapest first
+
+0. **C0, code only:** the version before ignores `icons.category`, so the old code works on the migrated database: put the old code back (C1 step 4) and start both servers.
+1. **C1, restore the backup** as for the earlier updates (`$CK/pb_data-before-categories`, `$CK/commit-before-categories.txt`); it loses whatever was done since.
+2. **C2, `migrate down 1`**, with both servers stopped: `cd "$REPO/pocketbase" && ./pocketbase migrate down 1`. Answer `y` only if it lists exactly `1795344915_icon_categories.js`. **Good:** `icon categories migration: undoing: …`, then `Reverted 1795344915_icon_categories.js`. The categories are gone (`categorize` fills the emoji's in again after a later `migrate up`). Then put the old code back (C1 step 4) before starting PocketBase: with the new code checked out, PocketBase adds the field again when it starts (to keep the new code without categories, move `pocketbase/pb_migrations/1795344915_icon_categories.js` out of the folder first; the Icons page then shows no categories).
