@@ -43,7 +43,14 @@ export class FocusReturn {
 	/** The element to focus now (null: let zag decide). */
 	target = (): HTMLElement | null => {
 		const opener = this.#opener;
-		if (opener instanceof HTMLElement && opener.isConnected && opener !== document.body)
+		// An opener in a dialog that is closing (e.g. the edit dialog's Delete) is inert there, and
+		// can't take focus: Firefox may still have it in the page.
+		if (
+			opener instanceof HTMLElement &&
+			opener.isConnected &&
+			opener !== document.body &&
+			!opener.closest('[inert]')
+		)
 			return opener;
 		for (const id of this.ids) {
 			const element = document.querySelector<HTMLElement>(this.#targets.row(id));
