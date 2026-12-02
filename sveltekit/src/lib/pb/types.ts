@@ -107,10 +107,35 @@ export interface IconRecord extends RecordModel {
 	for_guests: boolean; // offered to new guests (Add New Guest, on the guest screen)
 	for_calendar: boolean; // offered to calendar observances
 	/**
-	 * Its group of pictures (#lib/icons/categories.ts): the emoji tool's group key, '' for "My
-	 * own". Missing before the icon categories migration (1795344915_icon_categories.js).
+	 * Its tags: IconTag ids, any number ([] for none), each once. Deleting a tag takes it off every
+	 * icon (PocketBase does it, and sends each icon's update live), but a live list can briefly hold
+	 * the id of a tag just deleted: look tags up, never assume they exist. Missing before the icon
+	 * tags migration (1795344915_icon_tags.js).
 	 */
-	category?: string;
+	tags?: string[];
+}
+
+/**
+ * A row of `icon_tags` (migration 1795344915_icon_tags.js): a tag for icons, top-level or a
+ * sub-tag ("Animals", "Birds" under Animals, the class's own "Winter"). Names are unique, not
+ * counting upper and lower case or spaces around them. A save that would make a sub-tag of a
+ * sub-tag is refused with a 400 whose data has the code 'validation_tag_one_level' on `parent`
+ * (pocketbase/pb_hooks/icon_tags.pb.js).
+ */
+export interface IconTag extends RecordModel {
+	name: string; // at most 40 characters; never with spaces around it
+	/**
+	 * The top-level tag this one is under (IconTag.id), '' for a top-level tag. One level only: a
+	 * parent never has a parent of its own. Deleting a tag deletes its sub-tags.
+	 */
+	parent: string;
+	/**
+	 * The emoji tool's id for a tag it made ('animals', 'animals/birds'), which stays when a
+	 * teacher renames the tag; '' for the teachers' own tags. Unique when not empty.
+	 */
+	key: string;
+	/** The tool's order for its tags (a whole number); 0 for the teachers' own, shown after them by name. */
+	sort: number;
 }
 
 export interface GuestDaily extends DailyRecord {
