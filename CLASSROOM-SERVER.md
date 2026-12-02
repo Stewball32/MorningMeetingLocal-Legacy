@@ -173,6 +173,8 @@ systemctl --user restart morning-meeting-pocketbase morning-meeting-web
 
 The update with `1795344914_guests_to_people.js` changes data, so **make the backup first** and wait until it's listed.
 
+**Update after school,** when no guest is checked in today: the restart converts today's check-ins too, and two visitors with one name on one day become one (see below), so during the meeting Welcome could greet one guest fewer.
+
 **What it does** when PocketBase restarts:
 - Every old guest check-in without a People record (an "earlier visitor") becomes a regular guest on the People page, one per name, so you can edit them.
 - Each is made from their latest check-in:
@@ -182,6 +184,9 @@ The update with `1795344914_guests_to_people.js` changes data, so **make the bac
   - a copy of the latest icon's picture.
 - A name a regular guest already has joins that guest instead.
 - Two check-ins of one person on one day become one, and the answers move to it.
+  - **Two visitors with the same name on one day** (like two Moms) count as one person too, so they become one check-in. If both answered a question, the first one's answer stays.
+  - The line of that person says `check-ins with different icons on … were made one` when their icons differed.
+- Two long names that only differ after 60 letters stay two people, with the same name cut to 60 letters. Their lines say so; rename one on the People page.
 - DEPLOY.md, "Earlier visitors become regular guests", has the details.
 
 **What it did:** `journalctl --user -u morning-meeting-pocketbase | grep 'guests to people'` shows a summary, then one line per person.

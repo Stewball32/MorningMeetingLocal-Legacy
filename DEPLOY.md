@@ -393,17 +393,18 @@ Another later, separate update: **install it after the Question of the Day.** (I
 Before the guest screen's Add New Guest made People records, a guest was only a check-in: a name, an icon and He or She. Those older check-ins ("earlier visitors") show on the guest screen, but not on the People page, so they can't be edited. This update makes every one of them a **regular guest on the People page**, as if Add New Guest had added them. It changes the database with one migration, and no app code:
 
 - `1795344914_guests_to_people.js`:
-  - **One regular guest per name.** Names are compared the way the guest screen compared them: upper and lower case and extra spaces don't count, so "Mom", "mom" and " MOM " are one person. Accents do count ("José" and "Jose" are two). Names that only differ in the title's dot ("Mr Lopez", "Mr. Lopez") are one person too.
+  - **One regular guest per name.** Names are compared the way the guest screen compared them: upper and lower case and extra spaces don't count, so "Mom", "mom" and " MOM " are one person. Accents do count ("José" and "Jose" are two). Names that only differ in the title's dot ("Mr Lopez", "Mr. Lopez") are one person too. Names are compared in full: two long names that only differ after 60 letters are two people (with the same name once cut, see below).
   - **Made from their most recent check-in:**
-    - **the name.** A Mr., Mrs., Ms., Miss or Dr. at the start becomes the title, written as Add New Guest writes it ("mrs smith" becomes Mrs. smith). A name longer than Add New Guest's 60 letters is cut to 60.
+    - **the name.** A Mr., Mrs., Ms., Miss or Dr. at the start becomes the title, written as Add New Guest writes it ("mrs smith" becomes Mrs. smith). A name longer than Add New Guest's 60 letters is cut to 60; when two guests end up with the same name that way, their lines say so.
     - **Teacher**, with Guest and Active on;
     - **the most recent He or She** (from an older check-in if the newest has none);
-    - **a copy of the icon's picture**, their own file, as Add New Guest copies it. If that icon was deleted or has no picture, the icon of the check-in before is used, and so on. Without any, no picture.
-  - **A name a regular guest already has** (with the title, e.g. "Grandma Rose"): nobody new is added, and the check-ins go to that guest. A name a student or teacher has still makes a guest, as Add New Guest allows.
-  - **Two check-ins of one person on one day** (possible for visitors, not for regular guests): the earliest stays, and the others are deleted. Their Feelings and Question of the Day answers move to the one that stays, unless it has its own answer to that question; then its own stays.
+    - **a copy of the icon's picture**, their own file, as Add New Guest copies it. If that icon was deleted, has no picture, or its picture file is missing or can't be copied, the icon of the check-in before is used, and so on. Without any, no picture.
+  - **A name a regular guest already has** (with the title, e.g. "Grandma Rose"; "Mr. Lopez" matches a guest saved as "Mr Lopez" too): nobody new is added, and the check-ins go to that guest. A name a student or teacher has still makes a guest, as Add New Guest allows.
+  - **Two check-ins of one person on one day** (possible for visitors, not for regular guests): the earliest stays, and the others are deleted. Their Feelings and Question of the Day answers move to the one that stays, unless it already has an answer to that question; then that one stays. An empty answer of the one that stays (every pick taken off) makes way for a real one.
+    - **Two visitors with the same name on one day** (two Moms) are one person by this rule, so they become one check-in too. The person's line says `check-ins with different icons on … were made one` when their icons differed. This includes **today's check-ins**, so update after school: during the meeting, Welcome would greet one guest fewer.
   - **Each check-in keeps the name, icon and He or She it was saved with.** The slides show the person's name and picture, as for any regular guest.
   - Check-ins with no name are left as they are.
-  - A new collection, `legacy_guest_conversion`, only visible in the admin dashboard, records exactly what was changed, so `migrate down` can undo it.
+  - A new collection, `legacy_guest_conversion`, only visible in the admin dashboard, records exactly what was changed, so `migrate down` can undo it. It is only made when there is something to change.
 
 Use the same `REPO`, `PB_URL` and `BRANCH` as at the top, and a backup folder of its own:
 
@@ -416,11 +417,12 @@ GK=~/mm-backups/guests; mkdir -p "$GK"
 1. **A1-A4 still hold:** the Node version, how the servers run (the user that owns `pb_data`, and any `--dir`/`--migrationsDir`/`--hooksDir` flags: add them to every `./pocketbase` command below), the frontend address in `.env`, and the branch.
 2. **Dry run** on a copy, exactly as in A5 (worth it: this update moves data). Expect one `Applied 1795344914_guests_to_people.js` line and these, each starting with `guests to people migration:`:
    - `N earlier visitors (M check-ins) became regular guests: X added to the People page, Y linked to a regular guest already there`;
-   - `… check-ins linked; … same-day check-ins merged into the one kept (… answers moved, … answers dropped …)`;
+   - `… check-ins linked; … same-day check-ins merged into the one kept (… answers moved, … answers dropped: the kept check-in already had one)`;
    - `pictures: … copied, … without (no icon with a picture), … not copied (see their lines)`;
    - `names: … titles moved to the title, … cut to 60 letters, … names written two ways made one person`;
-   - **one line per person:** `added "Mrs. smith" (from "mrs smith"; 3 check-ins, the last on 2026-05-14; title Mrs. split off; she; picture copied from the icon "Owl")`, or `linked "grandma rose" to the regular guest Grandma Rose (…)`. Read them: a name you'd rather write differently, or a note like `a student on the People page is also called Bluey`, can be fixed on /people after the update.
-   - Worth noting, but they stop nothing: `no picture: the icon's picture file is missing` (that person gets no picture: give them one on /people), and `warning: … check-ins point at a person who is gone` (left as they are).
+   - maybe `… days with same-name check-ins that had different icons, made one (maybe two people with one name, like two Moms)`: look for `different icons` in the lines;
+   - **one line per person:** `added "Mrs. smith" (from "mrs smith"; 3 check-ins, the last on 2026-05-14; title Mrs. split off; she; picture copied from the icon "Owl")`, or `linked "grandma rose" to the regular guest Grandma Rose (…)`. Read them: a name you'd rather write differently, or a note like `a student on the People page is also called Bluey` or `1 other added guest has this name too, once cut to 60 letters`, can be fixed on /people after the update.
+   - Worth noting, but they stop nothing: `no picture: the icon "Sun": its picture file is missing` (that person gets no picture: give them one on /people), `picture copied from the icon "Fox" (not from the icon "Sun": …)` (an older icon's picture), and `warning: … check-ins point at a person who is gone` (left as they are).
    - `no earlier visitors: nothing to change`: there are none (the dry run copy may be from after the update).
 
 ### The update (after school)
@@ -447,7 +449,7 @@ GK=~/mm-backups/guests; mkdir -p "$GK"
    grep 'guests to people migration:' "$GK/guests-up.log"
    ```
    - **Good:** `MIGRATED`, and the `guests to people migration:` lines (the same as the dry run's, if nothing was checked in since).
-   - `Error: Failed to apply migration ...`: nothing was changed, not even a picture. Go to C1.
+   - `Error: Failed to apply migration ...`: nothing was changed, not even a picture (the copies are taken back, also when another migration of the same update failed). Go to C1.
 5. **Build the frontend:** `cd "$REPO/sveltekit" && npm ci && npm run build` (as B5).
 6. **Start PocketBase and the Node server** exactly as before (B6). PocketBase must print `Server started at ...` and no `Error:` line.
 7. **Check:**
@@ -475,10 +477,10 @@ GK=~/mm-backups/guests; mkdir -p "$GK"
    cd "$REPO/pocketbase" && ./pocketbase migrate down 1
    ```
    - Answer `y` only if it lists exactly `1795344914_guests_to_people.js`.
-   - **Good:** `Reverted 1795344914_guests_to_people.js`, after a `guests to people migration: undoing: …` line. The check-ins are earlier visitors again, exactly as before: the deleted same-day check-ins and their answers are back, and the people it added are deleted with their pictures. Then put the old code back (C1 step 4: without it, PocketBase converts them again when it starts), and start both servers.
+   - **Good:** `Reverted 1795344914_guests_to_people.js`, after a `guests to people migration: undoing: …` line. The check-ins are earlier visitors again, exactly as before: the deleted same-day check-ins and their answers are back, and the people it added are deleted with their pictures. Then put the old code back (C1 step 4: without it, PocketBase converts them again when it starts), and start both servers. (`nothing to undo: there is no legacy_guest_conversion` instead of `undoing`: it had found no earlier visitors, or that record was deleted, see "Afterwards".)
    - **A line containing `not rolling back: the guests it made were used since`**, e.g. `1 added guest was edited` or `1 added guest was checked in again`: nothing was changed. Someone edited one of the new guests (name, title, picture, birthday, video), checked one in, gave one answers or attendance, or deleted one. Use C1. To roll back anyway: `sudo -u <user> env MM_GUESTS_FORCE_DOWN=1 ./pocketbase migrate down 1`. Their later check-ins then stay as one-off visitors, with the person's name; whatever else was done with those people (a new name, a birthday) is lost.
 
 ### Afterwards
 
 - **The People page's Guests group is longer now.** Switch Active off for guests who won't come back (they leave the guest screen, their history stays), or delete them (that deletes their check-ins and answers too).
-- **`legacy_guest_conversion`** stays in the database, only visible in the admin dashboard. Don't change it: C2 reads it. Once there's no going back, it can be deleted there; `migrate down` then refuses, and with `MM_GUESTS_FORCE_DOWN=1` it leaves the guests as they are.
+- **`legacy_guest_conversion`** stays in the database, only visible in the admin dashboard. Don't change it: C2 reads it. Once there's no going back, it can be deleted there; `migrate down` then leaves the guests as they are and only marks the migration undone.
