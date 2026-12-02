@@ -207,13 +207,13 @@ systemctl --user start morning-meeting-pocketbase
 - **`not rolling back`:** the new guests were used since (edited, checked in, given answers), and nothing was changed. Then do the same steps without `migrate down`, and restore the backup on the dashboard's Backups page; that loses everything since the backup. Or force it: `env MM_GUESTS_FORCE_DOWN=1 ./pocketbase migrate down 1`. Their later check-ins then stay as one-off visitors.
 - **To convert them again later:** `git checkout pocketbase/pb_migrations/1795344914_guests_to_people.js`, then restart PocketBase.
 
-### Icon categories
+### Icon tags
 
-The update with `1795344915_icon_categories.js` gives icons a category (Animals, Faces, Things…), for the new Icons page's filter. It only adds an empty field: nothing else changes.
+The update with `1795344915_icon_tags.js` lets icons have tags (Animals, Animals › Birds, Faces, your own Winter…), for the new Icons page's filters. It only adds an empty `icon_tags` collection and an empty `tags` field on icons: nothing else changes.
 
-- PocketBase adds it when it restarts. Then fill in the categories of the emoji pictures you already have: `categorize` in step 10.
-- Your own pictures stay "My own". Give one a category with Edit on the Icons page, or several at once with Select, then "Category…".
-- **Going back:** stop PocketBase, `cd pocketbase && ./pocketbase migrate down 1` (answer `y` only if it lists exactly `1795344915_icon_categories.js`), move that file out of `pb_migrations/`, and start PocketBase. The Icons page then works without categories.
+- PocketBase adds them when it restarts. Then tag the emoji pictures you already have: `tag` in step 10.
+- Your own pictures start without tags. Give one some with Edit on the Icons page ("Add tag" finds one or makes a new one), or several at once with Select, then "Add tag…". "Manage tags" adds tags and sub-tags (Snow days under Winter), renames and deletes them.
+- **Going back:** stop PocketBase, `cd pocketbase && ./pocketbase migrate down 1` (answer `y` only if it lists exactly `1795344915_icon_tags.js`), move that file out of `pb_migrations/`, and start PocketBase. The Icons page then works without tags. Every tag is gone, your own too: copy `pb_data` first if you might want them back.
 
 ## The fallback
 
