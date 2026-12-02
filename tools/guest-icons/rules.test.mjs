@@ -514,7 +514,16 @@ test('each emoji gets one tag, the most specific: its sub-tag, else its group’
 					line('astonished face'),
 					line('face screaming in fear'),
 					line('yawning face')
-				]
+				],
+				'person-role': [
+					line('teacher'),
+					line('pregnant woman'),
+					line('woman feeding baby'),
+					line('man in tuxedo'),
+					line('woman with headscarf'),
+					line('princess')
+				],
+				'person-symbol': [line('people hugging'), line('footprints')]
 			})
 		)
 	);
@@ -538,6 +547,16 @@ test('each emoji gets one tag, the most specific: its sub-tag, else its group’
 	assert.equal(tagOf('Astonished Face'), 'smileys/surprised'); // MOVES
 	assert.equal(tagOf('Face Screaming In Fear'), 'smileys/surprised'); // MOVES
 	assert.equal(tagOf('Yawning Face'), 'smileys/unwell'); // MOVES: Sleepy & sick
+	// Unicode's person-role: the jobs stay; a new baby, a wedding, head coverings, royalty go
+	assert.equal(tagOf('Teacher'), 'people/roles');
+	assert.equal(tagOf('Pregnant Woman'), 'people/families'); // MOVES
+	assert.equal(tagOf('Woman Feeding Baby'), 'people/families'); // MOVES
+	assert.equal(tagOf('Man In Tuxedo'), 'people/families'); // MOVES
+	assert.equal(tagOf('Woman With Headscarf'), 'people/person'); // MOVES: Kids & grown-ups
+	assert.equal(tagOf('Princess'), 'people/fantasy'); // MOVES: Fairy tales & heroes
+	// Unicode's person-symbol is folded into Families, but the footprints are the body's
+	assert.equal(tagOf('People Hugging'), 'people/families');
+	assert.equal(tagOf('Footprints'), 'people/body'); // MOVES
 	// the group is the tag's own top-level tag
 	for (const entry of [...result.wanted, ...result.excluded])
 		assert.equal(entry.tag.split('/')[0], entry.group, entry.name);
@@ -682,6 +701,28 @@ test('manifest: every icon has its tag from the table, the most specific one', (
 	);
 	assert.equal(tagsOf(['Yawning Face'])[0], 'smileys/unwell');
 	assert.equal(tagsOf(['Crying Face'])[0], 'smileys/sad');
+	// Jobs & roles has only jobs: a new baby or a wedding is under Families, head coverings under
+	// Kids & grown-ups, royalty under Fairy tales & heroes, and the footprints under Body
+	const roles = manifest.icons.filter((icon) => icon.tag === 'people/roles').map((i) => i.name);
+	for (const name of roles)
+		assert.ok(
+			!/pregnant|feeding|breast|veil|tuxedo|turban|skullcap|headscarf|crown|prince/i.test(name),
+			name
+		);
+	assert.ok(roles.includes('Firefighter') && roles.includes('Woman Teacher'));
+	const families = ['Pregnant Person', 'Breast-feeding', 'Person Feeding Baby', 'Woman With Veil'];
+	assert.deepEqual(tagsOf(families), Array(4).fill('people/families'));
+	assert.deepEqual(tagsOf(['Person In Tuxedo', 'Man In Tuxedo']), Array(2).fill('people/families'));
+	assert.deepEqual(
+		tagsOf(['Person Wearing Turban', 'Person With Skullcap', 'Woman With Headscarf']),
+		Array(3).fill('people/person')
+	);
+	assert.deepEqual(
+		tagsOf(['Person With Crown', 'Prince', 'Princess']),
+		Array(3).fill('people/fantasy')
+	);
+	assert.deepEqual(tagsOf(['Footprints', 'Fingerprint']), Array(2).fill('people/body'));
+	assert.deepEqual(tagsOf(['Busts In Silhouette', 'Family']), Array(2).fill('people/families'));
 });
 
 test('manifest: no skin tones, no hair variants, unique names', () => {

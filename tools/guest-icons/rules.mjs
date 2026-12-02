@@ -214,10 +214,12 @@ export const GROUPS = [
 			['body', 'Body', ['body-parts']],
 			['person', 'Kids & grown-ups', ['person']],
 			['gestures', 'Gestures', ['person-gesture']],
+			// the jobs; MOVES takes the rest of person-role (pregnant, veil, turban, prince...) out
 			['roles', 'Jobs & roles', ['person-role']],
 			['fantasy', 'Fairy tales & heroes', ['person-fantasy']],
 			['activities', 'Activities', ['person-activity', 'person-resting']],
 			['sports', 'Playing sports', ['person-sport']],
+			// person-symbol: the silhouettes and hugging people (the footprints go to Body: MOVES)
 			['families', 'Families', ['family', 'person-symbol']]
 		]
 	},
@@ -366,7 +368,35 @@ export const MOVES = {
 	'flushed face': 'smileys/surprised',
 	'distorted face': 'smileys/surprised',
 	'face screaming in fear': 'smileys/surprised',
-	'yawning face': 'smileys/unwell'
+	'yawning face': 'smileys/unwell',
+	// Unicode: person-role ("Jobs & roles"), which isn't only jobs. A new baby or a wedding in the
+	// family: Families.
+	'pregnant woman': 'people/families',
+	'pregnant man': 'people/families',
+	'pregnant person': 'people/families',
+	'breast-feeding': 'people/families',
+	'woman feeding baby': 'people/families',
+	'man feeding baby': 'people/families',
+	'person feeding baby': 'people/families',
+	'person with veil': 'people/families',
+	'man with veil': 'people/families',
+	'woman with veil': 'people/families',
+	'person in tuxedo': 'people/families',
+	'man in tuxedo': 'people/families',
+	'woman in tuxedo': 'people/families',
+	// classmates and their families: Kids & grown-ups
+	'person wearing turban': 'people/person',
+	'man wearing turban': 'people/person',
+	'woman wearing turban': 'people/person',
+	'person with skullcap': 'people/person',
+	'woman with headscarf': 'people/person',
+	// a fairy tale's
+	'person with crown': 'people/fantasy',
+	prince: 'people/fantasy',
+	princess: 'people/fantasy',
+	// Unicode: person-symbol (folded into Families)
+	footprints: 'people/body',
+	fingerprint: 'people/body'
 };
 
 const ALCOHOL_REASON = 'alcohol';
