@@ -1,14 +1,16 @@
 <!--
 	@component
-	The Add / Edit icon form (inside IconFormDialog): the name (each icon has its own), its category
-	(where PocketBase has them), a switch per use, and the picture with previews of how the slides
-	show it (a new icon needs one). Editing, it also says what uses the icon and offers Delete.
+	The Add / Edit icon form (inside IconFormDialog): the name (each icon has its own), its tags
+	(where PocketBase has them: chips with a ×, and "Add tag", which can make a new one), a switch
+	per use, and the picture with previews of how the slides show it (a new icon needs one).
+	Editing, it also says what uses the icon and offers Delete.
 	Works like the People form: it edits its own copy, sends only what changed (nothing at all when
 	nothing did), can't be saved twice, and asks before Escape throws changes away.
 -->
 <script lang="ts">
 	import { Dialog } from '@skeletonlabs/skeleton-svelte';
 	import Trash from '@lucide/svelte/icons/trash-2';
+	import X from '@lucide/svelte/icons/x';
 	import { onMount, tick, untrack } from 'svelte';
 	import { describeError } from '#lib/editor/errors.ts';
 	import { changedFields, hasErrors, type SaveOutcome } from '#lib/editor/form.ts';
@@ -17,8 +19,7 @@
 	import PicturePicker from '#lib/editor/PicturePicker.svelte';
 	import { countIconUses, createIcon, iconPictureUrl, updateIcon } from '#lib/pb/icons.ts';
 	import type { FileChange } from '#lib/pb/requests.ts';
-	import type { IconRecord } from '#lib/pb/types.ts';
-	import { CATEGORIES, categoryLabel, isKnownCategory } from './categories.ts';
+	import type { IconRecord, IconTag } from '#lib/pb/types.ts';
 	import {
 		emptyForm,
 		FORM_FIELD_OF,
@@ -30,6 +31,7 @@
 		PICTURE_RULES,
 		picturePolicy,
 		sameForm,
+		tagChanges,
 		takenMessage,
 		validateForm,
 		type FormErrors,
@@ -38,6 +40,8 @@
 	} from './form.ts';
 	import IconPreview from './IconPreview.svelte';
 	import { ICON_ERRORS, joinWords, usageParts } from './icons.ts';
+	import TagPicker from './TagPicker.svelte';
+	import { indexTags, tagLabel } from './tags.ts';
 	import { USES, type UseCounts } from './uses.ts';
 
 	interface Props {
@@ -49,8 +53,12 @@
 		preset?: Partial<IconFormValues>;
 		/** Opened because Guests was turned on for an icon without a picture: say it needs one. */
 		pictureNeeded?: boolean;
-		/** Whether PocketBase has icon categories (migration 11): without, there is no Category. */
-		categories?: boolean;
+		/** Whether PocketBase has icon tags (migration 11): without, there are no Tags. */
+		tagsOn?: boolean;
+		/** Every tag (the page's live list). */
+		tags?: readonly IconTag[];
+		/** Makes a tag from "Add tag" (and puts it in the page's list). */
+		onCreateTag?: (name: string, parent: string) => Promise<IconTag>;
 		onSaved: (icon: IconRecord, outcome: SaveOutcome) => void;
 		onCancel: () => void;
 		/** Editing: "Delete…" (the page asks first, in its delete dialog). */
@@ -62,7 +70,9 @@
 		icons,
 		preset = {},
 		pictureNeeded = false,
-		categories = false,
+		tagsOn = false,
+		tags = [],
+		onCreateTag,
 		onSaved,
 		onCancel,
 		onDelete
@@ -95,14 +105,37 @@
 		clearError('name');
 	}
 
-	// --- Category ----------------------------------------------------------------------------
+	// --- Tags --------------------------------------------------------------------------------
 
-	/** The table's categories, and the icon's own if the table doesn't know it (kept as it is). */
-	const categoryOptions = untrack(() =>
-		isKnownCategory(initial.category)
-			? CATEGORIES
-			: [...CATEGORIES, { key: initial.category, label: categoryLabel(initial.category) }]
+	const tagIndex = $derived(indexTags(tags));
+	/**
+	 * The chosen tags that exist (one deleted in another window meanwhile is no longer shown; it is
+	 * already off the icon).
+	 */
+	const chosenTags = $derived(
+		values.tags.flatMap((tagId) => {
+			const tag = tagIndex.byId.get(tagId);
+			return tag ? [tag] : [];
+		})
 	);
+	let picker: ReturnType<typeof TagPicker> | undefined = $state();
+
+	function addTag(tag: IconTag) {
+		if (!values.tags.includes(tag.id)) values.tags = [...values.tags, tag.id];
+		clearError('tags');
+	}
+
+	/** Takes a tag off; focus goes to the next tag's ×, or the previous one's, or "Add tag". */
+	async function removeTag(tagId: string) {
+		const at = chosenTags.findIndex((tag) => tag.id === tagId);
+		values.tags = values.tags.filter((each) => each !== tagId);
+		clearError('tags');
+		await tick();
+		const buttons = document.querySelectorAll<HTMLElement>('[data-icon-form] [data-tag-remove]');
+		const next = buttons[Math.min(at, buttons.length - 1)];
+		if (next) next.focus();
+		else document.querySelector<HTMLElement>('[data-icon-form] [data-tag-search]')?.focus();
+	}
 
 	// --- What uses it ------------------------------------------------------------------------
 
@@ -167,9 +200,19 @@
 			return;
 		}
 
-		const fields = fieldsFromForm(values, categories);
+		// A tag added here and deleted in another window meanwhile is left out (it no longer exists)
+		const tagIds = values.tags.filter(
+			(tagId) => tagIndex.byId.has(tagId) || initial.tags.includes(tagId)
+		);
+		const fields = fieldsFromForm({ ...values, tags: tagIds }, tagsOn);
 		const image = picture;
-		const changes = original ? changedFields(fieldsFromForm(initial, categories), fields) : fields;
+		// An edit sends the tags added and taken off, leaving alone any another window gave it.
+		const changes = original
+			? {
+					...changedFields(fieldsFromForm(initial, false), fieldsFromForm(values, false)),
+					...(tagsOn ? tagChanges(initial.tags, tagIds) : {})
+				}
+			: fields;
 		// Once saved, the form stays locked while the dialog closes: a second Enter in that moment
 		// must not save (or add the icon) again.
 		saving = true;
@@ -208,6 +251,8 @@
 	/** For Escape: the dialog stays open while saving, and asks before changes are thrown away. */
 	export function canClose(): boolean {
 		if (saving) return false;
+		// Escape closes the tag list (or the new tag's questions) first
+		if (picker?.dismiss()) return false;
 		if (picture === undefined && !preparingPicture && sameForm(values, opened)) return true;
 		return confirm('Discard your changes?');
 	}
@@ -292,32 +337,50 @@
 					{@render fieldError('name')}
 				</div>
 
-				{#if categories}
-					<div class="space-y-1">
-						<label class="label" for={id('category')}>
-							<span class="label-text">Category</span>
-							<select
-								id={id('category')}
-								class="select px-3 py-2 text-base"
-								value={values.category}
-								onchange={(event) => {
-									values.category = event.currentTarget.value;
-									clearError('category');
-								}}
-								aria-invalid={!!errors.category}
-								aria-describedby="{id('category-hint')}{errors.category
-									? ` ${id('category-error')}`
-									: ''}"
-							>
-								{#each categoryOptions as category (category.key)}
-									<option value={category.key}>{category.label}</option>
+				{#if tagsOn}
+					<div class="space-y-1.5" role="group" aria-labelledby={id('tags-label')} data-icon-tags>
+						<span id={id('tags-label')} class="label-text block">Tags</span>
+						{#if chosenTags.length > 0}
+							<ul class="flex flex-wrap gap-1.5" aria-label="Its tags" data-icon-tag-chips>
+								{#each chosenTags as tag (tag.id)}
+									{@const text = tagLabel(tagIndex, tag.id)}
+									<li
+										class="preset-tonal-primary flex max-w-full items-center gap-1 rounded-full py-0.5 pr-1 pl-3 text-sm"
+										data-tag-chip={tag.id}
+									>
+										<span class="truncate">{text}</span>
+										<button
+											type="button"
+											class="hover:preset-filled-primary-500 focus-visible:outline-primary-500 flex size-6 shrink-0 items-center justify-center rounded-full focus-visible:outline-2"
+											aria-label="Remove the tag {text}"
+											disabled={saving}
+											onclick={() => removeTag(tag.id)}
+											data-tag-remove
+										>
+											<X class="size-3.5" aria-hidden="true" />
+										</button>
+									</li>
 								{/each}
-							</select>
-						</label>
-						<p id={id('category-hint')} class="text-sm opacity-80">
-							Where the Icons page lists it. “My own” is for pictures you add yourself.
+							</ul>
+						{:else}
+							<p class="text-sm opacity-80" data-no-tags>No tags yet.</p>
+						{/if}
+						<TagPicker
+							bind:this={picker}
+							{tags}
+							exclude={values.tags}
+							onPick={addTag}
+							onCreate={onCreateTag}
+							label="Add tag"
+							placeholder="Add tag: type to find one, or a new name"
+							disabled={saving}
+							describedBy={id('tags-hint')}
+						/>
+						<p id={id('tags-hint')} class="text-sm opacity-80">
+							Tags group icons on the Icons page: Animals, Birds (under Animals), or your own, like
+							Winter. An icon can have several.
 						</p>
-						{@render fieldError('category')}
+						{@render fieldError('tags')}
 					</div>
 				{/if}
 

@@ -1,7 +1,7 @@
 <script lang="ts">
 	import EditorDialog from '#lib/editor/EditorDialog.svelte';
 	import type { SaveOutcome } from '#lib/editor/form.ts';
-	import type { IconRecord } from '#lib/pb/types.ts';
+	import type { IconRecord, IconTag } from '#lib/pb/types.ts';
 	import type { IconFormValues } from './form.ts';
 	import IconForm from './IconForm.svelte';
 
@@ -16,8 +16,12 @@
 		preset?: Partial<IconFormValues>;
 		/** Opened because Guests was turned on for an icon without a picture. */
 		pictureNeeded?: boolean;
-		/** Whether PocketBase has icon categories (migration 11). */
-		categories?: boolean;
+		/** Whether PocketBase has icon tags (migration 11). */
+		tagsOn?: boolean;
+		/** Every tag (the page's live list). */
+		tags?: readonly IconTag[];
+		/** Makes a tag from the form's "Add tag" (and puts it in the page's list). */
+		onCreateTag?: (name: string, parent: string) => Promise<IconTag>;
 		onSaved: (icon: IconRecord, outcome: SaveOutcome) => void;
 		onClose: () => void;
 		/** Editing: the form's Delete button. */
@@ -32,7 +36,9 @@
 		icons,
 		preset = {},
 		pictureNeeded = false,
-		categories = false,
+		tagsOn = false,
+		tags = [],
+		onCreateTag,
 		onSaved,
 		onClose,
 		onDelete,
@@ -63,7 +69,9 @@
 		{icons}
 		{preset}
 		{pictureNeeded}
-		{categories}
+		{tagsOn}
+		{tags}
+		{onCreateTag}
 		{onSaved}
 		onCancel={onClose}
 		{onDelete}

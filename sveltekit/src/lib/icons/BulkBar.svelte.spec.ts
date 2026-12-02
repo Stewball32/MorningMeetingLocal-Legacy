@@ -1,5 +1,5 @@
 // The Icons page's bar for the selected icons (jsdom): the count, Select all shown and Clear, an
-// on and an off button per use, Category… (only with icon categories), Delete…, the progress of a
+// on and an off button per use, Add tag… and Remove tag… (only with icon tags), Delete…, the progress of a
 // change (nothing else can start meanwhile), what it did, what failed, and Done.
 import { fireEvent, render } from '@testing-library/svelte';
 import { describe, expect, it, vi } from 'vitest';
@@ -11,7 +11,7 @@ function setup(props: Record<string, unknown> = {}) {
 		onSelectAll: vi.fn(),
 		onClear: vi.fn(),
 		onSwitch: vi.fn(),
-		onCategory: vi.fn(),
+		onTag: vi.fn(),
 		onDelete: vi.fn(),
 		onDismissFailures: vi.fn(),
 		onDone: vi.fn()
@@ -36,8 +36,8 @@ describe('BulkBar', () => {
 		expect(q('section')?.getAttribute('aria-label')).toBe('Selected icons');
 	});
 
-	it('has an on and an off button per use, then Category… and Delete…', async () => {
-		const { view, button, onSwitch, onCategory, onDelete } = setup({ categories: true });
+	it('has an on and an off button per use, then Add tag…, Remove tag… and Delete…', async () => {
+		const { view, button, onSwitch, onTag, onDelete } = setup({ tagsOn: true });
 		const actions = [
 			...view.container.querySelectorAll<HTMLButtonElement>('[role="group"] button')
 		].map((each) => each.textContent?.trim());
@@ -46,24 +46,27 @@ describe('BulkBar', () => {
 			'Guests off',
 			'Calendar on',
 			'Calendar off',
-			'Category…',
+			'Add tag…',
+			'Remove tag…',
 			'Delete…'
 		]);
 		await fireEvent.click(button('Guests on')!);
 		await fireEvent.click(button('Calendar off')!);
-		await fireEvent.click(button('Category…')!);
+		await fireEvent.click(button('Add tag…')!);
+		await fireEvent.click(button('Remove tag…')!);
 		await fireEvent.click(button('Delete…')!);
 		expect(onSwitch.mock.calls).toEqual([
 			['for_guests', true],
 			['for_calendar', false]
 		]);
-		expect(onCategory).toHaveBeenCalledTimes(1);
+		expect(onTag.mock.calls).toEqual([['add'], ['remove']]);
 		expect(onDelete).toHaveBeenCalledTimes(1);
 	});
 
-	it('has no Category… without icon categories', () => {
-		const { button } = setup({ categories: false });
-		expect(button('Category…')).toBeUndefined();
+	it('has no Add tag… or Remove tag… without icon tags', () => {
+		const { button } = setup({ tagsOn: false });
+		expect(button('Add tag…')).toBeUndefined();
+		expect(button('Remove tag…')).toBeUndefined();
 	});
 
 	it('selects all shown, clears, and is done', async () => {
@@ -85,9 +88,9 @@ describe('BulkBar', () => {
 	});
 
 	it('shows the progress, and starts nothing else meanwhile (Done still works)', () => {
-		const { q, button } = setup({ progress: 'Guests on: 12 of 48…', categories: true });
+		const { q, button } = setup({ progress: 'Guests on: 12 of 48…', tagsOn: true });
 		expect(q('[data-bulk-progress]')?.textContent).toBe('Guests on: 12 of 48…');
-		for (const text of ['Guests on', 'Guests off', 'Category…', 'Delete…', 'Clear'])
+		for (const text of ['Guests on', 'Guests off', 'Add tag…', 'Remove tag…', 'Delete…', 'Clear'])
 			expect(button(text)?.disabled, text).toBe(true);
 		expect(button('Done')?.disabled).toBe(false);
 		expect(q('[data-bulk-status]')?.getAttribute('aria-live')).toBe('polite');

@@ -22,6 +22,7 @@
 		makeView,
 		NO_FILTER,
 		placeFirst,
+		subRowFor,
 		syncView,
 		viewTiles,
 		type IconFilter,
@@ -29,21 +30,21 @@
 	} from '#lib/icons/browse.ts';
 	import {
 		BULK_CONCURRENCY,
-		categoryResultText,
 		iconCount,
-		planCategory,
 		planSwitch,
+		planTag,
 		progressText,
 		runLimited,
 		switchActionLabel,
-		switchResultText
+		switchResultText,
+		tagActionLabel,
+		tagResultText
 	} from '#lib/icons/bulk.ts';
 	import BulkBar, { type Failure } from '#lib/icons/BulkBar.svelte';
-	import BulkCategoryForm from '#lib/icons/BulkCategoryForm.svelte';
 	import BulkDeleteConfirm, { type DeleteOutcome } from '#lib/icons/BulkDeleteConfirm.svelte';
-	import { categoryLabel, categoryOf, hasCategories } from '#lib/icons/categories.ts';
+	import BulkTagForm from '#lib/icons/BulkTagForm.svelte';
 	import DeleteIconDialog from '#lib/icons/DeleteIconDialog.svelte';
-	import type { IconFields, IconFormValues } from '#lib/icons/form.ts';
+	import type { IconChanges, IconFormValues } from '#lib/icons/form.ts';
 	import IconFormDialog from '#lib/icons/IconFormDialog.svelte';
 	import {
 		ICON_ERRORS,
@@ -54,9 +55,27 @@
 	} from '#lib/icons/icons.ts';
 	import IconTile from '#lib/icons/IconTile.svelte';
 	import IconToolbar from '#lib/icons/IconToolbar.svelte';
+	import ManageTagsDialog from '#lib/icons/ManageTagsDialog.svelte';
+	import {
+		hasTag,
+		hasTags,
+		indexTags,
+		NO_TAGS,
+		tagLabel,
+		tagsOf,
+		withoutTag,
+		withTag
+	} from '#lib/icons/tags.ts';
 	import { allOff, USES, type UseCounts, type UseField } from '#lib/icons/uses.ts';
+	import {
+		createIconTag,
+		deleteIconTag,
+		ICON_TAGS,
+		listIconTags,
+		renameIconTag
+	} from '#lib/pb/icon-tags.ts';
 	import { ICONS, listIcons, updateIcon } from '#lib/pb/icons.ts';
-	import type { IconRecord } from '#lib/pb/types.ts';
+	import type { IconRecord, IconTag } from '#lib/pb/types.ts';
 
 	/** Tiles shown at first, and added each time the end of the grid comes near. */
 	const PAGE = 120;
@@ -70,19 +89,37 @@
 		// The first view once the icons are in; then new icons that match join it (at the end).
 		// With no icons left (all deleted elsewhere), a fresh, empty view: "No icons yet".
 		onChange: (items) => {
-			view = view && items.length > 0 ? syncView(view, items) : makeView(items, applied(filter));
+			view =
+				view && items.length > 0
+					? syncView(view, items, tagIndex)
+					: makeView(items, applied(filter), tagIndex);
+			// The tags once the icons show that PocketBase has them (migration 11): never before.
+			if (!tagsStarted && hasTags(items)) {
+				tagsStarted = true;
+				tagList.start();
+			}
 		}
 	});
+	/** Every icon tag, followed live (only where PocketBase has them). */
+	const tagList = new LiveList<IconTag>({
+		collection: ICON_TAGS,
+		load: listIconTags,
+		doing: 'load the icon tags',
+		onChange: () => leaveGoneTags()
+	});
+	let tagsStarted = false;
 	const notices = new Notices();
 
 	onMount(() => icons.start());
 	onDestroy(() => {
 		icons.stop();
+		tagList.stop();
 		notices.destroy();
 	});
 
-	/** Whether PocketBase has icon categories (migration 11): without, no category anywhere. */
-	const categories = $derived(hasCategories(icons.items));
+	/** Whether PocketBase has icon tags (migration 11): without, no tags anywhere. */
+	const tagsOn = $derived(hasTags(icons.items));
+	const tagIndex = $derived(indexTags(tagList.items));
 
 	// --- The filter and the view (see #lib/icons/browse.ts) ----------------------------------
 
@@ -90,21 +127,42 @@
 	/** What the grid shows: made when the filter changes, then it only grows or marks. */
 	let view: IconView | null = $state.raw(null);
 	let limit = $state(PAGE);
+	/**
+	 * The top-level tag whose sub-tags have a second row of chips: set with each new view (a
+	 * sub-tag added meanwhile doesn't add a row, which would push the grid down).
+	 */
+	let subRowOf: string | null = $state(null);
 
-	/** The filter as the view uses it: no category without categories. */
+	/** The filter as the view uses it: no tag without tags. */
 	const applied = (wanted: IconFilter): IconFilter =>
-		categories || wanted.category === null ? wanted : { ...wanted, category: null };
+		tagsOn || wanted.tag === null ? wanted : { ...wanted, tag: null };
 
-	const shown = $derived(view ? viewTiles(view, icons.items) : { tiles: [], shown: 0, changed: 0 });
+	const shown = $derived(
+		view ? viewTiles(view, icons.items, tagIndex) : { tiles: [], shown: 0, changed: 0 }
+	);
 	const rendered = $derived(shown.tiles.slice(0, limit));
-	const facets = $derived(countFacets(icons.items, applied(filter)));
+	const facets = $derived(countFacets(icons.items, applied(filter), tagIndex));
+
+	/**
+	 * After the tags changed: when the chosen tag (or the one with the second row) was deleted, here
+	 * or in another window, back to every tag, with a fresh view (nothing is left to show under it).
+	 */
+	function leaveGoneTags() {
+		const index = indexTags(tagList.items);
+		const gone = (id: string | null) => !!id && id !== NO_TAGS && !index.byId.has(id);
+		if (!gone(filter.tag) && !gone(subRowOf)) return;
+		filter = { ...filter, tag: gone(filter.tag) ? null : filter.tag };
+		remake();
+	}
 
 	let toolbar: HTMLElement | undefined = $state();
 	let grid: HTMLElement | undefined = $state();
 
 	/** A fresh view for the filter: from its first tiles, with the grid's top in sight. */
 	async function remake() {
-		view = makeView(icons.items, applied(filter));
+		const wanted = applied(filter);
+		view = makeView(icons.items, wanted, tagIndex);
+		subRowOf = subRowFor(tagIndex, wanted.tag);
 		limit = PAGE;
 		await tick();
 		if (!toolbar || !grid) return;
@@ -364,33 +422,39 @@
 
 	function onWindowKeydown(event: KeyboardEvent) {
 		if (event.key !== 'Escape' || !selecting || event.defaultPrevented) return;
-		if (formOpen || deleteOpen || bulkDeleteOpen || categoryOpen) return;
+		if (formOpen || deleteOpen || bulkDeleteOpen || tagOpen || manageOpen) return;
 		// Escape in a search with text clears it (the browser does); the next one stops selecting.
 		const target = event.target;
 		if (target instanceof HTMLInputElement && target.type === 'search' && target.value) return;
 		stopSelecting();
 	}
 
+	/** One icon's part of a bulk change. */
+	interface BulkJob {
+		icon: IconRecord;
+		/** What to send. */
+		changes: IconChanges;
+		/** The change made to the icon on the page right away. */
+		apply: (icon: IconRecord) => IconRecord;
+		/** Taking it back on the page, when the save fails. */
+		revert: (icon: IconRecord) => IconRecord;
+		/** The pills busy meanwhile. */
+		fields?: readonly UseField[];
+	}
+
 	/**
-	 * Saves the same kind of change to several icons, a few at a time: the tiles change right
-	 * away, and the ones that fail change back and are listed in the bar.
+	 * Saves changes to several icons, a few at a time: the tiles change right away, and the ones
+	 * that fail change back and are listed in the bar.
 	 */
-	async function bulkUpdate(
-		action: string,
-		jobs: { icon: IconRecord; changes: Partial<IconFields> }[]
-	): Promise<IconRecord[]> {
+	async function bulkUpdate(action: string, jobs: readonly BulkJob[]): Promise<IconRecord[]> {
 		failures = [];
 		bulkResult = '';
 		if (jobs.length === 0) return [];
-		const fields = Object.keys(jobs[0].changes) as (keyof IconFields)[];
-		const busy = jobs.flatMap(({ icon }) =>
-			fields.filter((field) => field.startsWith('for_')).map((field) => `${icon.id}:${field}`)
+		const busy = jobs.flatMap(({ icon, fields = [] }) =>
+			fields.map((field) => `${icon.id}:${field}`)
 		);
 		for (const key of busy) pending.add(key);
-		const before = new Map(jobs.map(({ icon }) => [icon.id, icons.find(icon.id) ?? icon]));
-		icons.upsertMany(
-			jobs.map(({ icon, changes }) => ({ ...(before.get(icon.id) ?? icon), ...changes }))
-		);
+		icons.upsertMany(jobs.map(({ icon, apply }) => apply(icons.find(icon.id) ?? icon)));
 		bulkProgress = progressText(action, 0, jobs.length);
 		const outcomes = await runLimited(
 			jobs,
@@ -407,14 +471,12 @@
 				saved.push(outcome.value);
 				continue;
 			}
-			const { icon } = outcome.item;
+			const { icon, revert } = outcome.item;
 			const problem = describeError(outcome.error, `change ${icon.name}`, ICON_ERRORS);
 			failed.push({ id: icon.id, message: problem.message });
 			const current = icons.find(icon.id);
-			const old = before.get(icon.id) ?? icon;
 			if (problem.notFound) gone.push(icon.id);
-			else if (current)
-				undone.push({ ...current, ...Object.fromEntries(fields.map((f) => [f, old[f]])) });
+			else if (current) undone.push(revert(current));
 		}
 		icons.upsertMany([...saved, ...undone]);
 		icons.removeMany(gone);
@@ -430,7 +492,13 @@
 		const plan = planSwitch(targets, field, value);
 		const saved = await bulkUpdate(
 			switchActionLabel(field, value),
-			plan.change.map((icon) => ({ icon, changes: { [field]: value } }))
+			plan.change.map((icon) => ({
+				icon,
+				changes: { [field]: value },
+				apply: (current) => ({ ...current, [field]: value }),
+				revert: (current) => ({ ...current, [field]: !value }),
+				fields: [field]
+			}))
 		);
 		bulkResult = switchResultText(plan, saved.length, plan.change.length - saved.length);
 		notices.show({
@@ -440,51 +508,102 @@
 		});
 	}
 
-	let categoryOpen = $state(false);
-	let categorySession = $state(0);
-	/** The category most of the selected icons have, to start the choice with. */
-	const usualCategory = $derived.by(() => {
-		// eslint-disable-next-line svelte/prefer-svelte-reactivity -- bookkeeping, not state
-		const counts = new Map<string, number>();
-		for (const icon of selectedIcons)
-			counts.set(categoryOf(icon), (counts.get(categoryOf(icon)) ?? 0) + 1);
-		return [...counts].sort((a, b) => b[1] - a[1])[0]?.[0] ?? '';
-	});
+	// --- Tags: add or remove one for the selected icons, Manage tags ---------------------------
 
-	function openCategory() {
-		categorySession++;
-		categoryOpen = true;
+	let tagOpen = $state(false);
+	let tagSession = $state(0);
+	let tagMode: 'add' | 'remove' = $state('add');
+	/** The selected icons when the dialog opened. */
+	let tagTargets: IconRecord[] = $state.raw([]);
+	let tagForm: ReturnType<typeof BulkTagForm> | undefined = $state();
+
+	function openTag(mode: 'add' | 'remove') {
+		tagMode = mode;
+		tagTargets = selectedIcons;
+		tagSession++;
+		tagOpen = true;
 	}
 
-	/** Gives the selected icons one category; Undo gives each its own back. */
-	async function bulkCategory(key: string) {
-		categoryOpen = false;
-		const plan = planCategory(
-			selectedIcons.map((icon) => icons.find(icon.id) ?? icon),
-			key
-		);
-		const previous = new Map(plan.change.map((icon) => [icon.id, categoryOf(icon)]));
+	/** A teacher's own tag, made in a dialog ("Add tag", Manage tags): in the list at once. */
+	async function createTag(name: string, parent: string): Promise<IconTag> {
+		const tag = await createIconTag(name, parent);
+		tagList.upsert(tag);
+		return tag;
+	}
+
+	/**
+	 * Adds a tag to the selected icons, or takes it off ("tags+" / "tags-": nothing else of
+	 * theirs changes); `only`: these icons (Undo). Undo does the opposite for the icons changed.
+	 */
+	async function bulkTag(mode: 'add' | 'remove', tagId: string, only?: readonly IconRecord[]) {
+		tagOpen = false;
+		const label = tagLabel(tagIndex, tagId) || 'the tag';
+		const targets = (only ?? tagTargets).map((icon) => icons.find(icon.id) ?? icon);
+		const plan = planTag(targets, mode, tagId);
+		const add = mode === 'add';
+		const on = (current: IconRecord) => ({ ...current, tags: withTag(tagsOf(current), tagId) });
+		const off = (current: IconRecord) => ({
+			...current,
+			tags: withoutTag(tagsOf(current), tagId)
+		});
 		const saved = await bulkUpdate(
-			`Moving to ${categoryLabel(key)}`,
-			plan.change.map((icon) => ({ icon, changes: { category: key } }))
+			tagActionLabel(mode, label),
+			plan.change.map((icon) => ({
+				icon,
+				changes: { [add ? 'tags+' : 'tags-']: [tagId] },
+				apply: add ? on : off,
+				revert: add ? off : on
+			}))
 		);
-		bulkResult = categoryResultText(plan, saved.length, plan.change.length - saved.length);
-		const undo = async () => {
-			const back = await bulkUpdate(
-				'Putting the categories back',
-				saved.map((icon) => ({ icon, changes: { category: previous.get(icon.id) ?? '' } }))
-			);
-			bulkResult = `Put back the category of ${iconCount(back.length)}.`;
-			notices.show({
-				text: bulkResult,
-				tone: back.length < saved.length ? 'error' : 'success'
-			});
-		};
+		const failed = plan.change.length - saved.length;
+		bulkResult = only
+			? add
+				? `Put “${label}” back on ${iconCount(saved.length)}.`
+				: `Took “${label}” off ${iconCount(saved.length)} again.`
+			: tagResultText(plan, label, saved.length, failed);
 		notices.show({
 			text: bulkResult,
-			tone: saved.length < plan.change.length ? 'error' : 'success',
-			undo: saved.length > 0 ? undo : undefined
+			tone: failed > 0 ? 'error' : 'success',
+			undo:
+				!only && saved.length > 0 ? () => bulkTag(add ? 'remove' : 'add', tagId, saved) : undefined
 		});
+	}
+
+	let manageOpen = $state(false);
+	let manageSession = $state(0);
+
+	function openManage() {
+		manageSession++;
+		manageOpen = true;
+	}
+
+	async function renameTag(tag: IconTag, name: string): Promise<IconTag> {
+		const saved = await renameIconTag(tag.id, name);
+		tagList.upsert(saved);
+		return saved;
+	}
+
+	/**
+	 * Deletes a tag. PocketBase deletes its sub-tags and takes them off every icon (other windows
+	 * hear of each icon); this page does the same to its lists at once. The tiles stay where they
+	 * are (marked when they no longer match).
+	 */
+	async function deleteTag(tag: IconTag) {
+		const ids = [tag.id, ...(tagIndex.children.get(tag.id) ?? []).map((sub) => sub.id)];
+		try {
+			await deleteIconTag(tag.id);
+		} catch (error) {
+			if (!describeError(error, 'delete the tag').notFound) throw error;
+		}
+		tagList.removeMany(ids);
+		const changed = icons.items.filter((icon) => ids.some((id) => hasTag(icon, id)));
+		icons.upsertMany(
+			changed.map((icon) => ({
+				...icon,
+				tags: tagsOf(icon).filter((id) => !ids.includes(id))
+			}))
+		);
+		leaveGoneTags();
 	}
 
 	let bulkDeleteOpen = $state(false);
@@ -592,7 +711,9 @@
 			<IconToolbar
 				{filter}
 				{facets}
-				{categories}
+				{tagsOn}
+				tags={tagIndex}
+				{subRowOf}
 				shown={shown.shown}
 				changed={shown.changed}
 				filtered={isFiltered(filter)}
@@ -604,6 +725,7 @@
 				}}
 				onUpdate={remake}
 				onSelect={toggleSelecting}
+				onManageTags={openManage}
 			/>
 		</div>
 
@@ -661,7 +783,7 @@
 		count={selectedIcons.length}
 		hidden={hiddenSelected}
 		shown={shown.shown}
-		{categories}
+		{tagsOn}
 		progress={bulkProgress}
 		result={bulkResult}
 		{failures}
@@ -671,7 +793,7 @@
 		}}
 		onClear={() => selected.clear()}
 		onSwitch={bulkSwitch}
-		onCategory={openCategory}
+		onTag={openTag}
 		onDelete={openBulkDelete}
 		onDismissFailures={() => (failures = [])}
 		onDone={stopSelecting}
@@ -685,7 +807,9 @@
 	icons={icons.items}
 	preset={formPreset}
 	{pictureNeeded}
-	{categories}
+	{tagsOn}
+	tags={tagList.items}
+	onCreateTag={createTag}
 	{onSaved}
 	onClose={() => (formOpen = false)}
 	onDelete={deleteFromForm}
@@ -703,20 +827,35 @@
 />
 
 <EditorDialog
-	open={categoryOpen}
-	session={categorySession}
-	onClose={() => (categoryOpen = false)}
+	open={tagOpen}
+	session={tagSession}
+	onClose={() => (tagOpen = false)}
+	canClose={() => !(tagForm?.dismiss() ?? false)}
 	initialFocusEl={() =>
-		document.querySelector<HTMLElement>('[data-bulk-category-form] [data-initial-focus]')}
+		document.querySelector<HTMLElement>('[data-bulk-tag-form] [data-tag-search]')}
 	class="max-w-lg"
 >
-	<BulkCategoryForm
-		count={selectedIcons.length}
-		initial={usualCategory}
-		onChoose={bulkCategory}
-		onCancel={() => (categoryOpen = false)}
+	<BulkTagForm
+		bind:this={tagForm}
+		mode={tagMode}
+		icons={tagTargets}
+		tags={tagList.items}
+		onCreate={createTag}
+		onChoose={(tagId) => bulkTag(tagMode, tagId)}
+		onCancel={() => (tagOpen = false)}
 	/>
 </EditorDialog>
+
+<ManageTagsDialog
+	open={manageOpen}
+	session={manageSession}
+	tags={tagList.items}
+	icons={icons.items}
+	onCreate={createTag}
+	onRename={renameTag}
+	onDelete={deleteTag}
+	onClose={() => (manageOpen = false)}
+/>
 
 <EditorDialog
 	open={bulkDeleteOpen}

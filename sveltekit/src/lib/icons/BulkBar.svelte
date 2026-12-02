@@ -1,13 +1,15 @@
 <!--
 	@component
 	The bar at the bottom of the Icons page while selecting: how many icons are selected, "Select all
-	shown" and "Clear", an on and an off button per use (see USES), "Category…" and "Delete…", the
-	progress of a change under way and what failed, and Done. It is fixed to the window, so it never
+	shown" and "Clear", an on and an off button per use (see USES), "Add tag…" and "Remove tag…"
+	(where PocketBase has icon tags) and "Delete…", the progress of a change under way and what
+	failed, and Done. It is fixed to the window, so it never
 	moves the grid.
 -->
 <script lang="ts">
 	import Check from '@lucide/svelte/icons/check';
-	import FolderInput from '@lucide/svelte/icons/folder-input';
+	import TagPlus from '@lucide/svelte/icons/tag-plus';
+	import TagX from '@lucide/svelte/icons/tag-x';
 	import Trash from '@lucide/svelte/icons/trash-2';
 	import X from '@lucide/svelte/icons/x';
 	import { plural } from '#lib/editor/list.ts';
@@ -28,8 +30,8 @@
 		hidden?: number;
 		/** How many icons the view shows ("Select all shown (312)"). */
 		shown: number;
-		/** Whether "Category…" is offered (PocketBase has icon categories). */
-		categories?: boolean;
+		/** Whether "Add tag…" and "Remove tag…" are offered (PocketBase has icon tags). */
+		tagsOn?: boolean;
 		/** The progress of a change under way ("Guests on: 12 of 48…"); '' when none. */
 		progress?: string;
 		/** What the last change did ("Guests on for 46 icons. 2 skipped: …"); '' when none. */
@@ -39,7 +41,7 @@
 		onSelectAll: () => void;
 		onClear: () => void;
 		onSwitch: (field: UseField, value: boolean) => void;
-		onCategory: () => void;
+		onTag: (mode: 'add' | 'remove') => void;
 		onDelete: () => void;
 		onDismissFailures: () => void;
 		onDone: () => void;
@@ -51,14 +53,14 @@
 		count,
 		hidden = 0,
 		shown,
-		categories = false,
+		tagsOn = false,
 		progress = '',
 		result = '',
 		failures = [],
 		onSelectAll,
 		onClear,
 		onSwitch,
-		onCategory,
+		onTag,
 		onDelete,
 		onDismissFailures,
 		onDone,
@@ -123,16 +125,26 @@
 					</button>
 				{/each}
 			{/each}
-			{#if categories}
+			{#if tagsOn}
 				<button
 					type="button"
 					class="{button} preset-tonal"
 					disabled={busy || none}
-					onclick={onCategory}
-					data-bulk-category
+					onclick={() => onTag('add')}
+					data-bulk-tag="add"
 				>
-					<FolderInput class="size-4" aria-hidden="true" />
-					Category…
+					<TagPlus class="size-4" aria-hidden="true" />
+					Add tag…
+				</button>
+				<button
+					type="button"
+					class="{button} preset-tonal"
+					disabled={busy || none}
+					onclick={() => onTag('remove')}
+					data-bulk-tag="remove"
+				>
+					<TagX class="size-4" aria-hidden="true" />
+					Remove tag…
 				</button>
 			{/if}
 			<button

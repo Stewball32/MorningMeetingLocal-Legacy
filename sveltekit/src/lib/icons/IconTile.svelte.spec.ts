@@ -23,7 +23,7 @@ const fox = {
 	image: 'fox.png',
 	for_guests: true,
 	for_calendar: false,
-	category: 'animals'
+	tags: ['tagfox000000001']
 } as IconRecord;
 
 function setup(props: Record<string, unknown> = {}) {
