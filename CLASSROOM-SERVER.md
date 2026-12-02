@@ -139,16 +139,25 @@ sudo ufw allow 5353/udp
 
 ## 10. The emoji pictures
 
+Every school-appropriate Google emoji, each with its category on the Icons page:
+
 ```
 node tools/guest-icons/guest-icons.mjs download
-node tools/guest-icons/guest-icons.mjs import http://127.0.0.1:8090 --dry-run
-node tools/guest-icons/guest-icons.mjs import http://127.0.0.1:8090
+node tools/guest-icons/guest-icons.mjs categorize http://127.0.0.1:8090
+node tools/guest-icons/guest-icons.mjs import http://127.0.0.1:8090 --all --dry-run
+node tools/guest-icons/guest-icons.mjs import http://127.0.0.1:8090 --all
 ```
 
-- `download` needs internet, once.
-- Import only adds pictures, and skips names you already have.
-- Add `--groups vehicles,sky` for those groups too.
-- Afterwards, open the Icons page once, so PocketBase makes the small copies before class.
+- **Run them after the update with the icon categories** (migration `1795344915_icon_categories.js`, see "Updating later"). Before it, import still works and says the categories come later; `categorize` then waits for the update.
+- `download` needs internet, once: about 26 MB of pictures.
+- `categorize` gives the emoji pictures you added before (the guest pictures) their category: Animals, Food & drink and so on. It only fills in empty ones, and your own pictures stay "My own". Running it again changes nothing.
+- `import --all` adds the ones you don't have yet:
+  - the guest groups (animals, plants, food, sports, games, art) **for guests**, as before;
+  - everything else (faces, people, places, holidays, clothes, things, symbols, vehicles, sky) **not for guests**: on the Icons page and in "Choose from Icons", but not on Add New Guest.
+- **To make some of them guest icons:** on the Icons page, pick a category, press **Select**, tick them, then **Guests on**.
+- Import only adds pictures, and skips names you already have. Without `--all`, only the guest groups.
+- **Flags** come only when you ask: `--groups flags` instead of `--all`. Whether and which is yours to decide; delete any you don't want.
+- **Left out on purpose:** alcohol, tobacco, drugs and needles, weapons, gambling, death, rude gestures, kissing couples, anything sexualised, toilet humour, religious symbols and places of worship. `tools/guest-icons/README.md` has the list and the reasons, and how to look at every picture first (`preview`).
 
 ## Backups
 
