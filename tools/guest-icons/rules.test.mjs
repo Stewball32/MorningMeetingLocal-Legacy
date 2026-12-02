@@ -446,6 +446,8 @@ test('the tags table: each group, then its sub-tags; every Unicode subgroup has 
 		assert.ok(under('objects').includes(name), name);
 	for (const name of ['Happy', 'Silly', 'Sad & worried', 'Sleepy & sick', 'Costumes', 'Hearts'])
 		assert.ok(under('smileys').includes(name), name);
+	// a feelings chart's "surprised", right after "Sad & worried"
+	assert.equal(under('smileys')[under('smileys').indexOf('Sad & worried') + 1], 'Surprised');
 	// the teachers' likely own tags stay free
 	for (const name of ['Winter', 'Our class', 'Halloween'])
 		assert.ok(!table.some((tag) => nameKey(tag.name) === nameKey(name)), name);
@@ -506,7 +508,13 @@ test('each emoji gets one tag, the most specific: its sub-tag, else its group’
 				'country-flag': [line('flag: Mexico', '1F1F2 1F1FD')],
 				religion: [line('menorah'), line('atom symbol')],
 				'face-negative': [line('angry face'), line('skull')],
-				'face-hand': [line('smiling face with open hands'), line('thinking face')]
+				'face-hand': [line('smiling face with open hands'), line('thinking face')],
+				'face-concerned': [
+					line('worried face'),
+					line('astonished face'),
+					line('face screaming in fear'),
+					line('yawning face')
+				]
 			})
 		)
 	);
@@ -525,6 +533,11 @@ test('each emoji gets one tag, the most specific: its sub-tag, else its group’
 	assert.equal(tagOf('Skull'), 'smileys/costumes'); // MOVES: Halloween, not Angry
 	assert.equal(tagOf('Hugging Face'), 'smileys/happy'); // MOVES
 	assert.equal(tagOf('Thinking Face'), 'smileys/unsure');
+	// Unicode's face-concerned: sad and worried, but a feelings chart's surprised and sleepy too
+	assert.equal(tagOf('Worried Face'), 'smileys/sad');
+	assert.equal(tagOf('Astonished Face'), 'smileys/surprised'); // MOVES
+	assert.equal(tagOf('Face Screaming In Fear'), 'smileys/surprised'); // MOVES
+	assert.equal(tagOf('Yawning Face'), 'smileys/unwell'); // MOVES: Sleepy & sick
 	// the group is the tag's own top-level tag
 	for (const entry of [...result.wanted, ...result.excluded])
 		assert.equal(entry.tag.split('/')[0], entry.group, entry.name);
@@ -539,6 +552,20 @@ test('MOVES to a tag that isn’t in the table stops the build', () => {
 		);
 	} finally {
 		delete MOVES.penguin;
+	}
+});
+
+test('a sub-tag without subgroups that nothing in MOVES fills stops the build', () => {
+	const surprised = Object.entries(MOVES).filter(([, key]) => key === 'smileys/surprised');
+	assert.ok(surprised.length > 0);
+	for (const [name] of surprised) delete MOVES[name];
+	try {
+		assert.throws(
+			() => selectIcons(parseEmojiTest(emojiTest())),
+			/tag "smileys\/surprised" has no subgroups and nothing in MOVES/
+		);
+	} finally {
+		Object.assign(MOVES, Object.fromEntries(surprised));
 	}
 });
 
@@ -641,6 +668,20 @@ test('manifest: every icon has its tag from the table, the most specific one', (
 	assert.equal(manifest.icons.find((icon) => icon.name === 'Ladybug').tag, 'animals/bugs');
 	assert.equal(manifest.icons.find((icon) => icon.name === 'Teacher').tag, 'people/roles');
 	assert.equal(manifest.icons.find((icon) => icon.name === 'Alarm Clock').tag, 'objects/time');
+	const tagsOf = (names) => names.map((name) => manifest.icons.find((i) => i.name === name)?.tag);
+	// a feelings chart: surprised and sleepy faces where a teacher looks for them
+	assert.deepEqual(
+		tagsOf([
+			'Face With Open Mouth',
+			'Hushed Face',
+			'Astonished Face',
+			'Flushed Face',
+			'Face Screaming In Fear'
+		]),
+		Array(5).fill('smileys/surprised')
+	);
+	assert.equal(tagsOf(['Yawning Face'])[0], 'smileys/unwell');
+	assert.equal(tagsOf(['Crying Face'])[0], 'smileys/sad');
 });
 
 test('manifest: no skin tones, no hair variants, unique names', () => {

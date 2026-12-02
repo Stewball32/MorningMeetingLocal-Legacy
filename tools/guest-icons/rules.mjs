@@ -27,8 +27,9 @@
  * - `optIn`: only when named with --groups (never with --all).
  * - `subgroups`: every Unicode subgroup of the group.
  * - `subTags`: [key, name, subgroups]: the sub-tag's key under the group's ("animals/birds"), its
- *   name on the Icons page, and the subgroups it has (one, or a few folded together). A subgroup
- *   in no sub-tag gets the group's own tag (as do groups without sub-tags).
+ *   name on the Icons page, and the subgroups it has (one, or a few folded together, or none when
+ *   MOVES alone fills it: Faces › Surprised). A subgroup in no sub-tag gets the group's own tag (as
+ *   do groups without sub-tags).
  * Tag names are unique, not counting upper and lower case, across every tag: icon_tags' names are.
  */
 export const GROUPS = [
@@ -164,6 +165,8 @@ export const GROUPS = [
 			['silly', 'Silly', ['face-tongue', 'face-hat', 'face-glasses']],
 			['unsure', 'Thinking & unsure', ['face-hand', 'face-neutral-skeptical']],
 			['sad', 'Sad & worried', ['face-concerned']],
+			// a feelings chart's "surprised": Unicode has those faces in face-concerned (MOVES)
+			['surprised', 'Surprised', []],
 			['angry', 'Angry', ['face-negative']],
 			['unwell', 'Sleepy & sick', ['face-sleepy', 'face-unwell']],
 			['costumes', 'Costumes', ['face-costume']],
@@ -355,7 +358,15 @@ export const MOVES = {
 	// Unicode: face-negative (with the angry faces); kept for Halloween and pirates
 	skull: 'smileys/costumes',
 	'skull and crossbones': 'smileys/costumes',
-	'smiling face with open hands': 'smileys/happy' // "Hugging Face" (Unicode: face-hand)
+	'smiling face with open hands': 'smileys/happy', // "Hugging Face" (Unicode: face-hand)
+	// Unicode: face-concerned ("Sad & worried"); a feelings chart's "surprised" and "sleepy"
+	'face with open mouth': 'smileys/surprised',
+	'hushed face': 'smileys/surprised',
+	'astonished face': 'smileys/surprised',
+	'flushed face': 'smileys/surprised',
+	'distorted face': 'smileys/surprised',
+	'face screaming in fear': 'smileys/surprised',
+	'yawning face': 'smileys/unwell'
 };
 
 const ALCOHOL_REASON = 'alcohol';
@@ -752,6 +763,10 @@ export function selectIcons(all, warnings = []) {
 	for (const [name, key] of Object.entries(MOVES))
 		if (!tags.some((tag) => tag.key === key))
 			throw new Error(`MOVES: no tag "${key}" for "${name}"`);
+	// a sub-tag without subgroups gets only what MOVES puts in it
+	for (const tag of tags)
+		if (tag.parent && !tag.subgroups.length && !Object.values(MOVES).includes(tag.key))
+			throw new Error(`tag "${tag.key}" has no subgroups and nothing in MOVES: it would be empty`);
 
 	const everyName = new Set(all.map((emoji) => nameKey(titleCase(emoji.cldr))));
 	const wanted = [];

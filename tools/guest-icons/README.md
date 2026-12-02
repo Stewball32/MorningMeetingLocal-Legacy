@@ -20,7 +20,7 @@ Animals › Birds or Faces › Happy. There are two kinds:
 | `art`      |        7 | Art                                                                                                                                                                          | yes        | always                        |
 | `vehicles` |       73 | Vehicles › Cars & trains, Planes & rockets, Boats                                                                                                                            | no         | with `--all`                  |
 | `sky`      |       48 | Sky & weather                                                                                                                                                                | no         | with `--all`                  |
-| `smileys`  |      163 | Faces › Happy, Silly, Thinking & unsure, Sad & worried, Angry, Sleepy & sick, Costumes, Cat & monkey faces, Hearts, Speech bubbles & more                                    | no         | with `--all`                  |
+| `smileys`  |      163 | Faces › Happy, Silly, Thinking & unsure, Sad & worried, Surprised, Angry, Sleepy & sick, Costumes, Cat & monkey faces, Hearts, Speech bubbles & more                         | no         | with `--all`                  |
 | `people`   |      338 | People & hands › Hands, Body, Kids & grown-ups, Gestures, Jobs & roles, Fairy tales & heroes, Activities, Playing sports, Families                                           | no         | with `--all`                  |
 | `places`   |       62 | Places › Maps & globes, Mountains & beaches, Buildings, Parks & views                                                                                                        | no         | with `--all`                  |
 | `events`   |       23 | Holidays & events                                                                                                                                                            | no         | with `--all`                  |
@@ -250,11 +250,11 @@ them. If you pass them on to others, keep this license note with them.
   or tobacco are left out by themselves. Look at a rebuild in `preview.html` before committing it.
 - **Tags** (migration `1795344915_icon_tags.js`: the `icon_tags` collection and `icons.tags`): each
   group is a top-level tag, and its sub-tags are its Unicode subgroups, one each or a few folded
-  together. A tag's `key` (`animals`, `animals/birds`) is how the tool finds it again: never change
-  a key once the tags are in use, or the tool makes a second tag. Names and order can change. Tag
-  names are unique, not counting upper and lower case, across all tags (the build checks), and
-  `sort` is 100 per group (Animals 100, its sub-tags 101 on, Plants 200...); the teachers' own
-  tags have 0.
+  together; Faces › Surprised has none of its own and gets its faces from `MOVES`. A tag's `key`
+  (`animals`, `animals/birds`) is how the tool finds it again: never change a key once the tags are
+  in use, or the tool makes a second tag. Names and order can change. Tag names are unique, not
+  counting upper and lower case, across all tags (the build checks), and `sort` is 100 per group
+  (Animals 100, its sub-tags 101 on, Plants 200...); the teachers' own tags have 0.
 - The tests: `node --test tools/guest-icons/rules.test.mjs` (Node 22, nothing to install). With
   `EMOJI_TEST=<emoji-test.txt>` they also check the manifest is what the rules make of that file.
 - The pictures come from `https://fonts.gstatic.com/s/e/notoemoji/latest/<codepoints>/512.png`.
