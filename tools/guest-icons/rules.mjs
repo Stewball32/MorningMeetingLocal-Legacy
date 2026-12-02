@@ -438,6 +438,7 @@ export const RENAMES = {
 	'smiling face with open hands': 'Hugging Face',
 	'face savoring food': 'Yummy Face',
 	'zany face': 'Silly Face',
+	'thong sandal': 'Flip-flop', // like "T-shirt"; "thong" is also underwear in US English
 	'input latin uppercase': 'Capital Letters',
 	'input latin lowercase': 'Lowercase Letters',
 	'input latin letters': 'ABC',

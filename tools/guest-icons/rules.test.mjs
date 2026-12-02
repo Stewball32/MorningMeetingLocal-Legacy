@@ -389,13 +389,18 @@ test('names: Title Case, a plain apostrophe, the renames', () => {
 				'animal-bug': [line('lady beetle')],
 				keycap: [line('keycap: 10'), line('keycap: 0')],
 				science: [line('dna')],
-				'face-tongue': [line('face savoring food')]
+				'face-tongue': [line('face savoring food')],
+				clothing: [line('thong sandal')]
 			})
 		)
 	);
 	const ladybug = result.wanted.find((entry) => entry.name === 'Ladybug');
 	assert.equal(ladybug.cldr, 'Lady Beetle'); // import also skips it when the old name is there
 	assert.ok(result.renames.some((r) => r.from === 'Lady Beetle' && r.to === 'Ladybug'));
+	// "thong" is also underwear in US English, and a teacher searches for "flip"
+	const flipFlop = result.wanted.find((entry) => entry.name === 'Flip-flop');
+	assert.equal(flipFlop?.cldr, 'Thong Sandal');
+	assert.equal(flipFlop.group, 'clothing');
 	assert.ok(result.wanted.some((entry) => entry.name === 'Number 10'));
 	assert.ok(result.wanted.some((entry) => entry.name === 'Number 0'));
 	assert.ok(result.wanted.some((entry) => entry.name === 'Yummy Face'));
@@ -546,10 +551,14 @@ test('manifest: what the spec leaves out is out; holiday decorations and the gue
 		'Alarm Clock',
 		'Baby Angel',
 		'Goblin',
+		'Flip-flop',
 		'Large Orange Diamond',
 		'Large Blue Diamond'
 	])
 		assert.ok(names.has(nameKey(name)), `${name} is in`);
+	const flipFlop = manifest.icons.find((icon) => icon.name === 'Flip-flop');
+	assert.equal(flipFlop.cldr, 'Thong Sandal'); // skipped too when "Thong Sandal" is there
+	assert.equal(flipFlop.file, '1fa74.png');
 	const count = (key) => manifest.icons.filter((icon) => icon.group === key).length;
 	// the guest groups as the owner imported them (342 with the six), unchanged
 	assert.deepEqual(GUEST_GROUPS.map(count), [132, 29, 122, 33, 18, 7]);
