@@ -279,6 +279,36 @@ test('one rule for devils: the horned faces and the ogre are out alike; the ange
 		);
 });
 
+test('smaller copies of a shape are out, each large one stays', () => {
+	const result = selectIcons(
+		parseEmojiTest(
+			emojiTest({
+				geometric: [
+					line('black large square'),
+					line('black medium square'),
+					line('white small square'),
+					line('large orange diamond'),
+					line('small orange diamond'),
+					line('large blue diamond'),
+					line('small blue diamond')
+				]
+			})
+		)
+	);
+	for (const name of [
+		'Black Medium Square',
+		'White Small Square',
+		'Small Orange Diamond',
+		'Small Blue Diamond'
+	])
+		assert.match(pick(result, name)?.reason ?? '', /smaller copy/, name);
+	for (const name of ['Black Large Square', 'Large Orange Diamond', 'Large Blue Diamond'])
+		assert.ok(
+			result.wanted.some((entry) => entry.name === name),
+			name
+		);
+});
+
 // --- groups ---------------------------------------------------------------------------------------
 
 test('the groups are the categories of the shared contract, in its order', () => {
@@ -495,7 +525,9 @@ test('manifest: what the spec leaves out is out; holiday decorations and the gue
 		'No One Under Eighteen',
 		'Smiling Face With Horns',
 		'Angry Face With Horns',
-		'Ogre'
+		'Ogre',
+		'Small Orange Diamond',
+		'Small Blue Diamond'
 	])
 		assert.ok(!names.has(nameKey(name)), `${name} is left out`);
 	for (const entry of manifest.excluded) assert.ok(entry.reason?.length > 3, entry.name);
@@ -513,7 +545,9 @@ test('manifest: what the spec leaves out is out; holiday decorations and the gue
 		'School',
 		'Alarm Clock',
 		'Baby Angel',
-		'Goblin'
+		'Goblin',
+		'Large Orange Diamond',
+		'Large Blue Diamond'
 	])
 		assert.ok(names.has(nameKey(name)), `${name} is in`);
 	const count = (key) => manifest.icons.filter((icon) => icon.group === key).length;

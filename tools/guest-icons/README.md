@@ -26,7 +26,7 @@ There are two kinds:
 | `events`   |       23 | Holidays & events          | no         | with `--all`                  |
 | `clothing` |       46 | Clothes                    | no         | with `--all`                  |
 | `objects`  |      238 | Things (clocks too)        | no         | with `--all`                  |
-| `symbols`  |      119 | Symbols                    | no         | with `--all`                  |
+| `symbols`  |      117 | Symbols                    | no         | with `--all`                  |
 | `flags`    |      270 | Flags                      | no         | only when you ask (see Flags) |
 
 It never deletes an icon, and never changes one, except to fill in an empty category (see
@@ -129,7 +129,8 @@ in (`kept`), each with a one-line reason. In short:
   anything sexualised (the biting lip, the "bunny girl" dancers, the love hotel), the pile of poo
   and the vomiting face, the woozy (drunk-looking) face, devils (the two horned faces, and the
   ogre, which Noto draws as a red devil with horns and fangs), religious symbols and places of
-  worship, star signs, and the symbols that are words or buttons rather than pictures.
+  worship, star signs, the symbols that are words or buttons rather than pictures, and smaller
+  copies of a shape (the large square and diamond are in).
 - **In, as holiday decorations:** the Christmas tree, Santa, the menorah, the diya lamp, the
   jack-o-lantern, the red envelope, the firecracker. The menorah and the diya lamp are under
   Holidays & events.

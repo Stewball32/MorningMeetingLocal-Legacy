@@ -225,6 +225,7 @@ const DEVIL =
 const COUPLE = 'a kissing couple, or a couple with a heart';
 const RELIGIOUS = 'a religious symbol (a public school stays neutral)';
 const DEATH = 'death (a funeral or a grave)';
+const SMALLER = 'a smaller copy of another shape (the large square or diamond is in)';
 
 /** Unicode name (lower case) -> why it is left out. */
 export const EXCLUDE = {
@@ -305,12 +306,14 @@ export const EXCLUDE = {
 	copyright: 'a legal mark',
 	registered: 'a legal mark',
 	'trade mark': 'a legal mark',
-	'black medium square': 'a smaller copy of the black or white square',
-	'white medium square': 'a smaller copy of the black or white square',
-	'black medium-small square': 'a smaller copy of the black or white square',
-	'white medium-small square': 'a smaller copy of the black or white square',
-	'black small square': 'a smaller copy of the black or white square',
-	'white small square': 'a smaller copy of the black or white square',
+	'black medium square': SMALLER,
+	'white medium square': SMALLER,
+	'black medium-small square': SMALLER,
+	'white medium-small square': SMALLER,
+	'black small square': SMALLER,
+	'white small square': SMALLER,
+	'small orange diamond': SMALLER,
+	'small blue diamond': SMALLER,
 	'radio button': 'a button on a computer screen',
 	'white square button': 'a button on a computer screen',
 	'black square button': 'a button on a computer screen'
