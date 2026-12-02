@@ -16,8 +16,12 @@
 		preset?: Partial<IconFormValues>;
 		/** Opened because Guests was turned on for an icon without a picture. */
 		pictureNeeded?: boolean;
+		/** Whether PocketBase has icon categories (migration 11). */
+		categories?: boolean;
 		onSaved: (icon: IconRecord, outcome: SaveOutcome) => void;
 		onClose: () => void;
+		/** Editing: the form's Delete button. */
+		onDelete?: (icon: IconRecord) => void;
 		finalFocusEl?: () => HTMLElement | null;
 	}
 
@@ -28,8 +32,10 @@
 		icons,
 		preset = {},
 		pictureNeeded = false,
+		categories = false,
 		onSaved,
 		onClose,
+		onDelete,
 		finalFocusEl
 	}: Props = $props();
 
@@ -51,5 +57,15 @@
 	{finalFocusEl}
 	class="max-w-3xl"
 >
-	<IconForm bind:this={form} {icon} {icons} {preset} {pictureNeeded} {onSaved} onCancel={onClose} />
+	<IconForm
+		bind:this={form}
+		{icon}
+		{icons}
+		{preset}
+		{pictureNeeded}
+		{categories}
+		{onSaved}
+		onCancel={onClose}
+		{onDelete}
+	/>
 </EditorDialog>

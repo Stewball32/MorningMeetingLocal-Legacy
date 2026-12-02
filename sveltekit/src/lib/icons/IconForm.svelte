@@ -1,21 +1,24 @@
 <!--
 	@component
-	The Add / Edit icon form (inside IconFormDialog): the name (each icon has its own), a switch per
-	use, and the picture with previews of how the slides show it (a new icon needs one). Works like
-	the People form: it edits its own copy, sends only what changed (nothing at all when nothing
-	did), can't be saved twice, and asks before Escape throws changes away.
+	The Add / Edit icon form (inside IconFormDialog): the name (each icon has its own), its category
+	(where PocketBase has them), a switch per use, and the picture with previews of how the slides
+	show it (a new icon needs one). Editing, it also says what uses the icon and offers Delete.
+	Works like the People form: it edits its own copy, sends only what changed (nothing at all when
+	nothing did), can't be saved twice, and asks before Escape throws changes away.
 -->
 <script lang="ts">
 	import { Dialog } from '@skeletonlabs/skeleton-svelte';
-	import { tick, untrack } from 'svelte';
+	import Trash from '@lucide/svelte/icons/trash-2';
+	import { onMount, tick, untrack } from 'svelte';
 	import { describeError } from '#lib/editor/errors.ts';
 	import { changedFields, hasErrors, type SaveOutcome } from '#lib/editor/form.ts';
 	import LabeledSwitch from '#lib/editor/LabeledSwitch.svelte';
 	import { SMALL_PICTURE_SIDE } from '#lib/editor/picture.ts';
 	import PicturePicker from '#lib/editor/PicturePicker.svelte';
-	import { createIcon, iconPictureUrl, updateIcon } from '#lib/pb/icons.ts';
+	import { countIconUses, createIcon, iconPictureUrl, updateIcon } from '#lib/pb/icons.ts';
 	import type { FileChange } from '#lib/pb/requests.ts';
 	import type { IconRecord } from '#lib/pb/types.ts';
+	import { CATEGORIES, categoryLabel, isKnownCategory } from './categories.ts';
 	import {
 		emptyForm,
 		FORM_FIELD_OF,
@@ -34,8 +37,8 @@
 		type IconFormValues
 	} from './form.ts';
 	import IconPreview from './IconPreview.svelte';
-	import { ICON_ERRORS } from './icons.ts';
-	import { USES } from './uses.ts';
+	import { ICON_ERRORS, joinWords, usageParts } from './icons.ts';
+	import { USES, type UseCounts } from './uses.ts';
 
 	interface Props {
 		/** The icon to edit, or null to add a new one. */
@@ -46,11 +49,24 @@
 		preset?: Partial<IconFormValues>;
 		/** Opened because Guests was turned on for an icon without a picture: say it needs one. */
 		pictureNeeded?: boolean;
+		/** Whether PocketBase has icon categories (migration 11): without, there is no Category. */
+		categories?: boolean;
 		onSaved: (icon: IconRecord, outcome: SaveOutcome) => void;
 		onCancel: () => void;
+		/** Editing: "Delete…" (the page asks first, in its delete dialog). */
+		onDelete?: (icon: IconRecord) => void;
 	}
 
-	let { icon, icons, preset = {}, pictureNeeded = false, onSaved, onCancel }: Props = $props();
+	let {
+		icon,
+		icons,
+		preset = {},
+		pictureNeeded = false,
+		categories = false,
+		onSaved,
+		onCancel,
+		onDelete
+	}: Props = $props();
 
 	// The form works on its own copy, taken when the dialog opens: a live update to this icon from
 	// another window never overwrites what is being typed here.
@@ -78,6 +94,37 @@
 		values.name = text;
 		clearError('name');
 	}
+
+	// --- Category ----------------------------------------------------------------------------
+
+	/** The table's categories, and the icon's own if the table doesn't know it (kept as it is). */
+	const categoryOptions = untrack(() =>
+		isKnownCategory(initial.category)
+			? CATEGORIES
+			: [...CATEGORIES, { key: initial.category, label: categoryLabel(initial.category) }]
+	);
+
+	// --- What uses it ------------------------------------------------------------------------
+
+	let uses: UseCounts | null = $state(null);
+	let usesFailed = $state(false);
+	onMount(() => {
+		if (!original) return;
+		let stale = false;
+		countIconUses(original.id).then(
+			(counted) => {
+				if (!stale) uses = counted;
+			},
+			(error) => {
+				console.error('Could not count what uses the icon', error);
+				if (!stale) usesFailed = true;
+			}
+		);
+		return () => {
+			stale = true;
+		};
+	});
+	const usedBy = $derived(uses ? usageParts(uses) : []);
 
 	// --- Picture -----------------------------------------------------------------------------
 
@@ -120,9 +167,9 @@
 			return;
 		}
 
-		const fields = fieldsFromForm(values);
+		const fields = fieldsFromForm(values, categories);
 		const image = picture;
-		const changes = original ? changedFields(fieldsFromForm(initial), fields) : fields;
+		const changes = original ? changedFields(fieldsFromForm(initial, categories), fields) : fields;
 		// Once saved, the form stays locked while the dialog closes: a second Enter in that moment
 		// must not save (or add the icon) again.
 		saving = true;
@@ -245,6 +292,35 @@
 					{@render fieldError('name')}
 				</div>
 
+				{#if categories}
+					<div class="space-y-1">
+						<label class="label" for={id('category')}>
+							<span class="label-text">Category</span>
+							<select
+								id={id('category')}
+								class="select px-3 py-2 text-base"
+								value={values.category}
+								onchange={(event) => {
+									values.category = event.currentTarget.value;
+									clearError('category');
+								}}
+								aria-invalid={!!errors.category}
+								aria-describedby="{id('category-hint')}{errors.category
+									? ` ${id('category-error')}`
+									: ''}"
+							>
+								{#each categoryOptions as category (category.key)}
+									<option value={category.key}>{category.label}</option>
+								{/each}
+							</select>
+						</label>
+						<p id={id('category-hint')} class="text-sm opacity-80">
+							Where the Icons page lists it. “My own” is for pictures you add yourself.
+						</p>
+						{@render fieldError('category')}
+					</div>
+				{/if}
+
 				<fieldset class="grid gap-x-4 gap-y-2 sm:grid-cols-2">
 					<legend class="label-text mb-1">Use it for</legend>
 					{#each USES as use (use.key)}
@@ -265,6 +341,20 @@
 						</div>
 					{/each}
 				</fieldset>
+
+				{#if original}
+					<p class="text-sm" aria-live="polite" data-icon-uses>
+						{#if usesFailed}
+							What uses {original.name} couldn't be counted just now.
+						{:else if uses === null}
+							Counting what uses {original.name}…
+						{:else if usedBy.length === 0}
+							Nothing uses {original.name} yet.
+						{:else}
+							Used by {joinWords(usedBy)}.
+						{/if}
+					</p>
+				{/if}
 			</div>
 		</div>
 	</div>
@@ -276,6 +366,21 @@
 			</p>
 		{/if}
 		<div class="flex flex-wrap justify-end gap-3">
+			{#if original && onDelete}
+				<!-- The delete dialog asks first (and counts again); changes typed here are dropped. -->
+				<button
+					type="button"
+					class="btn preset-tonal-error mr-auto px-4 py-2"
+					disabled={saving}
+					onclick={() => {
+						if (canClose()) onDelete(original);
+					}}
+					data-form-delete
+				>
+					<Trash class="size-5" aria-hidden="true" />
+					Delete…
+				</button>
+			{/if}
 			<!-- Not while saving: the dialog would close with the save still on its way. -->
 			<button type="button" class="btn preset-tonal px-5 py-2" disabled={saving} onclick={onCancel}>
 				Cancel

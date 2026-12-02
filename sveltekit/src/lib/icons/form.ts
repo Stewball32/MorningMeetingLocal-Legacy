@@ -3,28 +3,37 @@
 import { validationCodes } from '#lib/editor/errors.ts';
 import { sameValues, type FieldErrors } from '#lib/editor/form.ts';
 import type { IconRecord } from '#lib/pb/types.ts';
+import { categoryOf, OWN } from './categories.ts';
 import { needsPicture } from './icons.ts';
 import { USES, type UseField } from './uses.ts';
 
-/** What the form holds while the teacher types: the name exactly as typed, and one switch per use. */
-export type IconFormValues = { name: string } & Record<UseField, boolean>;
+/**
+ * What the form holds while the teacher types: the name exactly as typed, the category key ('' for
+ * "My own"; see #lib/icons/categories.ts) and one switch per use.
+ */
+export type IconFormValues = { name: string; category: string } & Record<UseField, boolean>;
 
 export type FormField = keyof IconFormValues | 'image';
 export type FormErrors = FieldErrors<FormField>;
 
-/** The record fields the form writes (the picture is handled separately). */
-export type IconFields = Pick<IconRecord, 'name' | UseField>;
+/**
+ * The record fields the form writes (the picture is handled separately). The category only where
+ * PocketBase has the field (migration 11).
+ */
+export type IconFields = Pick<IconRecord, 'name' | UseField | 'category'>;
 
 const allSwitches = (on: boolean) =>
 	Object.fromEntries(USES.map((use) => [use.field, on])) as Record<UseField, boolean>;
 
-/** A new icon: every switch off unless the preset turns one on (e.g. "Add guest icon"). */
+/**
+ * A new icon: "My own", every switch off unless the preset turns one on (e.g. "Add guest icon").
+ */
 export function emptyForm(preset: Partial<IconFormValues> = {}): IconFormValues {
-	return { name: '', ...allSwitches(false), ...preset };
+	return { name: '', category: OWN, ...allSwitches(false), ...preset };
 }
 
 export function formFromIcon(icon: IconRecord): IconFormValues {
-	const values = emptyForm({ name: icon.name ?? '' });
+	const values = emptyForm({ name: icon.name ?? '', category: categoryOf(icon) });
 	for (const use of USES) values[use.field] = !!icon[use.field];
 	return values;
 }
@@ -103,9 +112,13 @@ export function validateForm(
 	return errors;
 }
 
-/** The record fields for valid form values (run validateForm first). */
-export function fieldsFromForm(values: IconFormValues): IconFields {
+/**
+ * The record fields for valid form values (run validateForm first). `categories`: whether
+ * PocketBase has icons.category (without it, the form has no category to send).
+ */
+export function fieldsFromForm(values: IconFormValues, categories = true): IconFields {
 	const fields = { name: values.name.trim() } as IconFields;
+	if (categories) fields.category = values.category;
 	for (const use of USES) fields[use.field] = values[use.field];
 	return fields;
 }
@@ -119,6 +132,7 @@ export function sameForm(a: IconFormValues, b: IconFormValues): boolean {
 export const FORM_FIELD_OF: Record<string, FormField> = {
 	name: 'name',
 	image: 'image',
+	category: 'category',
 	...Object.fromEntries(USES.map((use) => [use.field, use.field]))
 };
 

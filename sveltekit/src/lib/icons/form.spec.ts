@@ -31,21 +31,42 @@ const rocket = {
 const dog = { ...rocket, id: 'dog000000000001', name: 'Dog', image: 'dog.png' } as IconRecord;
 
 describe('form values', () => {
-	it('starts empty with every switch off, or with a preset', () => {
-		expect(emptyForm()).toEqual({ name: '', for_guests: false, for_calendar: false });
+	it('starts empty with every switch off and "My own", or with a preset', () => {
+		expect(emptyForm()).toEqual({ name: '', category: '', for_guests: false, for_calendar: false });
 		expect(emptyForm({ for_calendar: true }).for_calendar).toBe(true);
 	});
 
-	it('reads an icon', () => {
-		expect(formFromIcon(rocket)).toEqual({ name: 'Rocket', for_guests: true, for_calendar: false });
+	it('reads an icon, with its category (none before migration 11 is "My own")', () => {
+		expect(formFromIcon(rocket)).toEqual({
+			name: 'Rocket',
+			category: '',
+			for_guests: true,
+			for_calendar: false
+		});
+		expect(formFromIcon({ ...rocket, category: 'vehicles' }).category).toBe('vehicles');
+		// compared as the page compares it: spaces around it and upper case don't count
+		expect(formFromIcon({ ...rocket, category: ' Vehicles ' }).category).toBe('vehicles');
+		expect(formFromIcon({ ...rocket, category: 'dinosaurs' }).category).toBe('dinosaurs');
 	});
 
 	it('trims the name when saving', () => {
 		expect(fieldsFromForm({ ...formFromIcon(rocket), name: '  Big rocket ' })).toEqual({
 			name: 'Big rocket',
+			category: '',
 			for_guests: true,
 			for_calendar: false
 		});
+	});
+
+	it('sends the category only where PocketBase has it', () => {
+		const values = { ...formFromIcon(rocket), category: 'sky' };
+		expect(fieldsFromForm(values).category).toBe('sky');
+		expect(fieldsFromForm(values, false)).toEqual({
+			name: 'Rocket',
+			for_guests: true,
+			for_calendar: false
+		});
+		expect(FORM_FIELD_OF.category).toBe('category');
 	});
 
 	it('sends nothing when only spaces changed', () => {
@@ -56,6 +77,10 @@ describe('form values', () => {
 		expect(
 			changedFields(fieldsFromForm(start), fieldsFromForm({ ...start, for_calendar: true }))
 		).toEqual({ for_calendar: true });
+		expect(
+			changedFields(fieldsFromForm(start), fieldsFromForm({ ...start, category: 'vehicles' }))
+		).toEqual({ category: 'vehicles' });
+		expect(sameForm({ ...start, category: 'vehicles' }, start)).toBe(false);
 	});
 
 	it('maps every PocketBase field to a form field', () => {
@@ -102,7 +127,7 @@ describe('iconWithName', () => {
 });
 
 describe('validateForm', () => {
-	const valid = { name: 'Rocket', for_guests: false, for_calendar: true };
+	const valid = { name: 'Rocket', category: '', for_guests: false, for_calendar: true };
 
 	it('accepts a new icon with a name and a picture', () => {
 		expect(validateForm(valid, { hasPicture: true })).toEqual({});
@@ -159,7 +184,7 @@ describe('validateForm', () => {
 	it('lets an icon saved for guests without a picture be renamed and saved as it is', () => {
 		// e.g. one the icons migration renamed and warned about ("Dog 2", no picture)
 		const old = { ...rocket, id: 'dog', image: '', for_guests: true } as IconRecord;
-		const guests = { name: 'Puppy', for_guests: true, for_calendar: false };
+		const guests = { name: 'Puppy', category: '', for_guests: true, for_calendar: false };
 		expect(validateForm(guests, { editing: old, hasPicture: false, icons: [old] })).toEqual({});
 		expect(
 			validateForm({ ...guests, for_guests: false }, { editing: old, hasPicture: false })
