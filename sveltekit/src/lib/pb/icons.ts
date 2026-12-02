@@ -10,7 +10,7 @@ import {
 	type FileChange
 } from './requests.ts';
 import type { IconRecord } from './types.ts';
-import type { IconFields } from '#lib/icons/form.ts';
+import type { IconChanges, IconFields } from '#lib/icons/form.ts';
 import { BULK_CONCURRENCY, runLimited } from '#lib/icons/bulk.ts';
 import { USES, type UseCounts } from '#lib/icons/uses.ts';
 
@@ -27,10 +27,13 @@ export function createIcon(fields: IconFields, image?: File | null): Promise<Ico
 		.create<IconRecord>(withFile(fields, 'image', image ?? undefined), writeOptions());
 }
 
-/** `image`: a new picture, null to remove it, undefined to leave it alone. */
+/**
+ * `fields`: what changed (tags as "tags+" and "tags-", which leave the icon's other tags alone).
+ * `image`: a new picture, null to remove it, undefined to leave it alone.
+ */
 export function updateIcon(
 	id: string,
-	fields: Partial<IconFields>,
+	fields: IconChanges,
 	image?: FileChange
 ): Promise<IconRecord> {
 	return pb

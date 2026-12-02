@@ -1,8 +1,8 @@
 // Changing several icons at once on the Icons page ("Select"): what each action changes, running
 // the requests a few at a time, and the words for the outcome. Pure, apart from the runner.
 import type { IconRecord } from '#lib/pb/types.ts';
-import { categoryLabel, categoryOf } from './categories.ts';
 import { joinWords } from './icons.ts';
+import { hasTag, tagsOf } from './tags.ts';
 import { useOf, type UseField } from './uses.ts';
 
 /** "1 icon", "1,000 icons" (as the toolbar counts them). */
@@ -34,17 +34,44 @@ export function planSwitch(icons: readonly IconRecord[], field: UseField, value:
 	return plan;
 }
 
-export interface CategoryPlan {
-	key: string;
+export interface TagPlan {
+	/** 'add': give them the tag; 'remove': take it off. */
+	mode: 'add' | 'remove';
+	tag: string;
+	/** The icons to change. */
 	change: IconRecord[];
+	/** Nothing to send: they already have it (add), or don't have it (remove). */
 	already: IconRecord[];
 }
 
-/** What giving these icons one category does. */
-export function planCategory(icons: readonly IconRecord[], key: string): CategoryPlan {
-	const plan: CategoryPlan = { key, change: [], already: [] };
-	for (const icon of icons) (categoryOf(icon) === key ? plan.already : plan.change).push(icon);
+/**
+ * What adding a tag to these icons, or taking it off, does. Only that tag: removing "Animals"
+ * leaves "Animals › Birds" on (it is a tag of its own).
+ */
+export function planTag(icons: readonly IconRecord[], mode: 'add' | 'remove', tag: string) {
+	const plan: TagPlan = { mode, tag, change: [], already: [] };
+	for (const icon of icons)
+		(hasTag(icon, tag) === (mode === 'add') ? plan.already : plan.change).push(icon);
 	return plan;
+}
+
+/**
+ * The tags these icons have, each with how many of them have it, most first (then in `order`,
+ * e.g. the tags' list order): what "Remove tag…" offers.
+ */
+export function tagsOfIcons(
+	icons: readonly IconRecord[],
+	order: readonly string[] = []
+): { id: string; count: number }[] {
+	const counts = new Map<string, number>();
+	for (const icon of icons)
+		for (const id of new Set(tagsOf(icon))) counts.set(id, (counts.get(id) ?? 0) + 1);
+	const rank = new Map(order.map((id, index) => [id, index]));
+	return [...counts]
+		.map(([id, count]) => ({ id, count }))
+		.sort(
+			(a, b) => b.count - a.count || (rank.get(a.id) ?? Infinity) - (rank.get(b.id) ?? Infinity)
+		);
 }
 
 export type Outcome<T, R> =
@@ -117,15 +144,28 @@ export function switchResultText(plan: SwitchPlan, changed: number, failed: numb
 	return parts.join(' ');
 }
 
-/** The message after giving several icons a category. */
-export function categoryResultText(plan: CategoryPlan, changed: number, failed: number): string {
-	const label = categoryLabel(plan.key);
+/** "Adding “Winter”" / "Removing “Winter”": the progress line's action. */
+export function tagActionLabel(mode: 'add' | 'remove', label: string): string {
+	return `${mode === 'add' ? 'Adding' : 'Removing'} “${label}”`;
+}
+
+/**
+ * The message after adding a tag to several icons or taking it off: "Added “Winter” to 12 icons."
+ * with what already was so, and what failed. `label`: the tag's name ("Animals › Birds").
+ */
+export function tagResultText(plan: TagPlan, label: string, changed: number, failed: number) {
+	const add = plan.mode === 'add';
 	const parts = [
-		changed > 0 ? `Moved ${iconCount(changed)} to ${label}.` : `${label}: nothing changed.`
+		changed > 0
+			? add
+				? `Added “${label}” to ${iconCount(changed)}.`
+				: `Removed “${label}” from ${iconCount(changed)}.`
+			: `“${label}”: nothing changed.`
 	];
-	if (plan.already.length > 0)
+	const already = plan.already.length;
+	if (already > 0)
 		parts.push(
-			`${iconCount(plan.already.length)} ${plan.already.length === 1 ? 'was' : 'were'} already there.`
+			add ? `${iconCount(already)} already had it.` : `${iconCount(already)} didn't have it.`
 		);
 	if (failed > 0) parts.push(`${iconCount(failed)} couldn't be changed (see the list).`);
 	return parts.join(' ');

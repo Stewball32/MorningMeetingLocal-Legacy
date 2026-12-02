@@ -1,15 +1,17 @@
 import { describe, expect, it } from 'vitest';
 import type { IconRecord } from '#lib/pb/types.ts';
 import {
-	categoryResultText,
-	planCategory,
 	planSwitch,
+	planTag,
 	progressText,
 	runLimited,
 	skippedText,
 	someNames,
 	switchActionLabel,
-	switchResultText
+	switchResultText,
+	tagActionLabel,
+	tagResultText,
+	tagsOfIcons
 } from './bulk.ts';
 
 let next = 0;
@@ -23,7 +25,7 @@ function icon(fields: Partial<IconRecord> = {}): IconRecord {
 		image: 'pic.png',
 		for_guests: false,
 		for_calendar: false,
-		category: '',
+		tags: [],
 		...fields
 	} as IconRecord;
 }
@@ -47,16 +49,44 @@ describe('planSwitch', () => {
 	});
 });
 
-describe('planCategory', () => {
-	it('changes the icons with another category (compared like the page)', () => {
-		const animal = icon({ category: 'animals' });
-		const shouty = icon({ category: ' ANIMALS' });
-		const mine = icon({ category: '' });
-		const old = icon({ category: undefined });
-		const plan = planCategory([animal, shouty, mine, old], 'animals');
-		expect(plan.change).toEqual([mine, old]);
-		expect(plan.already).toEqual([animal, shouty]);
-		expect(planCategory([old], '').already).toEqual([old]);
+describe('planTag', () => {
+	it('adds the tag to the icons without it', () => {
+		const tagged = icon({ tags: ['winter00000000a', 'birds000000000a'] });
+		const other = icon({ tags: ['birds000000000a'] });
+		const none = icon();
+		const old = icon({ tags: undefined });
+		const plan = planTag([tagged, other, none, old], 'add', 'winter00000000a');
+		expect(plan).toMatchObject({ mode: 'add', tag: 'winter00000000a' });
+		expect(plan.change).toEqual([other, none, old]);
+		expect(plan.already).toEqual([tagged]);
+	});
+
+	it('takes the tag off the icons with it, and only that tag', () => {
+		const tagged = icon({ tags: ['winter00000000a'] });
+		const sub = icon({ tags: ['birds000000000a'] }); // a sub-tag of the one taken off
+		const plan = planTag([tagged, sub], 'remove', 'animals0000000a');
+		expect(plan.change).toEqual([]);
+		expect(plan.already).toEqual([tagged, sub]);
+		expect(planTag([tagged, sub], 'remove', 'winter00000000a').change).toEqual([tagged]);
+	});
+});
+
+describe('tagsOfIcons', () => {
+	it('lists the tags the icons have, most common first, then in the given order', () => {
+		const icons = [
+			icon({ tags: ['b', 'a'] }),
+			icon({ tags: ['a', 'a'] }), // counted once
+			icon({ tags: ['c'] }),
+			icon({ tags: ['d'] }),
+			icon()
+		];
+		expect(tagsOfIcons(icons, ['d', 'c', 'b', 'a'])).toEqual([
+			{ id: 'a', count: 2 },
+			{ id: 'd', count: 1 },
+			{ id: 'c', count: 1 },
+			{ id: 'b', count: 1 }
+		]);
+		expect(tagsOfIcons([icon()])).toEqual([]);
 	});
 });
 
@@ -135,13 +165,22 @@ describe('words', () => {
 		);
 	});
 
-	it('says what a category change did', () => {
-		const plan = planCategory([icon({ category: 'sky' }), icon(), icon()], 'sky');
-		expect(categoryResultText(plan, 2, 0)).toBe(
-			'Moved 2 icons to Sky & weather. 1 icon was already there.'
+	it('says what adding or removing a tag did', () => {
+		const add = planTag([icon({ tags: ['w'] }), icon(), icon()], 'add', 'w');
+		expect(tagActionLabel('add', 'Winter')).toBe('Adding “Winter”');
+		expect(tagActionLabel('remove', 'Animals › Birds')).toBe('Removing “Animals › Birds”');
+		expect(tagResultText(add, 'Winter', 2, 0)).toBe(
+			'Added “Winter” to 2 icons. 1 icon already had it.'
 		);
-		expect(categoryResultText(planCategory([icon()], ''), 0, 1)).toBe(
-			"My own: nothing changed. 1 icon was already there. 1 icon couldn't be changed (see the list)."
+		expect(tagResultText(add, 'Winter', 1, 1)).toBe(
+			"Added “Winter” to 1 icon. 1 icon already had it. 1 icon couldn't be changed (see the list)."
+		);
+		const remove = planTag([icon({ tags: ['w'] }), icon(), icon()], 'remove', 'w');
+		expect(tagResultText(remove, 'Winter', 1, 0)).toBe(
+			"Removed “Winter” from 1 icon. 2 icons didn't have it."
+		);
+		expect(tagResultText(planTag([icon()], 'remove', 'w'), 'Winter', 0, 0)).toBe(
+			"“Winter”: nothing changed. 1 icon didn't have it."
 		);
 	});
 

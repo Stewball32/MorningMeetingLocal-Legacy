@@ -1,17 +1,27 @@
-// Browsing the Icons page (pure, no PocketBase): the filter (search, "Used for", category, sort),
-// the counts next to each choice, and the view: which icons the grid shows, in what order.
+// Browsing the Icons page (pure, no PocketBase): the filter (search, "Used for", tag, sort), the
+// counts next to each choice, and the view: which icons the grid shows, in what order.
 //
 // The view stays put while the teacher works. It is made when the filter changes (or with Update
 // view) and then only grows or marks:
-// - an icon that changes (a pill flipped, edited, renamed, recategorised, here or in another
-//   window) keeps its tile and place, even when it no longer matches; its tile says so;
+// - an icon that changes (a pill flipped, edited, renamed, tagged or untagged, here or in another
+//   window, or a tag deleted) keeps its tile and place, even when it no longer matches; its tile
+//   says so;
 // - an icon added in another window that matches goes at the end; one added here goes first;
 // - an icon deleted in another window leaves an empty tile; one deleted here goes.
 // viewTiles counts what a fresh view would show differently: "2 icons changed since".
 import { compareByName } from '#lib/editor/list.ts';
 import type { IconRecord } from '#lib/pb/types.ts';
 import { textKey, textRank } from '#lib/search.ts';
-import { categoryLabel, categoryOf, compareCategories, OWN } from './categories.ts';
+import {
+	isBuiltIn,
+	NO_TAG_INDEX,
+	NO_TAGS,
+	parentOf,
+	TAG_PATH,
+	tagFamily,
+	tagsOf,
+	type TagIndex
+} from './tags.ts';
 import { USES, type UseKey } from './uses.ts';
 
 /** "Used for": every icon, the icons on for one use, or those on for none. */
@@ -22,12 +32,15 @@ export interface IconFilter {
 	/** The search, as typed. */
 	query: string;
 	use: UseFilter;
-	/** A category key ('' for "My own"), or null for every category. */
-	category: string | null;
+	/**
+	 * A tag's id (a top-level tag takes in its sub-tags), NO_TAGS for the icons without any, or
+	 * null for every icon.
+	 */
+	tag: string | null;
 	sort: SortKey;
 }
 
-export const NO_FILTER: IconFilter = { query: '', use: 'all', category: null, sort: 'name' };
+export const NO_FILTER: IconFilter = { query: '', use: 'all', tag: null, sort: 'name' };
 
 /** The "Used for" choices, in order (one per use, built from USES). */
 export const USE_FILTERS: readonly { key: UseFilter; label: string }[] = [
@@ -43,7 +56,7 @@ export const SORTS: readonly { key: SortKey; label: string }[] = [
 
 /** Whether the filter shows fewer than every icon (the sort doesn't count). */
 export function isFiltered(filter: IconFilter): boolean {
-	return !!textKey(filter.query) || filter.use !== 'all' || filter.category !== null;
+	return !!textKey(filter.query) || filter.use !== 'all' || filter.tag !== null;
 }
 
 // --- Matching ----------------------------------------------------------------------------------
@@ -74,28 +87,43 @@ interface Matcher {
 	/** 0: the search doesn't find it; 1: its name contains the search; 2: a word starts with it. */
 	search: (icon: IconRecord) => 0 | 1 | 2;
 	use: (icon: IconRecord) => boolean;
-	category: (icon: IconRecord) => boolean;
+	tag: (icon: IconRecord) => boolean;
 	all: (icon: IconRecord) => boolean;
 }
 
-function matcher(filter: IconFilter): Matcher {
+/** The test for the filter's tag: `tags` says which sub-tags a top-level tag takes in. */
+function tagTest(tag: string | null, tags: TagIndex): (icon: IconRecord) => boolean {
+	if (tag === null) return () => true;
+	if (tag === NO_TAGS) return (icon) => tagsOf(icon).length === 0;
+	const family = tagFamily(tags, tag);
+	if (family.size === 1) return (icon) => tagsOf(icon).includes(tag);
+	return (icon) => tagsOf(icon).some((id) => family.has(id));
+}
+
+function matcher(filter: IconFilter, tags: TagIndex): Matcher {
 	const wanted = textKey(filter.query);
 	const search = (icon: IconRecord) => (wanted ? textRank(nameKey(icon), wanted) : 2);
 	const use = (icon: IconRecord) => matchesUse(icon, filter.use);
-	const category = (icon: IconRecord) =>
-		filter.category === null || categoryOf(icon) === filter.category;
+	const tag = tagTest(filter.tag, tags);
 	return {
 		wanted,
 		search,
 		use,
-		category,
-		all: (icon) => use(icon) && category(icon) && search(icon) > 0
+		tag,
+		all: (icon) => use(icon) && tag(icon) && search(icon) > 0
 	};
 }
 
-/** Whether the filter shows this icon (the sort doesn't matter). */
-export function matchesFilter(icon: IconRecord, filter: IconFilter): boolean {
-	return matcher(filter).all(icon);
+/**
+ * Whether the filter shows this icon (the sort doesn't matter). `tags`: every tag, for a top-level
+ * tag's sub-tags.
+ */
+export function matchesFilter(
+	icon: IconRecord,
+	filter: IconFilter,
+	tags: TagIndex = NO_TAG_INDEX
+): boolean {
+	return matcher(filter, tags).all(icon);
 }
 
 // --- Sorting -----------------------------------------------------------------------------------
@@ -135,12 +163,16 @@ function sortedIcons(items: readonly IconRecord[], sort: SortKey): IconRecord[] 
  * The icons the filter shows, in its order: with a search, those with a word that starts with it
  * first, then those that only contain it (like the guest search), each in the sort's order.
  */
-export function filterIcons(items: readonly IconRecord[], filter: IconFilter): IconRecord[] {
-	const test = matcher(filter);
+export function filterIcons(
+	items: readonly IconRecord[],
+	filter: IconFilter,
+	tags: TagIndex = NO_TAG_INDEX
+): IconRecord[] {
+	const test = matcher(filter, tags);
 	const starts: IconRecord[] = [];
 	const contains: IconRecord[] = [];
 	for (const icon of sortedIcons(items, filter.sort)) {
-		if (!test.use(icon) || !test.category(icon)) continue;
+		if (!test.use(icon) || !test.tag(icon)) continue;
 		const rank = test.search(icon);
 		if (rank === 2) starts.push(icon);
 		else if (rank === 1) contains.push(icon);
@@ -150,56 +182,171 @@ export function filterIcons(items: readonly IconRecord[], filter: IconFilter): I
 
 // --- Counts ------------------------------------------------------------------------------------
 
-export interface CategoryCount {
-	key: string;
-	label: string;
-	count: number;
+export interface TagFacets {
+	/**
+	 * For each tag id: how many icons it would show with the search and "Used for" (a top-level
+	 * tag counts its sub-tags' icons too, each icon once).
+	 */
+	counts: ReadonlyMap<string, number>;
+	/** The tags that some icon has (whatever the search), a top-level tag also through a sub-tag. */
+	present: ReadonlySet<string>;
+	/** "All tags": the icons the search and "Used for" show, tagged or not. */
+	all: number;
+	/** "No tags": those of them without any tag. */
+	none: number;
 }
 
 export interface Facets {
-	/** For each "Used for" choice: how many icons it would show with the search and category. */
+	/** For each "Used for" choice: how many icons it would show with the search and tag. */
 	uses: Record<UseFilter, number>;
-	/**
-	 * Every category some icon has, in the page's order, then "My own" (always): how many icons
-	 * each would show with the search and "Used for".
-	 */
-	categories: CategoryCount[];
+	tags: TagFacets;
 	/** How many icons the whole filter shows. */
 	total: number;
 }
 
-/** The counts next to the filter's choices, in one pass over the icons. */
-export function countFacets(items: readonly IconRecord[], filter: IconFilter): Facets {
-	const test = matcher(filter);
+/**
+ * The counts next to the filter's choices, in one pass over the icons. `tags`: every tag, for
+ * the top-level tags' sub-tags.
+ */
+export function countFacets(
+	items: readonly IconRecord[],
+	filter: IconFilter,
+	tags: TagIndex = NO_TAG_INDEX
+): Facets {
+	const test = matcher(filter, tags);
 	const uses = Object.fromEntries(USE_FILTERS.map((choice) => [choice.key, 0])) as Record<
 		UseFilter,
 		number
 	>;
-	const categories = new Map<string, number>([[OWN, 0]]);
+	const counts = new Map<string, number>();
+	const present = new Set<string>();
+	// an icon's tags and their parents, each once
+	const family: string[] = [];
+	let all = 0;
+	let none = 0;
 	let total = 0;
 	for (const icon of items) {
-		const key = categoryOf(icon);
-		if (!categories.has(key)) categories.set(key, 0);
+		const ids = tagsOf(icon);
+		family.length = 0;
+		for (const id of ids) {
+			const parent = parentOf(tags, id);
+			if (!family.includes(id)) family.push(id);
+			if (parent && !family.includes(parent.id)) family.push(parent.id);
+		}
+		for (const id of family) present.add(id);
 		if (test.search(icon) === 0) continue;
-		const inCategory = test.category(icon);
+		const inTag = test.tag(icon);
 		const used = USES.filter((use) => icon[use.field]);
-		if (inCategory) {
+		if (inTag) {
 			uses.all++;
 			for (const use of used) uses[use.key]++;
 			if (used.length === 0) uses.unused++;
 		}
 		if (test.use(icon)) {
-			categories.set(key, (categories.get(key) ?? 0) + 1);
-			if (inCategory) total++;
+			all++;
+			if (ids.length === 0) none++;
+			for (const id of family) counts.set(id, (counts.get(id) ?? 0) + 1);
+			if (inTag) total++;
 		}
 	}
-	return {
-		uses,
-		categories: [...categories.keys()]
-			.sort(compareCategories)
-			.map((key) => ({ key, label: categoryLabel(key), count: categories.get(key) ?? 0 })),
-		total
-	};
+	return { uses, tags: { counts, present, all, none }, total };
+}
+
+export interface TagChip {
+	/** A tag's id; NO_TAGS for "No tags"; null for "All tags" (or "All <tag>" under a tag). */
+	value: string | null;
+	label: string;
+	count: number;
+}
+
+export interface TagChips {
+	/** "All tags", the top-level tags, "No tags". */
+	top: TagChip[];
+	/**
+	 * The second row, for the chosen top-level tag (or the chosen sub-tag's parent) when it has
+	 * sub-tags: "All <tag>", then its sub-tags. Null when there is none.
+	 */
+	sub: { parent: string; chips: TagChip[] } | null;
+	/** The top-level chip that is on: the chosen tag, or the chosen sub-tag's parent. */
+	topValue: string | null;
+}
+
+/**
+ * The tag chips for the toolbar: "All tags", the emoji tool's top-level tags that some icon has
+ * (in its order), the teachers' own tags (all of them, by name), and "No tags", each with how many
+ * icons it would show; then, under a chosen tag with sub-tags, "All <tag>" and the sub-tags (the
+ * same rule). The chosen tag is always listed. `subRowOf`: the top-level tag whose second row is
+ * shown (the page keeps it while a view lasts, so a sub-tag added meanwhile doesn't add a row).
+ */
+export function tagChips(
+	tags: TagIndex,
+	facets: TagFacets,
+	chosen: string | null,
+	subRowOf: string | null
+): TagChips {
+	const count = (id: string) => facets.counts.get(id) ?? 0;
+	const listed = (tag: { id: string; key: string }, on: boolean) =>
+		on || !isBuiltIn(tag) || facets.present.has(tag.id);
+	const chosenTag = chosen ? tags.byId.get(chosen) : undefined;
+	const topValue = chosenTag ? (parentOf(tags, chosenTag.id) ?? chosenTag).id : chosen;
+	const top: TagChip[] = [
+		{ value: null, label: 'All tags', count: facets.all },
+		...tags.top
+			.filter((tag) => listed(tag, tag.id === topValue))
+			.map((tag) => ({ value: tag.id, label: tag.name, count: count(tag.id) })),
+		{ value: NO_TAGS, label: 'No tags', count: facets.none }
+	];
+	const parent = subRowOf ? tags.byId.get(subRowOf) : undefined;
+	const sub =
+		parent && tags.top.includes(parent)
+			? {
+					parent: parent.id,
+					chips: [
+						{ value: parent.id, label: `All ${parent.name}`, count: count(parent.id) },
+						...(tags.children.get(parent.id) ?? [])
+							.filter((tag) => listed(tag, tag.id === chosen))
+							.map((tag) => ({ value: tag.id, label: tag.name, count: count(tag.id) }))
+					]
+				}
+			: null;
+	return { top, sub, topValue };
+}
+
+/**
+ * The same choices in one list, for a select (narrow screens, "Choose from Icons"): "All tags",
+ * each listed top-level tag followed by its listed sub-tags ("Animals › Birds"), "No tags".
+ */
+export function tagChoices(tags: TagIndex, facets: TagFacets, chosen: string | null): TagChip[] {
+	const count = (id: string) => facets.counts.get(id) ?? 0;
+	const listed = (tag: { id: string; key: string }) =>
+		tag.id === chosen || !isBuiltIn(tag) || facets.present.has(tag.id);
+	const chosenTop = chosen ? (parentOf(tags, chosen)?.id ?? chosen) : null;
+	return [
+		{ value: null, label: 'All tags', count: facets.all },
+		...tags.top
+			.filter((tag) => listed(tag) || tag.id === chosenTop)
+			.flatMap((tag) => [
+				{ value: tag.id, label: tag.name, count: count(tag.id) },
+				...(tags.children.get(tag.id) ?? []).filter(listed).map((sub) => ({
+					value: sub.id,
+					label: `${tag.name}${TAG_PATH}${sub.name}`,
+					count: count(sub.id)
+				}))
+			]),
+		{ value: NO_TAGS, label: 'No tags', count: facets.none }
+	];
+}
+
+/**
+ * The top-level tag whose sub-tags get a second row of chips for this choice: the chosen tag (or
+ * the chosen sub-tag's parent) when it has sub-tags; null otherwise.
+ */
+export function subRowFor(tags: TagIndex, chosen: string | null): string | null {
+	if (!chosen) return null;
+	const tag = tags.byId.get(chosen);
+	if (!tag) return null;
+	const top = parentOf(tags, tag.id) ?? tag;
+	return tags.children.has(top.id) ? top.id : null;
 }
 
 // --- The view ----------------------------------------------------------------------------------
@@ -229,9 +376,13 @@ function view(
 	return { filter, order, inView: new Set(order), names, known, placed };
 }
 
-/** A fresh view of the icons for a filter. */
-export function makeView(items: readonly IconRecord[], filter: IconFilter): IconView {
-	const shown = filterIcons(items, filter);
+/** A fresh view of the icons for a filter (`tags`: every tag, for a top-level tag's sub-tags). */
+export function makeView(
+	items: readonly IconRecord[],
+	filter: IconFilter,
+	tags: TagIndex = NO_TAG_INDEX
+): IconView {
+	const shown = filterIcons(items, filter, tags);
 	return view(
 		filter,
 		shown.map((icon) => icon.id),
@@ -245,8 +396,12 @@ export function makeView(items: readonly IconRecord[], filter: IconFilter): Icon
  * Brings the view up to date with the list after a change (a live update, a reload): new icons
  * that match go at the end. Returns the same view when there is nothing new.
  */
-export function syncView(current: IconView, items: readonly IconRecord[]): IconView {
-	const test = matcher(current.filter);
+export function syncView(
+	current: IconView,
+	items: readonly IconRecord[],
+	tags: TagIndex = NO_TAG_INDEX
+): IconView {
+	const test = matcher(current.filter, tags);
 	const added = items.filter((icon) => !current.known.has(icon.id) && test.all(icon));
 	if (added.length === 0) return current;
 	const order = [...current.order, ...added.map((icon) => icon.id)];
@@ -302,9 +457,13 @@ export interface ViewTiles {
 	changed: number;
 }
 
-/** The view's tiles with the icons as they are now. */
-export function viewTiles(current: IconView, items: readonly IconRecord[]): ViewTiles {
-	const test = matcher(current.filter);
+/** The view's tiles with the icons (and tags) as they are now. */
+export function viewTiles(
+	current: IconView,
+	items: readonly IconRecord[],
+	tags: TagIndex = NO_TAG_INDEX
+): ViewTiles {
+	const test = matcher(current.filter, tags);
 	const byId = new Map(items.map((icon) => [icon.id, icon]));
 	let changed = 0;
 	let shown = 0;
