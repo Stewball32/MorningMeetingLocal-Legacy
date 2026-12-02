@@ -518,20 +518,29 @@ async function importIcons() {
 	for (const [index, icon] of order.entries()) {
 		// Each tag is made when its first icon comes in: only the tags this import puts icons in.
 		const tagId = tags ? await tags.id(icon.tag) : null;
+		let withoutTag = tags && !tagId ? tags.problems.get(icon.tag) : ''; // why, when it has none
 		let outcome;
 		if (tags?.stopped) outcome = { stop: true, reason: tags.stopped };
 		else {
-			if (tags && !tagId) untagged.push({ icon, reason: tags.problems.get(icon.tag) });
 			outcome = await createIcon(base, icon, tagId ? [tagId] : []);
 			if (outcome.tagGone) {
-				// deleted on the Icons page since it was found or made: the icon comes in without it
-				untagged.push({ icon, reason: 'its tag was deleted meanwhile' });
-				outcome = await createIcon(base, icon, []);
+				// deleted on the Icons page since it was found or made: made again, as import makes the
+				// tags of the icons it adds; still gone, the icon comes in without it
+				const again = await tags.idAgain(icon.tag);
+				if (tags.stopped) outcome = { stop: true, reason: tags.stopped };
+				else {
+					if (again) outcome = await createIcon(base, icon, [again]);
+					if (!again || outcome.tagGone) {
+						withoutTag = tags.problems.get(icon.tag) ?? 'its tag was deleted meanwhile';
+						outcome = await createIcon(base, icon, []);
+					}
+				}
 			}
 		}
 		if (outcome.ok) {
 			added++;
 			if (groupOf(icon).forGuests) addedForGuests++;
+			if (withoutTag) untagged.push({ icon, reason: withoutTag });
 		} else if (outcome.notUnique) {
 			skipped++;
 			console.log(`  skipping ${icon.name}: someone added it meanwhile`);
@@ -552,12 +561,16 @@ async function importIcons() {
 			(notTried ? `, ${notTried} not tried.` : '.')
 	);
 	for (const { icon, reason } of failed) console.log(`  failed: ${icon.name}: ${reason}`);
-	const addedUntagged = untagged.filter(({ icon }) => !failed.some((entry) => entry.icon === icon));
-	if (addedUntagged.length) {
+	if (untagged.length) {
 		console.log(
-			`${plural(addedUntagged.length, 'icon')} came in without ${addedUntagged.length === 1 ? 'its tag' : 'their tags'}:`
+			`${plural(untagged.length, 'icon')} came in without ${untagged.length === 1 ? 'its tag' : 'their tags'}:`
 		);
-		for (const { icon, reason } of addedUntagged) console.log(`  ${icon.name}: ${reason}`);
+		for (const reason of new Set(untagged.map((entry) => entry.reason))) {
+			const names = untagged
+				.filter((entry) => entry.reason === reason)
+				.map(({ icon }) => icon.name);
+			console.log(`  ${names.join(', ')}: ${reason}`);
+		}
 		console.log('Run tag to add them once that is fixed.');
 		process.exitCode = 1;
 	}
@@ -851,15 +864,33 @@ class TagMaker {
 		return { reason: `its name "${tag.name}" stayed taken` };
 	}
 
-	/** Lists the tags again (after someone else made one). */
+	/**
+	 * Lists the tags again, as they are now: after someone else made one, or deleted one (which
+	 * id() then makes again). Returns { stop, reason } when PocketBase can't list them.
+	 */
 	async reload() {
+		let records;
 		try {
-			for (const record of await listRecords(this.base, 'icon_tags', TAG_FIELDS)) this.know(record);
-			return {};
+			records = await listRecords(this.base, 'icon_tags', TAG_FIELDS);
 		} catch (error) {
 			if (!(error instanceof Stop)) throw error;
-			return { stop: true, reason: error.message.replace(/ Nothing was changed\.$/, '') };
+			this.stopped = error.message.replace(/ Nothing was changed\.$/, '');
+			return { stop: true, reason: this.stopped };
 		}
+		this.byKey.clear();
+		this.byId.clear();
+		this.names.clear();
+		for (const record of records) this.know(record);
+		return {};
+	}
+
+	/**
+	 * The id of the tag with this key, after one an icon was given turned out deleted (on the
+	 * Icons page, meanwhile): the tags listed again, and that one made again. Null when it can't be.
+	 */
+	async idAgain(key) {
+		if ((await this.reload()).stop) return null;
+		return this.id(key);
 	}
 
 	/** Prints the tags it made, or `verb` ("Would make") them. */
@@ -868,7 +899,10 @@ class TagMaker {
 			console.log(`${verb} no tags: the ones needed are there already.`);
 			return;
 		}
-		const made = this.made.toSorted((x, y) => x.tag.sort - y.tag.sort);
+		// a tag deleted meanwhile and made again counts once
+		const made = [...new Map(this.made.map((entry) => [entry.tag.key, entry])).values()].sort(
+			(x, y) => x.tag.sort - y.tag.sort
+		);
 		console.log(
 			`${verb} ${plural(made.length, 'tag')}: ${made.map(({ tag }) => this.label(tag.key)).join(', ')}.`
 		);
@@ -996,11 +1030,21 @@ async function tagIcons() {
 	let notTried = 0;
 	for (const [index, entry] of plan.entries()) {
 		const tagId = await tags.id(entry.icon.tag);
-		const outcome = tags.stopped
+		let outcome = tags.stopped
 			? { stop: true, reason: tags.stopped }
 			: tagId
 				? await addTag(base, entry.record.id, tagId)
 				: { reason: tags.problems.get(entry.icon.tag) };
+		if (outcome.tagGone) {
+			// deleted on the Icons page meanwhile: made again once (tag puts the emoji's tags back)
+			const again = await tags.idAgain(entry.icon.tag);
+			outcome = tags.stopped
+				? { stop: true, reason: tags.stopped }
+				: again
+					? await addTag(base, entry.record.id, again)
+					: { reason: tags.problems.get(entry.icon.tag) };
+			if (outcome.tagGone) outcome = { reason: 'its tag was deleted meanwhile (run tag again)' };
+		}
 		if (outcome.ok) done.push(entry);
 		else if (outcome.hadIt) hadIt++;
 		else if (outcome.gone) gone++;
@@ -1030,8 +1074,8 @@ async function tagIcons() {
 
 /**
  * Adds the tag to one icon, unless it has it by now (read again just before); its other tags stay
- * (PocketBase's "tags+" adds to them). Returns ok, hadIt, gone (deleted meanwhile), or a reason;
- * `stop`: the next ones would fail the same way.
+ * (PocketBase's "tags+" adds to them). Returns ok, hadIt, gone (deleted meanwhile), tagGone (the
+ * tag was deleted meanwhile), or a reason; `stop`: the next ones would fail the same way.
  */
 async function addTag(base, id, tagId) {
 	const path = `/api/collections/icons/records/${encodeURIComponent(id)}`;
@@ -1047,8 +1091,7 @@ async function addTag(base, id, tagId) {
 		});
 		if (answer.status === 200 && answer.json) return { ok: true };
 		if (answer.status === 404 && answer.json) return { gone: true };
-		if (answer.status === 400 && answer.json?.data?.tags)
-			return { reason: 'its tag was deleted meanwhile (run tag again)' };
+		if (answer.status === 400 && answer.json?.data?.tags) return { tagGone: true };
 		return problemOf(answer, [401, 403]);
 	} catch (error) {
 		if (error instanceof Unreachable)
