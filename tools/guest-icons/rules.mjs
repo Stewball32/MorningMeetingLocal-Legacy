@@ -216,8 +216,12 @@ export const MOVES = {
 };
 
 const ALCOHOL_REASON = 'alcohol';
+// Devils are out as a costume many schools ask to leave out, not as religion: the baby angel
+// stays as a Christmas decoration (KEPT), as holiday decorations do. To let the devils in, delete
+// the three `: DEVIL` lines of EXCLUDE and rebuild; to leave the angel out too, move it from KEPT
+// to EXCLUDE.
 const DEVIL =
-	'a devil, a religious figure to some families (many schools ask for no devil costumes)';
+	'a devil, or a mask that looks like one (horns): many schools ask for no devil costumes, and some families object to devils';
 const COUPLE = 'a kissing couple, or a couple with a heart';
 const RELIGIOUS = 'a religious symbol (a public school stays neutral)';
 const DEATH = 'death (a funeral or a grave)';
@@ -249,6 +253,7 @@ export const EXCLUDE = {
 	'woozy face': 'looks drunk, and Face With Spiral Eyes says "dizzy"',
 	'smiling face with horns': DEVIL,
 	'angry face with horns': DEVIL,
+	ogre: DEVIL, // a Japanese oni mask, but Noto draws a red devil: horns and fangs
 	'fight cloud': 'a fight (violence)',
 	// People & hands
 	'middle finger': 'a rude gesture',
@@ -372,11 +377,11 @@ export const KEPT = {
 	skull: 'Halloween (a skeleton costume)',
 	'skull and crossbones': 'pirates, and the poison warning',
 	ghost: 'Halloween',
-	ogre: 'a monster mask (Halloween, and the Japanese Setsubun festival)',
-	goblin: 'a monster mask (Halloween)',
+	goblin: 'a long-nosed festival mask (a Japanese tengu), no horns: not a devil (Halloween)',
 	vampire: 'Halloween',
 	zombie: 'Halloween',
-	'baby angel': 'a Christmas decoration (holiday decorations stay)',
+	'baby angel':
+		'a Christmas decoration (holiday decorations stay; the devils are out as a costume, not as religion)',
 	'smiling face with halo': 'a feelings face ("being good")',
 	'face with crossed-out eyes': 'a cartoon "knocked out" or dizzy face',
 	'exploding head': 'a feelings face ("mind blown")',

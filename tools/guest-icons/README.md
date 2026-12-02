@@ -20,7 +20,7 @@ There are two kinds:
 | `art`      |        7 | Art                        | yes        | always                        |
 | `vehicles` |       73 | Vehicles                   | no         | with `--all`                  |
 | `sky`      |       48 | Sky & weather              | no         | with `--all`                  |
-| `smileys`  |      164 | Faces                      | no         | with `--all`                  |
+| `smileys`  |      163 | Faces                      | no         | with `--all`                  |
 | `people`   |      338 | People & hands             | no         | with `--all`                  |
 | `places`   |       62 | Places                     | no         | with `--all`                  |
 | `events`   |       23 | Holidays & events          | no         | with `--all`                  |
@@ -127,15 +127,20 @@ in (`kept`), each with a one-line reason. In short:
   death and graves, violence (the fight cloud), rude gestures (the middle finger, the sign of the
   horns), the swearing face, kissing couples and couples with a heart, the lips and the kiss mark,
   anything sexualised (the biting lip, the "bunny girl" dancers, the love hotel), the pile of poo
-  and the vomiting face, the woozy (drunk-looking) face, the devil faces, religious symbols and
-  places of worship, star signs, and the symbols that are words or buttons rather than pictures.
+  and the vomiting face, the woozy (drunk-looking) face, devils (the two horned faces, and the
+  ogre, which Noto draws as a red devil with horns and fangs), religious symbols and places of
+  worship, star signs, and the symbols that are words or buttons rather than pictures.
 - **In, as holiday decorations:** the Christmas tree, Santa, the menorah, the diya lamp, the
   jack-o-lantern, the red envelope, the firecracker. The menorah and the diya lamp are under
   Holidays & events.
-- **In, as judgement calls:** the skull, the ghost, vampires and zombies (Halloween), the baby
-  angel (a Christmas decoration), the money bag, the axe (a woodcutter's tool), the face with a
-  halo, the folded hands ("please", "thank you"), the tongue (taste). `kept` in `manifest.json`
-  has the rest.
+- **In, as judgement calls:** the skull, the ghost, the goblin mask (no horns), vampires and
+  zombies (Halloween), the money bag, the axe (a woodcutter's tool), the face with a halo, the
+  folded hands ("please", "thank you"), the tongue (taste). `kept` in `manifest.json` has the rest.
+- **Devils out, the baby angel in:** the devils are left out as a costume many schools ask
+  children not to wear, not as religion. The baby angel stays as a Christmas decoration, like the
+  menorah. If you see it differently, delete the angel on the Icons page. To let the devils in
+  instead, delete their three `DEVIL` lines in `rules.mjs` and rebuild the list (see "For whoever
+  maintains this").
 
 Don't want one? Delete it on the Icons page (it comes back if you run `import` again for its
 group), or leave its group out with `--groups`.

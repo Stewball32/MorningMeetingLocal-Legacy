@@ -251,6 +251,34 @@ test('a subgroup left out keeps only its exceptions; holiday decorations and jud
 	assert.match(pick(result, 'Keycap: #').reason, /keypad/);
 });
 
+test('one rule for devils: the horned faces and the ogre are out alike; the angel and the goblin stay', () => {
+	const result = selectIcons(
+		parseEmojiTest(
+			emojiTest({
+				'face-negative': [line('smiling face with horns'), line('angry face with horns')],
+				'face-costume': [line('ogre'), line('goblin'), line('ghost')],
+				'person-fantasy': [line('baby angel'), line('vampire')]
+			})
+		)
+	);
+	const devils = ['Smiling Face With Horns', 'Angry Face With Horns', 'Ogre'].map((name) =>
+		result.excluded.find((entry) => entry.name === name)
+	);
+	for (const entry of devils) assert.ok(entry, 'a devil is left out');
+	// the same reason for all three, and not religion: the baby angel stays
+	assert.equal(new Set(devils.map((entry) => entry.reason)).size, 1);
+	assert.match(devils[0].reason, /devil/);
+	assert.doesNotMatch(devils[0].reason, /religio/);
+	const kept = (name) => result.kept.find((entry) => entry.name === name)?.reason ?? '';
+	assert.match(kept('Baby Angel'), /decoration/);
+	assert.match(kept('Goblin'), /no horns/);
+	for (const name of ['Baby Angel', 'Goblin', 'Ghost', 'Vampire'])
+		assert.ok(
+			result.wanted.some((entry) => entry.name === name),
+			name
+		);
+});
+
 // --- groups ---------------------------------------------------------------------------------------
 
 test('the groups are the categories of the shared contract, in its order', () => {
@@ -464,7 +492,10 @@ test('manifest: what the spec leaves out is out; holiday decorations and the gue
 		'Om',
 		'Place Of Worship',
 		'Love Hotel',
-		'No One Under Eighteen'
+		'No One Under Eighteen',
+		'Smiling Face With Horns',
+		'Angry Face With Horns',
+		'Ogre'
 	])
 		assert.ok(!names.has(nameKey(name)), `${name} is left out`);
 	for (const entry of manifest.excluded) assert.ok(entry.reason?.length > 3, entry.name);
@@ -480,7 +511,9 @@ test('manifest: what the spec leaves out is out; holiday decorations and the gue
 		'Grinning Face',
 		'Teacher',
 		'School',
-		'Alarm Clock'
+		'Alarm Clock',
+		'Baby Angel',
+		'Goblin'
 	])
 		assert.ok(names.has(nameKey(name)), `${name} is in`);
 	const count = (key) => manifest.icons.filter((icon) => icon.group === key).length;
