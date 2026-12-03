@@ -252,14 +252,23 @@
 		</div>
 	{/if}
 
-	<div class="flex h-8 items-center gap-3 overflow-hidden text-sm whitespace-nowrap" data-results>
-		<p class="font-semibold" aria-live="polite" aria-atomic="true" data-results-count>
+	<!--
+		One line of a fixed height. On narrow screens it says "147 changed" (not "147 icons changed
+		since"), and only that text is ever cut short: the buttons always show in full. The spaces sit
+		outside the hidden words (Svelte drops a space that starts an element; the browser shows one
+		space where two meet), so the text itself always reads "147 icons changed since".
+	-->
+	<div
+		class="flex h-8 items-center gap-2 overflow-hidden text-sm whitespace-nowrap sm:gap-3"
+		data-results
+	>
+		<p class="shrink-0 font-semibold" aria-live="polite" aria-atomic="true" data-results-count>
 			{icons(shown)}
 		</p>
 		{#if filtered}
 			<button
 				type="button"
-				class="btn preset-tonal px-2.5 py-0.5 text-sm"
+				class="btn preset-tonal shrink-0 px-2.5 py-0.5 text-sm"
 				onclick={onClear}
 				data-clear-filters
 			>
@@ -267,12 +276,13 @@
 			</button>
 		{/if}
 		{#if changed > 0}
-			<p class="opacity-80" data-changed>
-				{icons(changed)} changed since
+			<p class="min-w-0 truncate opacity-80" title="{icons(changed)} changed since" data-changed>
+				{number(changed)} <span class="hidden sm:inline">{changed === 1 ? 'icon' : 'icons'}</span>
+				changed <span class="hidden sm:inline">since</span>
 			</p>
 			<button
 				type="button"
-				class="btn preset-tonal-primary px-2.5 py-0.5 text-sm"
+				class="btn preset-tonal-primary shrink-0 px-2.5 py-0.5 text-sm"
 				onclick={onUpdate}
 				data-update-view
 			>
