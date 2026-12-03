@@ -135,6 +135,26 @@ describe('searchTags', () => {
 		expect(names(searchTags(index, '', [winter.id, birds.id]))).toEqual(['Birds', 'Winter']);
 		expect(names(searchTags(index, 'w', [winter.id, birds.id]))).toEqual(['Winter']);
 	});
+
+	it("follows a top-level tag's new name in its sub-tags' labels (their records stay the same)", () => {
+		const before = indexTags([...list]);
+		// searched once before the rename
+		expect(names(searchTags(before, 'animals › bir'))).toEqual(['Birds']);
+		// the rename replaces only the parent's record (the page's list, or a live update)
+		const creatures = { ...animals, name: 'Creatures' };
+		const after = indexTags(list.map((each) => (each === animals ? creatures : each)));
+		expect(after.byId.get(birds.id)).toBe(birds);
+		expect(names(searchTags(after, 'creatures'))).toEqual([
+			'Creatures',
+			'Birds',
+			'Insects',
+			'dinosaurs'
+		]);
+		expect(names(searchTags(after, 'creatures › bir'))).toEqual(['Birds']);
+		expect(searchTags(after, 'animals')).toEqual([]);
+		// and the list from before still reads as before
+		expect(names(searchTags(before, 'animals › bir'))).toEqual(['Birds']);
+	});
 });
 
 describe('names', () => {

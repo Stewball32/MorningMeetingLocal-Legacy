@@ -175,8 +175,11 @@ export function tagNameProblem(name: string, tags: readonly IconTag[], exceptId?
 	return '';
 }
 
-// Each tag's label as the tag search compares it (a renamed tag is a new record: a new key)
-const labelKeys = new WeakMap<IconTag, string>();
+// Each label as the tag search compares it, by the label itself (not by the tag's record:
+// renaming a top-level tag changes its sub-tags' labels, "Creatures › Birds", while their records
+// stay the same). Only this class's tags and their earlier names; emptied if it ever gets big.
+const labelKeys = new Map<string, string>();
+const LABEL_KEYS_MAX = 2000;
 
 /**
  * The tags whose name (or "Parent › name") has the search in it: those with a word that starts
@@ -191,10 +194,12 @@ export function searchTags(index: TagIndex, query: string, ids?: readonly string
 	const starts: IconTag[] = [];
 	const contains: IconTag[] = [];
 	for (const tag of list) {
-		let key = labelKeys.get(tag);
+		const label = tagLabel(index, tag.id);
+		let key = labelKeys.get(label);
 		if (key === undefined) {
-			key = textKey(tagLabel(index, tag.id));
-			labelKeys.set(tag, key);
+			if (labelKeys.size >= LABEL_KEYS_MAX) labelKeys.clear();
+			key = textKey(label);
+			labelKeys.set(label, key);
 		}
 		const rank = textRank(key, wanted);
 		if (rank === 2) starts.push(tag);
