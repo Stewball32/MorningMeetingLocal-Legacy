@@ -2,12 +2,13 @@
 // since the view was made, "147 icons changed since" (read in full by screen readers on wide
 // screens, in the tooltip, and by the browser suites) and Update view. On narrow screens it reads
 // "147 changed", and only that text can be cut short, never the buttons. The real widths
-// are checked in the browsers (480 to 1920 wide).
+// are checked in the browsers (480 to 1920 wide). The tag chips' two rows each scroll sideways
+// inside the toolbar, never the page.
 import { fireEvent, render } from '@testing-library/svelte';
 import { describe, expect, it, vi } from 'vitest';
-import type { IconRecord } from '#lib/pb/types.ts';
+import type { IconRecord, IconTag } from '#lib/pb/types.ts';
 import { countFacets, NO_FILTER } from './browse.ts';
-import { NO_TAG_INDEX } from './tags.ts';
+import { indexTags, NO_TAG_INDEX } from './tags.ts';
 
 const IconToolbar = (await import('./IconToolbar.svelte')).default;
 
@@ -73,5 +74,49 @@ describe('the results line', () => {
 		const { q } = setup({ changed: 1 });
 		expect(q('[data-changed]')?.textContent?.trim()).toBe('1 icon changed since');
 		expect(q('[data-changed]')?.title).toBe('1 icon changed since');
+	});
+});
+
+describe('the tag chips', () => {
+	// Things has 14 sub-tags: their row is far wider than the toolbar
+	const tagList = [
+		{ id: 'things', name: 'Things', parent: '', key: 'objects', sort: 1400 },
+		...Array.from({ length: 14 }, (_, n) => ({
+			id: `sub${n}`,
+			name: `Sub-tag number ${n}`,
+			parent: 'things',
+			key: `objects/sub${n}`,
+			sort: 1401 + n
+		}))
+	] as unknown as IconTag[];
+	const index = indexTags(tagList);
+	const tagged = tagList.map((tag, n) => ({
+		id: `icon${n}`,
+		name: `Icon ${n}`,
+		for_guests: false,
+		for_calendar: false,
+		tags: [tag.id]
+	})) as unknown as IconRecord[];
+
+	it('keeps both rows inside the toolbar: each scrolls sideways in itself, never the page', () => {
+		const filter = { ...NO_FILTER, tag: 'things' };
+		const { q } = setup({
+			tagsOn: true,
+			tags: index,
+			filter,
+			facets: countFacets(tagged, filter, index),
+			subRowOf: 'things',
+			shown: tagged.length
+		});
+		const top = q('[data-tag-chips]')!;
+		const sub = q('[data-subtag-chips]')!;
+		expect(sub.querySelectorAll('label')).toHaveLength(15);
+		// a fieldset is as wide as its content unless min-w-0 lets it shrink: without it, Things'
+		// second row made the page 1,602 px wide at 1366 (the integration walk)
+		for (const row of [top, sub]) {
+			expect(row.tagName).toBe('FIELDSET');
+			expect(row.className.split(' ')).toContain('min-w-0');
+			expect(row.querySelector('div')?.className).toContain('overflow-x-scroll');
+		}
 	});
 });

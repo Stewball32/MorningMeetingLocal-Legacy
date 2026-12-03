@@ -201,7 +201,7 @@
 			</button>
 		</div>
 		{#if chips.sub}
-			<fieldset class="hidden sm:block" data-subtag-chips>
+			<fieldset class="hidden min-w-0 sm:block" data-subtag-chips>
 				<legend class="sr-only">Under {subParent?.name}</legend>
 				<div
 					class="border-surface-300-700 -mx-1 flex [scrollbar-width:thin] gap-2 overflow-x-scroll border-l-4 px-1 py-1 pl-2"
