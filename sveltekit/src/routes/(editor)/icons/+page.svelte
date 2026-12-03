@@ -15,6 +15,7 @@
 	import NoticeBar from '#lib/editor/NoticeBar.svelte';
 	import { Notices } from '#lib/editor/notices.svelte.ts';
 	import OfflineNotice from '#lib/editor/OfflineNotice.svelte';
+	import { keepScrollbarPlace } from '#lib/editor/scrollbar.ts';
 	import {
 		countFacets,
 		dropFromView,
@@ -113,6 +114,9 @@
 	const notices = new Notices();
 
 	onMount(() => icons.start());
+	// Select's room for its bar (or a short filter, an icon added live) can make the page just
+	// taller than the window: the scrollbar keeps its place, so the tiles never move sideways
+	onMount(() => keepScrollbarPlace());
 	onDestroy(() => {
 		icons.stop();
 		tagList.stop();
