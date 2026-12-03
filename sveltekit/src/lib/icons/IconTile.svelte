@@ -50,7 +50,6 @@
 
 	const duration = $derived(prefersReducedMotion.current ? 0 : 250);
 	const warn = $derived(!!icon && needsPicture(icon));
-	const columns = `grid-template-columns: repeat(${USES.length}, minmax(0, 1fr))`;
 </script>
 
 <li
@@ -103,13 +102,17 @@
 					{icon.name}
 				</span>
 			</button>
-			<div class="grid shrink-0 gap-1 pt-1" style={columns}>
+			<!--
+				The pills share the row by the length of their words (flex-auto), not in equal halves:
+				"Calendar" fits on the narrowest tile. Their words never change, so neither do their sizes.
+			-->
+			<div class="flex shrink-0 gap-1 pt-1" data-pills>
 				{#each USES as use (use.key)}
 					{@const on = !!icon[use.field]}
 					{@const saving = busy.includes(use.field)}
 					<button
 						type="button"
-						class="focus-visible:outline-primary-500 h-7 min-w-0 truncate rounded-full border-2 px-1.5 text-xs font-semibold focus-visible:outline-4 focus-visible:outline-offset-1 {on
+						class="focus-visible:outline-primary-500 h-7 min-w-0 flex-auto truncate rounded-full border-2 px-1.5 text-xs font-semibold focus-visible:outline-4 focus-visible:outline-offset-1 {on
 							? 'preset-filled-primary-500 border-primary-500'
 							: 'border-surface-400-600 hover:bg-surface-200-800 bg-transparent'} {saving
 							? 'cursor-progress opacity-60'

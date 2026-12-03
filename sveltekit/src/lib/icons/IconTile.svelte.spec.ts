@@ -85,7 +85,7 @@ describe('IconTile', () => {
 			pills: [...view.container.querySelectorAll('[data-use]')].map((pill) =>
 				pill.className
 					.split(' ')
-					.filter((c) => /^(h-|w-|px-|py-|text-|border-2|truncate)/.test(c))
+					.filter((c) => /^(h-|w-|px-|py-|text-|border-2|truncate|flex-|min-w-)/.test(c))
 					.join(' ')
 			),
 			count: view.container.querySelectorAll('*').length
@@ -94,6 +94,11 @@ describe('IconTile', () => {
 		await view.rerender({ icon: { ...fox, for_guests: false, for_calendar: true } });
 		expect(shape()).toEqual(before);
 		expect(before.li).toEqual(['h-44']);
+		// each pill as wide as its word needs, sharing what is left ("Calendar" isn't cut short)
+		expect(before.pills).toEqual([
+			'h-7 min-w-0 flex-auto truncate border-2 px-1.5 text-xs',
+			'h-7 min-w-0 flex-auto truncate border-2 px-1.5 text-xs'
+		]);
 	});
 
 	it("ignores a busy pill's clicks, and says it is busy", async () => {
