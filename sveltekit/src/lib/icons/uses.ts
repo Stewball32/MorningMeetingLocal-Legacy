@@ -1,6 +1,6 @@
-// Where an icon can be used. Each use is one switch on every row and in the form, one group in
-// the list, and one kind of record counted before an icon is deleted. Everything on the Icons
-// page is built from this table.
+// Where an icon can be used. Each use is one pill on every tile and one switch in the form, one
+// "Used for" choice and two bulk actions (on, off), and one kind of record counted before an icon
+// is deleted. Everything on the Icons page is built from this table.
 //
 // Adding a use later (say "Feelings", if the emotions come back) is one more entry here plus one
 // migration that adds its `for_*` bool to `icons` (and the relation that points at icons, e.g.
@@ -15,15 +15,15 @@ export interface Use {
 	key: string;
 	/** The icon's bool field: on means the icon is offered for this use. */
 	field: UseField;
-	/** The switch's label. */
+	/** The switch's label (and the "Used for" filter's). */
 	label: string;
-	/** The list group's title. */
+	/** The pill on each icon's tile (its screen-reader name is "<label>: <icon name>"). */
+	pill: string;
+	/** "For guests": what an icon on for it is (in messages: "no longer offered for guests"). */
 	group: string;
-	/** The list group's description. */
-	description: string;
 	/** Under the switch in the form. */
 	help: string;
-	/** The group's Add button. */
+	/** The empty page's Add button for it. */
 	addLabel: string;
 	/** The records that point at an icon for this use, counted before a delete. */
 	usedBy: {
@@ -34,6 +34,8 @@ export interface Use {
 		thing: string;
 		/** What happens to them when the icon is deleted. */
 		afterDelete: string;
+		/** The same when several icons are deleted at once. */
+		afterDeleteMany: string;
 	};
 	/** The message after the switch was turned on in the list; `name` is the icon's. */
 	turnedOn: (name: string) => string;
@@ -46,16 +48,16 @@ export const USES = [
 		key: 'guests',
 		field: 'for_guests',
 		label: 'Guests',
+		pill: 'Guest',
 		group: 'For guests',
-		description:
-			'Offered to new guests ("Add New Guest" on the guest screen, which gives the guest a copy of the picture). Guests need a picture.',
 		help: 'Offered to guests when they check in. Needs a picture.',
 		addLabel: 'Add guest icon',
 		usedBy: {
 			collection: 'guest_dailies',
 			field: 'avatar',
 			thing: 'guest check-in',
-			afterDelete: 'past guest check-ins that used it show the default picture instead'
+			afterDelete: 'past guest check-ins that used it show the default picture instead',
+			afterDeleteMany: 'past guest check-ins that used them show the default picture instead'
 		},
 		turnedOn: (name) => `${name} is now offered to guests when they check in.`,
 		turnedOff: (name) => `${name} is no longer offered to guests. Past check-ins keep its picture.`
@@ -64,9 +66,8 @@ export const USES = [
 		key: 'calendar',
 		field: 'for_calendar',
 		label: 'Calendar',
+		pill: 'Calendar',
 		group: 'For the calendar',
-		description:
-			'Offered as the picture of a calendar observance (on the Calendar Observances page).',
 		help: 'Offered as the picture of a calendar observance.',
 		addLabel: 'Add calendar icon',
 		usedBy: {
@@ -74,7 +75,9 @@ export const USES = [
 			field: 'icon',
 			thing: 'calendar observance',
 			afterDelete:
-				'calendar observances that used it lose this picture (they show their own picture or the default one)'
+				'calendar observances that used it lose this picture (they show their own picture or the default one)',
+			afterDeleteMany:
+				'calendar observances that used them lose that picture (they show their own picture or the default one)'
 		},
 		turnedOn: (name) => `${name} can now be picked for calendar observances.`,
 		turnedOff: (name) =>

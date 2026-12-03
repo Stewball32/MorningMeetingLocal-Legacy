@@ -189,4 +189,93 @@ describe('LiveList', () => {
 		expect(list.status).toBe('loading');
 		expect(watches).toHaveLength(0);
 	});
+	it('tells onChange after a load and after each live change (not after its own upsert)', async () => {
+		const { load, pending } = controlledLoads();
+		const seen: string[][] = [];
+		const list = new LiveList<Item>({
+			collection: 'items',
+			load,
+			doing: 'load the items',
+			onChange: (items) => seen.push(items.map((i) => i.name))
+		});
+		list.start();
+		pending[0].resolve([item('a')]);
+		await flush();
+		expect(seen).toEqual([['a']]);
+		watches[0].watch.onChange(event('create', item('b')));
+		watches[0].watch.onChange(event('delete', item('a')));
+		expect(seen).toEqual([['a'], ['a', 'b'], ['b']]);
+		list.upsert(item('c'));
+		list.remove('b');
+		expect(seen).toHaveLength(3);
+		list.stop();
+	});
+
+	it('with batch, applies a burst of live changes at once, in order (one onChange)', async () => {
+		const { load, pending } = controlledLoads();
+		const seen: string[][] = [];
+		const list = new LiveList<Item>({
+			collection: 'items',
+			load,
+			doing: 'load the items',
+			keep: (record) => record.on !== false,
+			batch: true,
+			onChange: (items) => seen.push(items.map((i) => i.name))
+		});
+		list.start();
+		pending[0].resolve([item('a'), item('b'), item('c')]);
+		await flush();
+		pending[1].resolve([item('a'), item('b'), item('c')]);
+		await flush();
+		seen.length = 0;
+		const { watch } = watches[0];
+		watch.onChange(event('update', item('a', 'A1')));
+		watch.onChange(event('delete', item('b')));
+		watch.onChange(event('create', item('d')));
+		watch.onChange(event('update', item('a', 'A2')));
+		watch.onChange(event('update', item('c', 'c', false))); // `keep` takes it out
+		watch.onChange(event('create', item('e')));
+		watch.onChange(event('delete', item('e')));
+		// nothing yet: they wait for the end of the task
+		expect(list.items.map((i) => i.name)).toEqual(['a', 'b', 'c']);
+		await flush();
+		expect(list.items.map((i) => i.name)).toEqual(['A2', 'd']);
+		expect(seen).toEqual([['A2', 'd']]);
+		// a load first applies what is still waiting (so none lands on its newer answer)
+		watch.onChange(event('update', item('d', 'D-old')));
+		list.load();
+		expect(list.items.map((i) => i.name)).toEqual(['A2', 'D-old']);
+		pending[2].resolve([item('a', 'A2'), item('d', 'D-new')]);
+		await flush();
+		expect(list.items.map((i) => i.name)).toEqual(['A2', 'D-new']);
+		// stopped: what waits is dropped
+		watch.onChange(event('create', item('f')));
+		list.stop();
+		await flush();
+		expect(list.items.map((i) => i.name)).toEqual(['A2', 'D-new']);
+	});
+
+	it('puts several records in, and takes several out, at once', async () => {
+		const { load, pending } = controlledLoads();
+		const list = new LiveList<Item>({
+			collection: 'items',
+			load,
+			doing: 'load the items',
+			keep: (record) => record.on !== false
+		});
+		list.start();
+		pending[0].resolve([item('a'), item('b'), item('c')]);
+		await flush();
+		const before = list.items;
+		list.upsertMany([item('b', 'B'), item('d'), item('c', 'c', false)]);
+		expect(list.items.map((i) => i.name)).toEqual(['a', 'B', 'd']);
+		expect(before.map((i) => i.name)).toEqual(['a', 'b', 'c']); // a new list
+		list.removeMany(['a', 'd', 'zzz']);
+		expect(list.items.map((i) => i.name)).toEqual(['B']);
+		const same = list.items;
+		list.upsertMany([]);
+		list.removeMany([]);
+		expect(list.items).toBe(same);
+		list.stop();
+	});
 });

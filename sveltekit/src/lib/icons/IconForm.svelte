@@ -1,21 +1,25 @@
 <!--
 	@component
-	The Add / Edit icon form (inside IconFormDialog): the name (each icon has its own), a switch per
-	use, and the picture with previews of how the slides show it (a new icon needs one). Works like
-	the People form: it edits its own copy, sends only what changed (nothing at all when nothing
-	did), can't be saved twice, and asks before Escape throws changes away.
+	The Add / Edit icon form (inside IconFormDialog): the name (each icon has its own), its tags
+	(where PocketBase has them: chips with a ×, and "Add tag", which can make a new one), a switch
+	per use, and the picture with previews of how the slides show it (a new icon needs one).
+	Editing, it also says what uses the icon and offers Delete.
+	Works like the People form: it edits its own copy, sends only what changed (nothing at all when
+	nothing did), can't be saved twice, and asks before Escape throws changes away.
 -->
 <script lang="ts">
 	import { Dialog } from '@skeletonlabs/skeleton-svelte';
-	import { tick, untrack } from 'svelte';
+	import Trash from '@lucide/svelte/icons/trash-2';
+	import X from '@lucide/svelte/icons/x';
+	import { onMount, tick, untrack } from 'svelte';
 	import { describeError } from '#lib/editor/errors.ts';
 	import { changedFields, hasErrors, type SaveOutcome } from '#lib/editor/form.ts';
 	import LabeledSwitch from '#lib/editor/LabeledSwitch.svelte';
 	import { SMALL_PICTURE_SIDE } from '#lib/editor/picture.ts';
 	import PicturePicker from '#lib/editor/PicturePicker.svelte';
-	import { createIcon, iconPictureUrl, updateIcon } from '#lib/pb/icons.ts';
+	import { countIconUses, createIcon, iconPictureUrl, updateIcon } from '#lib/pb/icons.ts';
 	import type { FileChange } from '#lib/pb/requests.ts';
-	import type { IconRecord } from '#lib/pb/types.ts';
+	import type { IconRecord, IconTag } from '#lib/pb/types.ts';
 	import {
 		emptyForm,
 		FORM_FIELD_OF,
@@ -27,6 +31,7 @@
 		PICTURE_RULES,
 		picturePolicy,
 		sameForm,
+		tagChanges,
 		takenMessage,
 		validateForm,
 		type FormErrors,
@@ -34,8 +39,10 @@
 		type IconFormValues
 	} from './form.ts';
 	import IconPreview from './IconPreview.svelte';
-	import { ICON_ERRORS } from './icons.ts';
-	import { USES } from './uses.ts';
+	import { ICON_ERRORS, joinWords, usageParts } from './icons.ts';
+	import TagPicker from './TagPicker.svelte';
+	import { indexTags, tagLabel } from './tags.ts';
+	import { USES, type UseCounts } from './uses.ts';
 
 	interface Props {
 		/** The icon to edit, or null to add a new one. */
@@ -46,11 +53,30 @@
 		preset?: Partial<IconFormValues>;
 		/** Opened because Guests was turned on for an icon without a picture: say it needs one. */
 		pictureNeeded?: boolean;
+		/** Whether PocketBase has icon tags (migration 11): without, there are no Tags. */
+		tagsOn?: boolean;
+		/** Every tag (the page's live list). */
+		tags?: readonly IconTag[];
+		/** Makes a tag from "Add tag" (and puts it in the page's list). */
+		onCreateTag?: (name: string, parent: string) => Promise<IconTag>;
 		onSaved: (icon: IconRecord, outcome: SaveOutcome) => void;
 		onCancel: () => void;
+		/** Editing: "Delete…" (the page asks first, in its delete dialog). */
+		onDelete?: (icon: IconRecord) => void;
 	}
 
-	let { icon, icons, preset = {}, pictureNeeded = false, onSaved, onCancel }: Props = $props();
+	let {
+		icon,
+		icons,
+		preset = {},
+		pictureNeeded = false,
+		tagsOn = false,
+		tags = [],
+		onCreateTag,
+		onSaved,
+		onCancel,
+		onDelete
+	}: Props = $props();
 
 	// The form works on its own copy, taken when the dialog opens: a live update to this icon from
 	// another window never overwrites what is being typed here.
@@ -78,6 +104,60 @@
 		values.name = text;
 		clearError('name');
 	}
+
+	// --- Tags --------------------------------------------------------------------------------
+
+	const tagIndex = $derived(indexTags(tags));
+	/**
+	 * The chosen tags that exist (one deleted in another window meanwhile is no longer shown; it is
+	 * already off the icon).
+	 */
+	const chosenTags = $derived(
+		values.tags.flatMap((tagId) => {
+			const tag = tagIndex.byId.get(tagId);
+			return tag ? [tag] : [];
+		})
+	);
+	let picker: ReturnType<typeof TagPicker> | undefined = $state();
+
+	function addTag(tag: IconTag) {
+		if (!values.tags.includes(tag.id)) values.tags = [...values.tags, tag.id];
+		clearError('tags');
+	}
+
+	/** Takes a tag off; focus goes to the next tag's ×, or the previous one's, or "Add tag". */
+	async function removeTag(tagId: string) {
+		const at = chosenTags.findIndex((tag) => tag.id === tagId);
+		values.tags = values.tags.filter((each) => each !== tagId);
+		clearError('tags');
+		await tick();
+		const buttons = document.querySelectorAll<HTMLElement>('[data-icon-form] [data-tag-remove]');
+		const next = buttons[Math.min(at, buttons.length - 1)];
+		if (next) next.focus();
+		else document.querySelector<HTMLElement>('[data-icon-form] [data-tag-search]')?.focus();
+	}
+
+	// --- What uses it ------------------------------------------------------------------------
+
+	let uses: UseCounts | null = $state(null);
+	let usesFailed = $state(false);
+	onMount(() => {
+		if (!original) return;
+		let stale = false;
+		countIconUses(original.id).then(
+			(counted) => {
+				if (!stale) uses = counted;
+			},
+			(error) => {
+				console.error('Could not count what uses the icon', error);
+				if (!stale) usesFailed = true;
+			}
+		);
+		return () => {
+			stale = true;
+		};
+	});
+	const usedBy = $derived(uses ? usageParts(uses) : []);
 
 	// --- Picture -----------------------------------------------------------------------------
 
@@ -120,9 +200,19 @@
 			return;
 		}
 
-		const fields = fieldsFromForm(values);
+		// A tag added here and deleted in another window meanwhile is left out (it no longer exists)
+		const tagIds = values.tags.filter(
+			(tagId) => tagIndex.byId.has(tagId) || initial.tags.includes(tagId)
+		);
+		const fields = fieldsFromForm({ ...values, tags: tagIds }, tagsOn);
 		const image = picture;
-		const changes = original ? changedFields(fieldsFromForm(initial), fields) : fields;
+		// An edit sends the tags added and taken off, leaving alone any another window gave it.
+		const changes = original
+			? {
+					...changedFields(fieldsFromForm(initial, false), fieldsFromForm(values, false)),
+					...(tagsOn ? tagChanges(initial.tags, tagIds) : {})
+				}
+			: fields;
 		// Once saved, the form stays locked while the dialog closes: a second Enter in that moment
 		// must not save (or add the icon) again.
 		saving = true;
@@ -161,6 +251,8 @@
 	/** For Escape: the dialog stays open while saving, and asks before changes are thrown away. */
 	export function canClose(): boolean {
 		if (saving) return false;
+		// Escape closes the tag list (or the new tag's questions) first
+		if (picker?.dismiss()) return false;
 		if (picture === undefined && !preparingPicture && sameForm(values, opened)) return true;
 		return confirm('Discard your changes?');
 	}
@@ -245,6 +337,53 @@
 					{@render fieldError('name')}
 				</div>
 
+				{#if tagsOn}
+					<div class="space-y-1.5" role="group" aria-labelledby={id('tags-label')} data-icon-tags>
+						<span id={id('tags-label')} class="label-text block">Tags</span>
+						{#if chosenTags.length > 0}
+							<ul class="flex flex-wrap gap-1.5" aria-label="Its tags" data-icon-tag-chips>
+								{#each chosenTags as tag (tag.id)}
+									{@const text = tagLabel(tagIndex, tag.id)}
+									<li
+										class="preset-tonal-primary flex max-w-full items-center gap-1 rounded-full py-0.5 pr-1 pl-3 text-sm"
+										data-tag-chip={tag.id}
+									>
+										<span class="truncate">{text}</span>
+										<button
+											type="button"
+											class="hover:preset-filled-primary-500 focus-visible:outline-primary-500 flex size-6 shrink-0 items-center justify-center rounded-full focus-visible:outline-2"
+											aria-label="Remove the tag {text}"
+											disabled={saving}
+											onclick={() => removeTag(tag.id)}
+											data-tag-remove
+										>
+											<X class="size-3.5" aria-hidden="true" />
+										</button>
+									</li>
+								{/each}
+							</ul>
+						{:else}
+							<p class="text-sm opacity-80" data-no-tags>No tags yet.</p>
+						{/if}
+						<TagPicker
+							bind:this={picker}
+							{tags}
+							exclude={values.tags}
+							onPick={addTag}
+							onCreate={onCreateTag}
+							label="Add tag"
+							placeholder="Add tag: type to find one, or a new name"
+							disabled={saving}
+							describedBy={id('tags-hint')}
+						/>
+						<p id={id('tags-hint')} class="text-sm opacity-80">
+							Tags group icons on the Icons page: Animals, Birds (under Animals), or your own, like
+							Winter. An icon can have several.
+						</p>
+						{@render fieldError('tags')}
+					</div>
+				{/if}
+
 				<fieldset class="grid gap-x-4 gap-y-2 sm:grid-cols-2">
 					<legend class="label-text mb-1">Use it for</legend>
 					{#each USES as use (use.key)}
@@ -265,6 +404,20 @@
 						</div>
 					{/each}
 				</fieldset>
+
+				{#if original}
+					<p class="text-sm" aria-live="polite" data-icon-uses>
+						{#if usesFailed}
+							What uses {original.name} couldn't be counted just now.
+						{:else if uses === null}
+							Counting what uses {original.name}…
+						{:else if usedBy.length === 0}
+							Nothing uses {original.name} yet.
+						{:else}
+							Used by {joinWords(usedBy)}.
+						{/if}
+					</p>
+				{/if}
 			</div>
 		</div>
 	</div>
@@ -276,6 +429,21 @@
 			</p>
 		{/if}
 		<div class="flex flex-wrap justify-end gap-3">
+			{#if original && onDelete}
+				<!-- The delete dialog asks first (and counts again); changes typed here are dropped. -->
+				<button
+					type="button"
+					class="btn preset-tonal-error mr-auto px-4 py-2"
+					disabled={saving}
+					onclick={() => {
+						if (canClose()) onDelete(original);
+					}}
+					data-form-delete
+				>
+					<Trash class="size-5" aria-hidden="true" />
+					Delete…
+				</button>
+			{/if}
 			<!-- Not while saving: the dialog would close with the save still on its way. -->
 			<button type="button" class="btn preset-tonal px-5 py-2" disabled={saving} onclick={onCancel}>
 				Cancel

@@ -4,27 +4,43 @@ import { validationCodes } from '#lib/editor/errors.ts';
 import { sameValues, type FieldErrors } from '#lib/editor/form.ts';
 import type { IconRecord } from '#lib/pb/types.ts';
 import { needsPicture } from './icons.ts';
+import { tagsOf } from './tags.ts';
 import { USES, type UseField } from './uses.ts';
 
-/** What the form holds while the teacher types: the name exactly as typed, and one switch per use. */
-export type IconFormValues = { name: string } & Record<UseField, boolean>;
+/**
+ * What the form holds while the teacher types: the name exactly as typed, the icon's tags (ids, in
+ * the order they were added; see #lib/icons/tags.ts) and one switch per use.
+ */
+export type IconFormValues = { name: string; tags: string[] } & Record<UseField, boolean>;
 
 export type FormField = keyof IconFormValues | 'image';
 export type FormErrors = FieldErrors<FormField>;
 
-/** The record fields the form writes (the picture is handled separately). */
-export type IconFields = Pick<IconRecord, 'name' | UseField>;
+/**
+ * The record fields the form writes (the picture is handled separately). The tags only where
+ * PocketBase has them (migration 11), and only for a new icon: an edit sends what changed in them
+ * (see tagChanges).
+ */
+export type IconFields = Pick<IconRecord, 'name' | UseField | 'tags'>;
+
+/**
+ * What an update can send: fields, and tags to add to the icon's or take off them (PocketBase's
+ * "tags+" and "tags-"), which leave alone any other tag another window gave it meanwhile.
+ */
+export type IconChanges = Partial<IconFields> & { 'tags+'?: string[]; 'tags-'?: string[] };
 
 const allSwitches = (on: boolean) =>
 	Object.fromEntries(USES.map((use) => [use.field, on])) as Record<UseField, boolean>;
 
-/** A new icon: every switch off unless the preset turns one on (e.g. "Add guest icon"). */
+/**
+ * A new icon: no tags, every switch off unless the preset turns one on (e.g. "Add guest icon").
+ */
 export function emptyForm(preset: Partial<IconFormValues> = {}): IconFormValues {
-	return { name: '', ...allSwitches(false), ...preset };
+	return { name: '', tags: [], ...allSwitches(false), ...preset };
 }
 
 export function formFromIcon(icon: IconRecord): IconFormValues {
-	const values = emptyForm({ name: icon.name ?? '' });
+	const values = emptyForm({ name: icon.name ?? '', tags: [...new Set(tagsOf(icon))] });
 	for (const use of USES) values[use.field] = !!icon[use.field];
 	return values;
 }
@@ -103,22 +119,49 @@ export function validateForm(
 	return errors;
 }
 
-/** The record fields for valid form values (run validateForm first). */
-export function fieldsFromForm(values: IconFormValues): IconFields {
+/**
+ * The record fields for valid form values (run validateForm first). `tags`: whether to send the
+ * tags (a new icon, where PocketBase has them; without migration 11 the form has none to send).
+ */
+export function fieldsFromForm(values: IconFormValues, tags = true): IconFields {
 	const fields = { name: values.name.trim() } as IconFields;
+	if (tags) fields.tags = [...values.tags];
 	for (const use of USES) fields[use.field] = values[use.field];
 	return fields;
 }
 
-/** Whether two sets of form values are the same (ignoring spaces around text). */
+/**
+ * The tags to add and to take off, from what the form started with to what it saves ({} when
+ * they are the same, in any order).
+ */
+export function tagChanges(
+	before: readonly string[],
+	after: readonly string[]
+): Pick<IconChanges, 'tags+' | 'tags-'> {
+	const added = after.filter((id, index) => !before.includes(id) && after.indexOf(id) === index);
+	const removed = before.filter((id, index) => !after.includes(id) && before.indexOf(id) === index);
+	return {
+		...(added.length > 0 && { 'tags+': added }),
+		...(removed.length > 0 && { 'tags-': removed })
+	};
+}
+
+/** Whether two lists of tag ids have the same tags, in any order. */
+const sameTags = (a: readonly string[], b: readonly string[]) =>
+	a.length === b.length && a.every((id) => b.includes(id));
+
+/** Whether two sets of form values are the same (ignoring spaces around text, and tag order). */
 export function sameForm(a: IconFormValues, b: IconFormValues): boolean {
-	return sameValues(a, b);
+	const { tags: tagsA, ...restA } = a;
+	const { tags: tagsB, ...restB } = b;
+	return sameTags(tagsA, tagsB) && sameValues(restA, restB);
 }
 
 /** PocketBase field names -> form fields, for showing its validation errors next to the input. */
 export const FORM_FIELD_OF: Record<string, FormField> = {
 	name: 'name',
 	image: 'image',
+	tags: 'tags',
 	...Object.fromEntries(USES.map((use) => [use.field, use.field]))
 };
 

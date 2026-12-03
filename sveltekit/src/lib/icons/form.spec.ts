@@ -14,6 +14,7 @@ import {
 	PICTURE_RULES,
 	picturePolicy,
 	sameForm,
+	tagChanges,
 	takenMessage,
 	validateForm
 } from './form.ts';
@@ -31,21 +32,54 @@ const rocket = {
 const dog = { ...rocket, id: 'dog000000000001', name: 'Dog', image: 'dog.png' } as IconRecord;
 
 describe('form values', () => {
-	it('starts empty with every switch off, or with a preset', () => {
-		expect(emptyForm()).toEqual({ name: '', for_guests: false, for_calendar: false });
+	it('starts empty with every switch off and no tags, or with a preset', () => {
+		expect(emptyForm()).toEqual({ name: '', tags: [], for_guests: false, for_calendar: false });
 		expect(emptyForm({ for_calendar: true }).for_calendar).toBe(true);
 	});
 
-	it('reads an icon', () => {
-		expect(formFromIcon(rocket)).toEqual({ name: 'Rocket', for_guests: true, for_calendar: false });
+	it('reads an icon, with its tags (none before migration 11), each once', () => {
+		expect(formFromIcon(rocket)).toEqual({
+			name: 'Rocket',
+			tags: [],
+			for_guests: true,
+			for_calendar: false
+		});
+		const tagged = { ...rocket, tags: ['tagsky000000001', 'tagwinter000001', 'tagsky000000001'] };
+		expect(formFromIcon(tagged).tags).toEqual(['tagsky000000001', 'tagwinter000001']);
+		// a copy: the form's changes never touch the record
+		expect(formFromIcon(tagged).tags).not.toBe(tagged.tags);
 	});
 
 	it('trims the name when saving', () => {
 		expect(fieldsFromForm({ ...formFromIcon(rocket), name: '  Big rocket ' })).toEqual({
 			name: 'Big rocket',
+			tags: [],
 			for_guests: true,
 			for_calendar: false
 		});
+	});
+
+	it('sends the tags of a new icon only where PocketBase has them', () => {
+		const values = { ...formFromIcon(rocket), tags: ['tagsky000000001'] };
+		expect(fieldsFromForm(values).tags).toEqual(['tagsky000000001']);
+		expect(fieldsFromForm(values, false)).toEqual({
+			name: 'Rocket',
+			for_guests: true,
+			for_calendar: false
+		});
+		expect(FORM_FIELD_OF.tags).toBe('tags');
+	});
+
+	it('sends the tags added and taken off for an edit', () => {
+		expect(tagChanges(['a', 'b'], ['b', 'c', 'd'])).toEqual({
+			'tags+': ['c', 'd'],
+			'tags-': ['a']
+		});
+		expect(tagChanges([], ['a'])).toEqual({ 'tags+': ['a'] });
+		expect(tagChanges(['a'], [])).toEqual({ 'tags-': ['a'] });
+		// the same tags in another order: nothing to send
+		expect(tagChanges(['a', 'b'], ['b', 'a'])).toEqual({});
+		expect(tagChanges(['a'], ['a', 'a', 'b', 'b'])).toEqual({ 'tags+': ['b'] });
 	});
 
 	it('sends nothing when only spaces changed', () => {
@@ -56,6 +90,13 @@ describe('form values', () => {
 		expect(
 			changedFields(fieldsFromForm(start), fieldsFromForm({ ...start, for_calendar: true }))
 		).toEqual({ for_calendar: true });
+	});
+
+	it('tells a change in the tags, but not in their order', () => {
+		const start = { ...formFromIcon(rocket), tags: ['a', 'b'] };
+		expect(sameForm({ ...start, tags: ['b', 'a'] }, start)).toBe(true);
+		expect(sameForm({ ...start, tags: ['a'] }, start)).toBe(false);
+		expect(sameForm({ ...start, tags: ['a', 'c'] }, start)).toBe(false);
 	});
 
 	it('maps every PocketBase field to a form field', () => {
@@ -102,7 +143,7 @@ describe('iconWithName', () => {
 });
 
 describe('validateForm', () => {
-	const valid = { name: 'Rocket', for_guests: false, for_calendar: true };
+	const valid = { name: 'Rocket', tags: [], for_guests: false, for_calendar: true };
 
 	it('accepts a new icon with a name and a picture', () => {
 		expect(validateForm(valid, { hasPicture: true })).toEqual({});
@@ -159,7 +200,7 @@ describe('validateForm', () => {
 	it('lets an icon saved for guests without a picture be renamed and saved as it is', () => {
 		// e.g. one the icons migration renamed and warned about ("Dog 2", no picture)
 		const old = { ...rocket, id: 'dog', image: '', for_guests: true } as IconRecord;
-		const guests = { name: 'Puppy', for_guests: true, for_calendar: false };
+		const guests = { name: 'Puppy', tags: [], for_guests: true, for_calendar: false };
 		expect(validateForm(guests, { editing: old, hasPicture: false, icons: [old] })).toEqual({});
 		expect(
 			validateForm({ ...guests, for_guests: false }, { editing: old, hasPicture: false })

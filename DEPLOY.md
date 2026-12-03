@@ -484,3 +484,52 @@ GK=~/mm-backups/guests; mkdir -p "$GK"
 
 - **The People page's Guests group is longer now.** Switch Active off for guests who won't come back (they leave the guest screen, their history stays), or delete them (that deletes their check-ins and answers too).
 - **`legacy_guest_conversion`** stays in the database, only visible in the admin dashboard. Don't change it: C2 reads it. Once there's no going back, it can be deleted there; `migrate down` then leaves the guests as they are and only marks the migration undone.
+
+## Icon tags and the new Icons page (one migration)
+
+Another later, separate update: **install it after "Earlier visitors become regular guests".** (If it ever ships together with it, the two migrations go up in one `migrate up`: expect two `Applied` lines in step 4, and `migrate down 2` in C2.)
+
+The Icons page is now a grid that handles a few thousand icons: a search, "Used for" (All, Guests, Calendar, Not used), the icons' tags (a row of chips, and under a tag with sub-tags a second row: Animals, then Birds, Bugs…), a sort, and "Select" to change many at once (Guests or Calendar on and off, Add tag…, Remove tag…, Delete…). An icon can have several tags; "Manage tags" adds, renames and deletes them, and the edit dialog can make a new one on the spot. Flipping a pill or changing an icon's tags never moves anything. Question of the Day's "Choose from Icons" shows the first 48 with a search and a tag; the calendar's "Show all icons" the first 48 with a search. One migration, and one new hook:
+
+- `1795344915_icon_tags.js`: a new collection `icon_tags` (a name, unique not counting upper and lower case; an optional parent, one level deep: deleting a tag deletes its sub-tags; the emoji tool's `key` and `sort` for the tags it makes), and `icons.tags`, any number of tags per icon (deleting a tag takes it off its icons). Every icon starts without tags. Nothing existing is read or changed.
+- `pocketbase/pb_hooks/icon_tags.pb.js` (with `icon_tags_check.js`): a tag saved through the API loses the spaces around its name, and a sub-tag of a sub-tag is refused.
+- **The emoji tool tags its pictures** (`tools/guest-icons/README.md`): `import` makes the tags it needs (Animals, Animals › Birds…) and tags the icons it adds, and `tag` adds them to the emoji pictures added before this update. Pictures the teachers added themselves start without tags; the Icons page's Edit, or Select and "Add tag…", gives them some, and "Manage tags" makes the class's own (Winter, Our class…).
+
+Use the same `REPO`, `PB_URL` and `BRANCH` as at the top, and a backup folder of its own:
+
+```bash
+TK=~/mm-backups/tags; mkdir -p "$TK"
+```
+
+### The update (after school)
+
+1. **A1-A4 still hold** (the user that owns `pb_data`, and any `--dir`/`--migrationsDir`/`--hooksDir` flags: add them to every `./pocketbase` command below). No dry run is needed: the migration only adds a new, empty collection and an empty field.
+2. **Stop both servers** (B1: the new hook would otherwise reload PocketBase in the middle of the checkout), and **back up** as for the earlier updates:
+   ```bash
+   cd "$REPO/pocketbase"
+   [ -e "$TK/pb_data-before-tags" ] && mv "$TK" "$TK-$(date +%F-%H%M)" && mkdir -p "$TK"
+   cp -a pb_data "$TK/pb_data-before-tags" && du -sh pb_data "$TK/pb_data-before-tags"   # same size
+   cp -a "$REPO/sveltekit/build" "$REPO/sveltekit/node_modules" "$TK/"
+   git -C "$REPO" rev-parse HEAD > "$TK/commit-before-tags.txt"
+   ```
+3. **Get the new code:** `cd "$REPO" && git fetch origin && git checkout -f -B "$BRANCH" "origin/$BRANCH" && git log --oneline -1`
+4. **Migrate by hand** (as PocketBase's user, with the same flags) **and read the output.** Expect exactly one `Applied` line:
+   ```bash
+   cd "$REPO/pocketbase" && ./pocketbase migrate up 2>&1 | tee "$TK/tags-up.log"
+   [ "$(grep -c 'Applied ' "$TK/tags-up.log")" = 1 ] && grep -q 'Applied 1795344915_icon_tags.js' "$TK/tags-up.log" && echo MIGRATED
+   ```
+   - `Error: Failed to apply migration ...`, with `a collection named "icon_tags" already exists` or `the icons already have a field named "tags"`: someone made one in the dashboard. Nothing was changed; rename or remove it there, then migrate again.
+5. **Build and start** as B5 and B6, then reload every open Morning Meeting tab.
+6. **Tag the emoji pictures** already there: `tag` in `tools/guest-icons/README.md` (dry run first). Then open the Icons page: the tags show above the grid.
+
+### Going back, cheapest first
+
+0. **C0, code only:** the version before ignores `icon_tags` and `icons.tags`, so the old code works on the migrated database: put the old code back (C1 step 4) and start both servers. The tags stay in the database for when the new code comes back.
+1. **C1, restore the backup** as for the earlier updates (`$TK/pb_data-before-tags`, `$TK/commit-before-tags.txt`); it loses whatever was done since.
+2. **C2, `migrate down 1`**, with both servers stopped. **Copy `pb_data` first:** `$TK/pb_data-before-tags` was made before the update, so it has no tags at all, and this copy is the only place the class's own tags (and which icons had them) are kept:
+   ```bash
+   cd "$REPO/pocketbase"
+   cp -a pb_data "$TK/pb_data-before-rollback" && du -sh pb_data "$TK/pb_data-before-rollback"   # same size
+   ./pocketbase migrate down 1
+   ```
+   Answer `y` only if it lists exactly `1795344915_icon_tags.js`. **Good:** `icon tags migration: undoing: 52 tags (3 of them the teachers' own) are removed, and 2000 icons lose their tags, once the whole rollback succeeds` (with your numbers), then `Reverted 1795344915_icon_tags.js`. Every tag is gone: `tag` puts the emoji's back after a later `migrate up`, but the class's own tags and what was tagged with them survive only in `$TK/pb_data-before-rollback`, so prefer C0. Then put the old code back (C1 step 4) before starting PocketBase: with the new code checked out, PocketBase adds the tags again when it starts (to keep the new code without tags, move `pocketbase/pb_migrations/1795344915_icon_tags.js` out of the folder first; the Icons page then shows no tags).

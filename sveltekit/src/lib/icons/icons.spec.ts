@@ -3,7 +3,6 @@ import { ClientResponseError } from 'pocketbase';
 import type { IconRecord } from '#lib/pb/types.ts';
 import {
 	afterDelete,
-	groupIcons,
 	isDeleteClash,
 	joinWords,
 	needsPicture,
@@ -54,31 +53,6 @@ describe('USES', () => {
 	});
 });
 
-describe('groupIcons', () => {
-	it('puts each icon in the group of every use it is on for, or in "unused"', () => {
-		const guest = icon({ name: 'Rocket', for_guests: true });
-		const both = icon({ name: 'Apple', for_guests: true, for_calendar: true });
-		const calendar = icon({ name: 'Calendar', for_calendar: true });
-		const unused = icon({ name: 'Old' });
-		const groups = groupIcons([guest, both, calendar, unused]);
-		expect(groups.guests).toEqual([both, guest]);
-		expect(groups.calendar).toEqual([both, calendar]);
-		expect(groups.unused).toEqual([unused]);
-	});
-
-	it('sorts like PocketBase (binary: capitals first), then by id', () => {
-		const a = icon({ name: 'apple', for_guests: true });
-		const z = icon({ name: 'Zebra', for_guests: true });
-		const twin1 = icon({ name: 'Sun', for_guests: true });
-		const twin2 = icon({ name: 'Sun', for_guests: true });
-		expect(groupIcons([a, twin2, z, twin1]).guests).toEqual([twin1, twin2, z, a]);
-	});
-
-	it('gives empty groups for no icons', () => {
-		expect(groupIcons([])).toEqual({ guests: [], calendar: [], unused: [] });
-	});
-});
-
 describe('words', () => {
 	it('joins words', () => {
 		expect(joinWords([])).toBe('');
@@ -103,6 +77,9 @@ describe('words', () => {
 		]);
 		expect(afterDelete(null)).toHaveLength(USES.length);
 		expect(afterDelete({ guests: 0, calendar: 0 })).toEqual([]);
+		expect(afterDelete({ guests: 0, calendar: 2 }, true)).toEqual([
+			'calendar observances that used them lose that picture (they show their own picture or the default one)'
+		]);
 	});
 
 	it('words a switch change', () => {

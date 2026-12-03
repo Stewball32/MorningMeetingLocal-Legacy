@@ -3,11 +3,16 @@
 	Choosing an icon (from the Icons page) as an observance's picture: the icons with "Calendar"
 	on, and "Show all icons" for the rest. Radio buttons, so the arrow keys move between them. Each
 	shows its picture and name; one without a picture (or whose picture doesn't load) a plain tile.
+
+	With thousands of icons, "Show all icons" stays quick: a search narrows it, and only the first
+	LIMIT are shown, with "Show more" (the chosen icon always stays in sight).
 -->
 <script lang="ts">
 	import ImageOff from '@lucide/svelte/icons/image-off';
+	import Search from '@lucide/svelte/icons/search';
 	import { untrack } from 'svelte';
 	import { SvelteSet } from 'svelte/reactivity';
+	import { filterIcons, NO_FILTER } from '#lib/icons/browse.ts';
 	import { iconPictureUrl } from '#lib/pb/observances.ts';
 	import type { IconRecord } from '#lib/pb/types.ts';
 
@@ -39,10 +44,24 @@
 	const others = $derived(icons.filter((icon) => !icon.for_calendar));
 	// Start with every icon shown when the chosen one isn't a calendar icon.
 	let showAll = $state(untrack(() => !!value && !icons.find((i) => i.id === value)?.for_calendar));
-	const shown = $derived(
-		showAll ? [...calendarIcons, ...others] : icons.filter((i) => i.for_calendar || i.id === value)
+
+	/** Icons shown at first with "Show all icons", and added by "Show more". */
+	const LIMIT = 48;
+	let search = $state('');
+	let limit = $state(LIMIT);
+	const filter = $derived({ ...NO_FILTER, query: search });
+	/** "Show all icons": the calendar icons first, then the others, by name, narrowed. */
+	const matching = $derived(
+		showAll ? [...filterIcons(calendarIcons, filter), ...filterIcons(others, filter)] : []
 	);
 	const chosen = $derived(icons.find((icon) => icon.id === value));
+	const shown = $derived.by(() => {
+		if (!showAll) return icons.filter((i) => i.for_calendar || i.id === value);
+		const first = matching.slice(0, limit);
+		// the chosen icon stays in sight, first, even when the search or the limit leaves it out
+		return chosen && !first.includes(chosen) ? [chosen, ...first] : first;
+	});
+	const number = (count: number) => count.toLocaleString('en-US');
 	const missing = $derived(!!value && status === 'ready' && !chosen);
 	/** Pictures that didn't load (file missing, PocketBase down): their icons show the plain tile. */
 	const failed = new SvelteSet<string>();
@@ -71,6 +90,34 @@
 			<p class="text-error-700-300 text-sm font-semibold">
 				The icon it used is gone (deleted on the Icons page). Choose another one.
 			</p>
+		{/if}
+		{#if showAll}
+			<div class="flex flex-wrap items-center gap-2">
+				<label class="relative min-w-48 flex-1">
+					<span class="sr-only">Find an icon by name</span>
+					<Search
+						class="pointer-events-none absolute top-1/2 left-3 size-5 -translate-y-1/2 opacity-60"
+						aria-hidden="true"
+					/>
+					<input
+						type="search"
+						class="input placeholder:text-surface-400-600 py-2 pr-3 pl-10 text-base"
+						placeholder="Find an icon by name"
+						autocomplete="off"
+						value={search}
+						{disabled}
+						oninput={(event) => {
+							search = event.currentTarget.value;
+							limit = LIMIT;
+						}}
+						onkeydown={(event) => {
+							// Enter never sends the observance form it sits in
+							if (event.key === 'Enter') event.preventDefault();
+						}}
+						data-icon-choice-search
+					/>
+				</label>
+			</div>
 		{/if}
 		<div
 			role="radiogroup"
@@ -116,6 +163,27 @@
 					{/if}
 				</label>
 			{/each}
+			{#if showAll && matching.length === 0}
+				<p class="col-span-full p-2 text-sm opacity-80">
+					No icon's name has “{search.trim()}” in it.
+				</p>
+			{/if}
+			{#if matching.length > limit}
+				<div class="col-span-full flex flex-wrap items-center justify-center gap-3 py-2">
+					<p class="text-sm opacity-80" data-icon-choice-more-text>
+						Showing {number(limit)} of {number(matching.length)}: type a name to find one.
+					</p>
+					<button
+						type="button"
+						class="btn preset-tonal px-3 py-1.5 text-sm"
+						{disabled}
+						onclick={() => (limit += LIMIT)}
+						data-icon-choice-more
+					>
+						Show more
+					</button>
+				</div>
+			{/if}
 		</div>
 		{#if chosen && !chosen.image}
 			<p class="text-sm opacity-80">
