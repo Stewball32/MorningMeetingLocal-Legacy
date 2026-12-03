@@ -74,6 +74,13 @@
 				: oneLevelProblem(error) || describeError(error, `add the tag “${name}”`).message;
 		} finally {
 			adding = false;
+			// the box takes the next name (or the fix). It is only read-only meanwhile (disabling it
+			// would drop the focus), and focus comes back to it from the Add tag button (disabled
+			// meanwhile), unless it was moved on elsewhere
+			await tick();
+			const form = document.querySelector('[data-manage-tags] [data-new-tag]');
+			const now = document.activeElement;
+			if (!now || now === document.body || form?.contains(now)) focusIn('[data-new-tag-name]');
 		}
 	}
 
@@ -354,7 +361,7 @@
 						maxlength={TAG_NAME_MAX}
 						autocomplete="off"
 						value={newName}
-						disabled={adding}
+						readonly={adding}
 						aria-invalid={!!newError}
 						aria-describedby={newError ? `${uid}-new-error` : undefined}
 						oninput={(event) => {

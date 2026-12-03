@@ -100,6 +100,54 @@ describe('Manage tags', () => {
 		expect(q<HTMLInputElement>('[data-new-tag-name]')?.value).toBe('');
 	});
 
+	it('keeps the focus in the New tag box after adding (Enter or the button), for the next name', async () => {
+		const { q, onCreate } = await setup();
+		let finish = () => {};
+		onCreate.mockImplementation(
+			(name: string, parent: string) =>
+				new Promise<IconTag>((resolve) => {
+					finish = () => resolve(tag('tagnew000000001', name, { parent }));
+				})
+		);
+		const box = q<HTMLInputElement>('[data-new-tag-name]')!;
+		box.focus();
+		await fireEvent.input(box, { target: { value: 'Spring fun' } });
+		await fireEvent.submit(q('[data-new-tag]')!);
+		await settle();
+		// on its way: the box can't change, but it isn't disabled (that would drop the focus)
+		expect(box.readOnly).toBe(true);
+		expect(box.disabled).toBe(false);
+		expect(document.activeElement).toBe(box);
+		finish();
+		await settle();
+		expect(q('[data-manage-status]')?.textContent).toBe('Added “Spring fun”.');
+		expect(box.readOnly).toBe(false);
+		expect(document.activeElement).toBe(box);
+
+		// the Add tag button (disabled while adding): the focus comes back to the box
+		await fireEvent.input(box, { target: { value: 'Picnic' } });
+		const add = q<HTMLButtonElement>('[data-new-tag-add]')!;
+		add.focus();
+		await fireEvent.click(add);
+		await settle();
+		expect(add.disabled).toBe(true);
+		add.blur(); // what a browser does with a focused button it disables
+		finish();
+		await settle();
+		expect(q('[data-manage-status]')?.textContent).toBe('Added “Picnic”.');
+		expect(document.activeElement).toBe(box);
+
+		// moved on elsewhere meanwhile (a rename): the focus stays there
+		await fireEvent.input(box, { target: { value: 'Zoo trip' } });
+		await fireEvent.submit(q('[data-new-tag]')!);
+		await settle();
+		const rename = q<HTMLButtonElement>('[data-tag-row="tagwinter000001"] [data-rename]')!;
+		rename.focus();
+		finish();
+		await settle();
+		expect(document.activeElement).toBe(rename);
+	});
+
 	it('renames in place; a taken name is refused; the same name changes nothing', async () => {
 		const { q, row, onRename } = await setup();
 		await fireEvent.click(q(`${row(birds)} [data-rename]`)!);
