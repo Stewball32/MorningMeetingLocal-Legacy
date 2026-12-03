@@ -371,10 +371,10 @@
 						data-new-tag-name
 					/>
 				</label>
-				<label class="min-w-56 flex-1 text-sm">
+				<label class="min-w-64 flex-1 text-sm">
 					<span class="block pb-1">Put it under</span>
 					<select
-						class="select px-3 py-2 text-base"
+						class="select py-2 pr-8 pl-3 text-base"
 						value={newParent}
 						disabled={adding}
 						onchange={(event) => (newParent = event.currentTarget.value)}

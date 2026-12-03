@@ -299,10 +299,10 @@
 			data-tag-create
 		>
 			<p class="w-full text-sm font-semibold">New tag “{creating.name}”</p>
-			<label class="min-w-40 flex-1 text-sm">
+			<label class="min-w-56 flex-1 text-sm">
 				<span class="block pb-1">Put it under</span>
 				<select
-					class="select px-3 py-1.5 text-sm"
+					class="select py-1.5 pr-8 pl-3 text-sm"
 					value={creating.parent}
 					disabled={createBusy}
 					onchange={(event) => {
