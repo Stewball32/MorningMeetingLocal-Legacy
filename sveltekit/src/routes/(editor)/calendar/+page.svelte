@@ -80,11 +80,13 @@
 		doing: 'load the calendar observances',
 		watch: { expand: 'icon' }
 	});
-	// For the pictures and the icon picker (an icon's new picture shows up right away).
+	// For the pictures and the icon picker (an icon's new picture shows up right away). Live changes
+	// come in together: a tag deleted on the Icons page changes up to thousands of icons at once.
 	const icons = new LiveList<IconRecord>({
 		collection: ICONS,
 		load: listIcons,
-		doing: 'load the icons'
+		doing: 'load the icons',
+		batch: true
 	});
 	// The birthdays the slide shows (set on the People page): someone switched off, or whose
 	// birthday is cleared, leaves the list.

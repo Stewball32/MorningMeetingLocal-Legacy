@@ -26,6 +26,12 @@ export interface LiveListOptions<T extends RecordModel> {
 	 * remove), e.g. to bring a view of the list up to date (the Icons page).
 	 */
 	onChange?: (items: T[]) => void;
+	/**
+	 * Apply live changes together, once per task, instead of one at a time: a burst of many (say a
+	 * tag deleted from 1,000 icons, which PocketBase sends as 1,000 updates at once) is then one new
+	 * list and one onChange, not a page update per record. For big lists.
+	 */
+	batch?: boolean;
 }
 
 /**
@@ -63,6 +69,9 @@ export class LiveList<T extends RecordModel> {
 	#watching = false;
 	/** Live changes that arrived while a load was on its way, one list per load. */
 	readonly #changesDuringLoads: RecordSubscription<T>[][] = [];
+	/** With `batch`: live changes not applied yet, and the timer that applies them. */
+	#pending: RecordSubscription<T>[] = [];
+	#pendingTimer: ReturnType<typeof setTimeout> | undefined;
 
 	constructor(options: LiveListOptions<T>) {
 		this.#options = options;
@@ -78,6 +87,8 @@ export class LiveList<T extends RecordModel> {
 		this.#destroyed = true;
 		clearTimeout(this.#retryTimer);
 		clearTimeout(this.#watchRetryTimer);
+		clearTimeout(this.#pendingTimer);
+		this.#pending = [];
 		this.#stopWatching?.();
 	}
 
@@ -135,9 +146,37 @@ export class LiveList<T extends RecordModel> {
 			: upsert(list, event.record);
 	};
 
+	/** Applies the live changes waiting (with `batch`), in the order they came, as one new list. */
+	#applyPending = () => {
+		clearTimeout(this.#pendingTimer);
+		this.#pendingTimer = undefined;
+		const events = this.#pending;
+		this.#pending = [];
+		if (events.length === 0 || this.#destroyed) return;
+		const { keep } = this.#options;
+		// eslint-disable-next-line svelte/prefer-svelte-reactivity -- bookkeeping, not state
+		const at = new Map(this.items.map((item, index) => [item.id, index]));
+		const next: (T | undefined)[] = [...this.items];
+		for (const event of events) {
+			const index = at.get(event.record.id);
+			if (event.action === 'delete' || (keep && !keep(event.record))) {
+				if (index !== undefined) next[index] = undefined;
+				at.delete(event.record.id);
+			} else if (index !== undefined) next[index] = event.record;
+			else {
+				at.set(event.record.id, next.length);
+				next.push(event.record);
+			}
+		}
+		this.items = next.filter((item): item is T => item !== undefined);
+		this.#options.onChange?.(this.items);
+	};
+
 	/** (Re)loads everything. A failure only replaces the list with an error before the first load. */
 	load = async () => {
 		clearTimeout(this.#retryTimer);
+		// changes still waiting go in first: none may land on top of the newer answer
+		this.#applyPending();
 		if (this.status === 'error') this.retrying = true;
 		const changes: RecordSubscription<T>[] = [];
 		this.#changesDuringLoads.push(changes);
@@ -170,6 +209,11 @@ export class LiveList<T extends RecordModel> {
 			{
 				onChange: (event) => {
 					for (const changes of this.#changesDuringLoads) changes.push(event);
+					if (this.#options.batch) {
+						this.#pending.push(event);
+						this.#pendingTimer ??= setTimeout(this.#applyPending, 0);
+						return;
+					}
 					this.items = this.#apply(this.items, event);
 					this.#options.onChange?.(this.items);
 				},

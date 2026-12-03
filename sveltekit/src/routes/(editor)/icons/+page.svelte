@@ -86,6 +86,8 @@
 		collection: ICONS,
 		load: listIcons,
 		doing: 'load the icons',
+		// Live changes come in together: deleting a tag changes up to thousands of icons at once.
+		batch: true,
 		// The first view once the icons are in; then new icons that match join it (at the end).
 		// With no icons left (all deleted elsewhere), a fresh, empty view: "No icons yet".
 		onChange: (items) => {

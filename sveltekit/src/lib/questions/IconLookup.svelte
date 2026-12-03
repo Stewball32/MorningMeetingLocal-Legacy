@@ -47,6 +47,8 @@
 		collection: ICONS,
 		load: listIcons,
 		doing: 'load the icons',
+		// a tag deleted on the Icons page changes up to thousands of icons at once
+		batch: true,
 		onChange: (items) => {
 			if (!tagsStarted && hasTags(items)) {
 				tagsStarted = true;
