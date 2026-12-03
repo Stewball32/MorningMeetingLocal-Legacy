@@ -73,8 +73,10 @@
 	const subParent = $derived(chips?.sub ? tags.byId.get(chips.sub.parent) : undefined);
 	const choices = $derived(tagsOn ? tagChoices(tags, facets.tags, filter.tag) : []);
 
+	// `relative`: each chip holds its radio (sr-only is absolute), so the chips scrolled out of the
+	// row never make the page itself wider than the window
 	const chipClass =
-		'flex shrink-0 cursor-pointer items-center gap-1.5 rounded-full border px-3 py-1 text-sm select-none has-focus-visible:outline-4 has-focus-visible:outline-offset-1 has-focus-visible:outline-primary-500 has-checked:preset-filled-primary-500 has-checked:border-primary-500 border-surface-300-700 hover:bg-surface-200-800';
+		'relative flex shrink-0 cursor-pointer items-center gap-1.5 rounded-full border px-3 py-1 text-sm select-none has-focus-visible:outline-4 has-focus-visible:outline-offset-1 has-focus-visible:outline-primary-500 has-checked:preset-filled-primary-500 has-checked:border-primary-500 border-surface-300-700 hover:bg-surface-200-800';
 </script>
 
 <div
@@ -115,7 +117,7 @@
 			<div class="border-surface-300-700 rounded-base flex shrink-0 overflow-hidden border">
 				{#each USE_FILTERS as choice, index (choice.key)}
 					<label
-						class="has-checked:preset-filled-primary-500 hover:bg-surface-200-800 has-focus-visible:outline-primary-500 flex cursor-pointer items-center gap-1.5 px-3 py-2 text-sm select-none has-focus-visible:outline-4 has-focus-visible:-outline-offset-4 {index >
+						class="has-checked:preset-filled-primary-500 hover:bg-surface-200-800 has-focus-visible:outline-primary-500 relative flex cursor-pointer items-center gap-1.5 px-3 py-2 text-sm select-none has-focus-visible:outline-4 has-focus-visible:-outline-offset-4 {index >
 						0
 							? 'border-surface-300-700 border-l'
 							: ''}"
