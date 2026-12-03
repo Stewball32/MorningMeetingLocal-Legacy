@@ -34,7 +34,11 @@
 		exclude?: readonly string[];
 		/** A note after an offered tag, e.g. "on 12" ('' for none). */
 		note?: (id: string) => string;
-		onPick: (tag: IconTag) => void;
+		/**
+		 * A tag was picked. After “New tag "…"”, focus comes back to the text box, unless this moved
+		 * it on (wait for it: it may return a promise).
+		 */
+		onPick: (tag: IconTag) => void | Promise<void>;
 		/** Makes a tag (and puts it in the page's list); offers “New tag "…"” when given. */
 		onCreate?: (name: string, parent: string) => Promise<IconTag>;
 		/** The text box's name for screen readers and its label ("Add tag"). */
@@ -76,6 +80,7 @@
 	let createError = $state('');
 	let createBusy = $state(false);
 
+	let root: HTMLDivElement | undefined = $state();
 	let input: HTMLInputElement | undefined = $state();
 	let createButton: HTMLButtonElement | undefined = $state();
 
@@ -187,9 +192,12 @@
 			creating = null;
 			query = '';
 			open = listOnFocus;
-			onPick(tag);
+			await onPick(tag);
 			await tick();
-			input?.focus();
+			// the Make tag button is gone: back to the box for the next tag, unless picking it
+			// moved the focus on (bulk Add tag… goes to its Add button)
+			const now = document.activeElement;
+			if (!now || now === document.body || !now.isConnected || root?.contains(now)) input?.focus();
 		} catch (error) {
 			const taken = isTagNameTaken(error);
 			createError = taken
@@ -202,6 +210,7 @@
 </script>
 
 <div
+	bind:this={root}
 	class="space-y-1"
 	onfocusout={(event) => {
 		const next = event.relatedTarget;

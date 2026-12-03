@@ -120,6 +120,38 @@ describe('TagPicker', () => {
 		expect(view.container.querySelector('[data-tag-create]')).toBeNull();
 	});
 
+	it('after making a tag, gives the focus back to the box, unless the pick moved it on', async () => {
+		const made = tag('tagspring000001', 'Spring');
+		const onCreate = vi.fn(async () => made);
+		// the edit dialog: the tag joins the chips, the box takes the next one
+		const first = setup({ onCreate });
+		await first.type('Spring');
+		await first.key('Enter');
+		first.view.container.querySelector<HTMLButtonElement>('[data-tag-create-save]')!.focus();
+		await fireEvent.click(first.view.container.querySelector('[data-tag-create-save]')!);
+		await settle();
+		expect(first.onPick).toHaveBeenCalledWith(made);
+		expect(document.activeElement).toBe(first.input);
+		first.view.unmount();
+
+		// bulk Add tag…: the pick moves on to its Add button (after a tick), where it stays
+		const button = document.body.appendChild(document.createElement('button'));
+		const onPick = vi.fn(async () => {
+			await tick();
+			button.focus();
+		});
+		const second = setup({ onCreate, onPick });
+		await second.type('Spring');
+		await second.key('Enter');
+		second.view.container.querySelector<HTMLButtonElement>('[data-tag-create-save]')!.focus();
+		await fireEvent.click(second.view.container.querySelector('[data-tag-create-save]')!);
+		await settle();
+		await settle();
+		expect(onPick).toHaveBeenCalledWith(made);
+		expect(document.activeElement).toBe(button);
+		button.remove();
+	});
+
 	it("says why PocketBase refused a new tag, and won't make one too long", async () => {
 		const taken = Object.assign(new Error('taken'), {
 			status: 400,
